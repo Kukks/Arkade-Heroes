@@ -1,0 +1,13 @@
+pragma arkade ^0.2.0;
+
+contract Grouped() {
+  @allow(unsigned-spend-path, "test contract")
+  function settle(int amount) {
+    require(amount == 5, "amount");
+  }
+
+  function delayed(signature operatorSig) tapscript {
+    require(older(blocks(10)));
+    require(checkSig(operatorSig, tweak(operator, settle)));
+  }
+}

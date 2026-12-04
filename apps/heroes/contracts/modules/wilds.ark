@@ -1,0 +1,95 @@
+pragma arkade ^0.2.0;
+
+import "../../../../packages/beacon/contracts/drand.ark";
+import "../lib/fight.ark";
+
+// A stock coin holds sats and TROPHY. `hunt` settles the hunt of the hero at input 1: the first
+// beacon round due HUNT_LEAD seconds after the session's start picks the creature and every roll.
+// ponytail: stock cannot be withdrawn; add a publisher-signed, single-input function when a world needs to close its Wilds.
+contract Wilds(AssetId heroAsset, AssetId trophy, G2Point beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int stockWindow, pubkey publisher) {
+  const int BASE = 4294967296;
+  const int CARRIER = 330;
+  const int HUNT_ENERGY = 10;
+  const int MAX_HUNT = 3600;
+  const int HUNT_LEAD = 42;
+  const int MAX_DEPTH = 32;
+  const int HUNT_ROUNDS = 3;
+
+  private function at(bytes p, int len, int k, bytes mine) bytes {
+    require(k >= 0 && k * len + len <= size(p), "slot in range");
+    bytes r = substr(p, k * len, len);
+    require(left(r, 8) == mine, "slot holds my record");
+    return r;
+  }
+
+  @allow(unsigned-spend-path, "the beacon and the hero's signed entry decide every output")
+  @allow(output-script-unchecked, "the tunnel keeps output 0's script and the hero's own script pins output 1")
+  function hunt(int slot, bytes sig) {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(this.activeInputIndex == 0, "stock leads");
+    require(tx.inputs.length == 2, "stock and one hero");
+    int n = tx.inputs[1].assets.lookup(heroAsset);
+    require(n >= BASE, "a hero");
+    bytes mine = int2bytes(n, 8);
+    bytes sheet = at(tx.inputs[1].packet(72), 122, slot, mine);
+    bytes st = at(tx.inputs[1].packet(73), 111, slot, mine);
+    bytes entry = at(tx.inputs[1].packet(74), 96, slot, mine);
+    require(substr(st, 31, 1) == 0x02, "hero in a session");
+    require(substr(st, 40, 32) == tx.input.current.script.program, "session of this Wilds");
+    require(substr(st, 100, 1) == 0x00, "no death");
+    require(substr(st, 109, 2) == int2bytes(HUNT_ENERGY, 2), "hunt energy");
+    int start = bytes2uint(substr(st, 101, 4));
+    int deadline = bytes2uint(substr(st, 105, 4));
+    require(deadline - start <= MAX_HUNT, "hunt length");
+    require(deadline + renewWindow <= this.expiry, "stock outlives the session");
+    require(substr(entry, 8, 1) == 0x00, "entry record");
+    int element = bytes2uint(substr(entry, 10, 1));
+    int depth = bytes2uint(substr(entry, 11, 1));
+    require(element < 8, "zone element");
+    require(depth <= MAX_DEPTH, "zone depth");
+    require(substr(entry, 12, 30) == int2bytes(0, 30), "other terms zero");
+
+    int round = (start + HUNT_LEAD - beaconGenesis + beaconPeriod - 1) / beaconPeriod + 1;
+    Drand.verify(beacon, round, sig);
+    bytes32 seed = sha256(sig + substr(st, 72, 12));
+    bytes a = Fight.block(bytes32(substr(sheet, 72, 32)), Fight.levelOf(bytes2uint(substr(st, 8, 4))));
+    bytes b = Fight.monster(seed, element, depth);
+    bytes odds = Fight.matchup(a, b);
+    bytes fight = left(a, 2) + 0x000000 + left(b, 2) + 0x000000;
+    for (i) in 0..HUNT_ROUNDS {
+      fight = Fight.roundWithMatchup(seed, i, a, b, fight, odds);
+    }
+    int won = int(right(Fight.decision(a, b, fight), 1) == 0x00);
+    int reward = won * (3 + depth);
+
+    require(tx.packet(73) == left(st, 31) + 0x00 + substr(st, 32, 8) + int2bytes(0, 71), "state cleared");
+    require(tx.packet(74) == mine + 0x01 + int2bytes(won, 1) + int2bytes(round, 8) + seed + fight
+      + int2bytes(element, 1) + int2bytes(depth, 1) + int2bytes(reward, 1) + int2bytes(0, 33), "outcome record");
+    require(tx.outputs[1].value == tx.inputs[1].value, "hero keeps its value");
+
+    // ponytail: the stock pays the 330-sat carrier of the loot coin, so each win costs the stock 330 sats; the hunter will pay it from the hero's purse once purses can be funded.
+    require(this.tunnel(0, {script: true, value: false, assets: true}, [trophy]), "stock continues");
+    require(tx.outputs[0].value == tx.inputs[0].value - won * CARRIER, "stock pays the loot's carrier");
+    require(tx.outputs[0].value >= CARRIER, "stock keeps its carrier");
+    require(tx.outputs[0].assets.tryLookup(trophy).amount == tx.inputs[0].assets.tryLookup(trophy).amount - reward, "stock pays the reward");
+    // The count includes the extension and the anchor that follow the outputs.
+    require(tx.outputs.length == 4 + won, "two outputs, three when won");
+    if (won == 1) {
+      let loot = tx.outputs[2].script;
+      require(loot.version == 1 && loot.program == substr(sheet, 40, 32), "loot to the owner");
+      require(tx.outputs[2].value == CARRIER, "loot carrier");
+      require(tx.outputs[2].assets.tryLookup(trophy).amount == reward, "loot holds the reward");
+      require(tx.outputs[2].assets.length == 1, "loot holds TROPHY only");
+    }
+  }
+
+  function renew(signature sig) {
+    requireRenewal(stockWindow);
+    require(checkSig(sig, publisher), "publisher");
+  }
+
+  @allow(unsigned-spend-path, "only answers get-pending-tx")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending only");
+  }
+}

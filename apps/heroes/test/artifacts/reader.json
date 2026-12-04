@@ -1,0 +1,105 @@
+{
+  "formatVersion": 1,
+  "contractName": "Reader",
+  "constructorInputs": [
+    {
+      "name": "attestHash",
+      "type": "bytes32"
+    },
+    {
+      "name": "minXp",
+      "type": "int"
+    }
+  ],
+  "functions": [
+    {
+      "name": "admit",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "heroIndex",
+            "type": "int"
+          }
+        ],
+        "asm": [
+          "OP_INSPECTINPUTARKADESCRIPTHASH",
+          "<attestHash>",
+          "OP_EQUALVERIFY",
+          "73",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "8",
+          "4",
+          "OP_SUBSTR",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "<minXp>",
+          "OP_GREATERTHANOREQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "admit",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:admit>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pending",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x6765742d70656e64696e672d7478",
+          "OP_EQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "pending",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:pending>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:5dcca195aa798d52ece7b6be685739011aaff487b67ae8daaf074bd346f83a51",
+  "source": {
+    "entry": "reader.ark",
+    "files": {
+      "reader.ark": "pragma arkade ^0.2.0;\n\n// Admits a hero of at least minXp experience; attest pins packet 73 to that hero's state.\ncontract Reader(bytes32 attestHash, int minXp) {\n  @allow(unsigned-spend-path, \"keyless reader for attest tests\")\n  function admit(int heroIndex) {\n    require(tx.inputs[heroIndex].arkadeScriptHash == attestHash, \"a hero attests\");\n    require(bytes2uint(substr(tx.packet(73), 8, 4)) >= minXp, \"experienced\");\n  }\n\n  @allow(unsigned-spend-path, \"only answers get-pending-tx\")\n  function pending() {\n    require(tx.proof.field(\"type\") == \"get-pending-tx\", \"pending only\");\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "fingerprint": "sha256:8604d6967f6370bf30db60499fd927c81bfadbf45e0c1e9935c360c995c304d4"
+}

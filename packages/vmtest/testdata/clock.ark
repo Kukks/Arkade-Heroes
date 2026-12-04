@@ -1,0 +1,13 @@
+pragma arkade ^0.2.0;
+
+contract Clock() {
+  @allow(unsigned-spend-path, "test contract")
+  function reached(int t) {
+    require(checkTime(t), "reached");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function pending(int t) {
+    require(!checkTime(t), "not reached");
+  }
+}

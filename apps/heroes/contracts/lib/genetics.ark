@@ -1,0 +1,169 @@
+pragma arkade ^0.2.0;
+
+library Genetics {
+  const int LOCI = 16;
+  const int COMMON = 52;
+  const int TOP = 255;
+  const int LEGENDARY = 208;
+  const int LEGENDARY_WIDTH = 48;
+  const int MUT_BASE = 1;
+  const int MUT_PER_GEN = 2;
+  const int MUT_CAP = 23;
+  const int KIN_MUL = 2;
+  const int AWAKEN_FROM = 5;
+  const int PRIMAL_FROM = 11;
+  const int PRIMAL_BELOW = 1;
+  const int AWAKEN_BELOW = 48;
+  const int ASCEND_BELOW = 160;
+  const int VITALITY = 15;
+  const int BREEDS_BASE = 3;
+  const int BREEDS_HIGH_VARIANT = 26;
+  const int BREEDS_GEN_DIV = 3;
+  const int BREEDS_MIN = 1;
+  const int BREEDS_MAX = 8;
+  const int COOL_UNIT = 3600;
+  const int COOL_BASE = 6;
+  const int COOL_PER_GEN = 2;
+  const int COOL_PER_TIER = 2;
+  const int COOL_MIN = 2;
+  const int COOL_MAX = 48;
+  const int MAX_GENERATION = 65535;
+
+  private function tier(int allele) int {
+    return allele / COMMON;
+  }
+
+  private function uintAt(bytes value, int offset) int {
+    return bytes2uint(substr(value, offset, 1));
+  }
+
+  private function alleleByte(int allele) bytes {
+    // Signed-magnitude needs two bytes above 127.
+    return left(int2bytes(allele, 2), 1);
+  }
+
+  function mix(bytes32 seed, bytes32 sire, bytes32 dam, int generation, bool kin) bytes32 {
+    bytes random = sha256(seed + 0x00) + sha256(seed + 0x01);
+    int threshold = min(MUT_BASE + MUT_PER_GEN * generation, MUT_CAP);
+    if (kin) {
+      threshold = threshold * KIN_MUL;
+    }
+    bool canAwaken = generation >= AWAKEN_FROM;
+    bool canPrimal = generation >= PRIMAL_FROM;
+    bytes genome = "";
+    for (i) in 0..LOCI {
+      bytes b0 = substr(random, 4 * i, 1);
+      int sireOffset = 2 * i;
+      if (b0 & 0x03 == 0x00) {
+        sireOffset = sireOffset + 1;
+      }
+      int damOffset = 2 * i;
+      if (b0 & 0x0c == 0x00) {
+        damOffset = damOffset + 1;
+      }
+      int s = uintAt(sire, sireOffset);
+      int d = uintAt(dam, damOffset);
+      int sireTier = tier(s);
+      int damTier = tier(d);
+      bool tie = sireTier == damTier;
+      bool sireFirst = sireTier < damTier || (tie && b0 & 0x80 == 0x00);
+      if (b0 & 0x70 == 0x00) {
+        sireFirst = !sireFirst;
+      }
+      int e;
+      int h;
+      if (sireFirst) {
+        e = s;
+        h = d;
+      } else {
+        e = d;
+        h = s;
+      }
+      if (uintAt(random, 4 * i + 1) < threshold) {
+        int b2 = uintAt(random, 4 * i + 2);
+        int b3 = uintAt(random, 4 * i + 3);
+        if (canPrimal && b2 < PRIMAL_BELOW) {
+          e = LEGENDARY + b3 % LEGENDARY_WIDTH;
+        } else if (canAwaken && b2 < AWAKEN_BELOW) {
+          h = min(h + COMMON, TOP);
+        } else if (tie && b2 < ASCEND_BELOW) {
+          e = min(e + COMMON, TOP);
+        } else {
+          int expressedTier = tier(e);
+          int width = COMMON;
+          if (expressedTier == tier(TOP)) {
+            width = LEGENDARY_WIDTH;
+          }
+          e = expressedTier * COMMON + b3 % width;
+        }
+      }
+      genome = genome + alleleByte(e) + alleleByte(h);
+    }
+    if (kin) {
+      int vitality = uintAt(genome, 2 * VITALITY);
+      if (vitality >= COMMON) {
+        vitality = vitality - COMMON;
+      } else {
+        vitality = vitality / 2;
+      }
+      genome = left(genome, 2 * VITALITY) + alleleByte(vitality) + right(genome, 1);
+    }
+    return bytes32(genome);
+  }
+
+  function breedsOf(int vitality, int generation) int {
+    int bonus = 0;
+    if (vitality % COMMON >= BREEDS_HIGH_VARIANT) {
+      bonus = 1;
+    }
+    int count = BREEDS_BASE + tier(vitality) + bonus - generation / BREEDS_GEN_DIV;
+    return min(max(count, BREEDS_MIN), BREEDS_MAX);
+  }
+
+  function cooldownOf(int vitality, int generation) int {
+    int hours = COOL_BASE + COOL_PER_GEN * generation - COOL_PER_TIER * tier(vitality);
+    return COOL_UNIT * min(max(hours, COOL_MIN), COOL_MAX);
+  }
+
+  function childGeneration(int a, int b) int {
+    return min(max(a, b) + 1, MAX_GENERATION);
+  }
+
+  private function hasParent(int sire, int dam, int serial) bool {
+    return serial != 0 && (serial == sire || serial == dam);
+  }
+
+  function kinOf(int aSerial, int aSire, int aDam, int bSerial, int bSire, int bDam) bool {
+    return aSerial == bSerial || hasParent(aSire, aDam, bSerial) || hasParent(bSire, bDam, aSerial)
+      || hasParent(bSire, bDam, aSire) || hasParent(bSire, bDam, aDam);
+  }
+
+  function absorb(bytes32 seed, bytes32 survivor, bytes32 dead, int chance) bytes32 {
+    bytes32 random = sha256(seed + 0x02);
+    bytes genome = "";
+    for (i) in 0..LOCI {
+      bytes inherited = substr(survivor, 2 * i + 1, 1);
+      bytes donor = substr(dead, 2 * i, 1);
+      if (tier(bytes2uint(donor)) > tier(bytes2uint(inherited)) && uintAt(random, i) < chance) {
+        inherited = donor;
+      }
+      genome = genome + substr(survivor, 2 * i, 1) + inherited;
+    }
+    return bytes32(genome);
+  }
+
+  function absorbBounded(bytes32 before, bytes32 after, bytes32 dead) bool {
+    for (i) in 0..LOCI {
+      if (substr(after, 2 * i, 1) != substr(before, 2 * i, 1)) {
+        return false;
+      }
+      bytes oldHidden = substr(before, 2 * i + 1, 1);
+      bytes newHidden = substr(after, 2 * i + 1, 1);
+      bytes donor = substr(dead, 2 * i, 1);
+      if (newHidden != oldHidden && !(newHidden == donor && tier(bytes2uint(donor)) > tier(bytes2uint(oldHidden)))) {
+        return false;
+      }
+    }
+    return true;
+  }
+}

@@ -1,0 +1,185 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { schnorr } from "@noble/curves/secp256k1.js";
+import { base64, hex } from "@scure/base";
+import { CSVMultisigTapscript, Extension, Transaction, asset } from "@arkade-os/sdk";
+import { p2tr } from "./address.ts";
+import { audit } from "./audit.ts";
+import { planManifest, type LanePlan } from "./genesis.ts";
+import { LANE_STRIDE } from "./kernel.ts";
+import { connect, openWorld, programsOf, type Deps, type World } from "./world.ts";
+import { bindKey, signBind } from "../../test/bind-signature.ts";
+
+const operator = "http://operator";
+const operatorPriv = new Uint8Array(32).fill(1);
+const key = schnorr.getPublicKey(operatorPriv);
+const deps: Deps = {
+  operator: { getInfo: async () => ({
+    signerPubkey: "02" + hex.encode(key), network: "regtest", unilateralExitDelay: 10n,
+    checkpointTapscript: hex.encode(CSVMultisigTapscript.encode({ timelock: { type: "blocks", value: 10n }, pubkeys: [key] }).script),
+  }) } as Deps["operator"],
+  indexer: {} as Deps["indexer"],
+};
+
+const plan = (seqSupply: bigint, gen0 = 40n): LanePlan => ({ seqSupply, gen0, treasury: key, price: 10_000n });
+type Outs = [number, bigint][];
+const issued = (ctrl: number | null, outs: Outs) =>
+  asset.AssetGroup.create(null, ctrl === null ? null : asset.AssetRef.fromGroupIndex(ctrl), [], outs.map(([v, n]) => asset.AssetOutput.create(v, n)), []);
+
+interface Fixture { readonly tx: Transaction; readonly trophy: Transaction; readonly vault: string; readonly world: World }
+
+/** A genesis like issueGenesis's, one vault per lane, unless `seq` or `gen0` places those units elsewhere; `nonce` makes its txid another; TROPHY is the last group of its own transaction. */
+async function genesis(lanes: readonly LanePlan[], o: { seq?: Outs; gen0?: Outs; trophy?: asset.AssetGroup[]; nonce?: number } = {}): Promise<Fixture> {
+
+  const vault = (await connect(deps)).contract(programsOf(deps).vault, { publisherKey: key }).pkScript;
+  const tx = new Transaction();
+  tx.addInput({ txid: new Uint8Array(32).fill(o.nonce ?? 9), index: 0 });
+  for (const _ of lanes) tx.addOutput({ script: vault, amount: 2_000n });
+  tx.addOutput({ script: p2tr(key), amount: 2_000n });
+  tx.addOutput(Extension.create([asset.Packet.create([
+    issued(null, lanes.map((_, i) => [i, 1n])),
+    issued(null, o.seq ?? lanes.map((l, i) => [i, l.seqSupply])),
+    issued(null, o.gen0 ?? lanes.map((l, i) => [i, l.gen0])),
+    issued(0, [[lanes.length, 1n]]),
+  ])]).txOut());
+  const trophy = new Transaction();
+  trophy.addInput({ txid: new Uint8Array(32).fill(8), index: 0 });
+  trophy.addOutput({ script: p2tr(key), amount: 2_000n });
+  const groups = o.trophy ?? [issued(null, [[0, 100n]])];
+  trophy.addOutput(Extension.create([asset.Packet.create(groups)]).txOut());
+  const wilds = { trophy: asset.AssetId.create(trophy.id, groups.length - 1).toString(), stockWindow: 50_400 };
+  return { tx, trophy, vault: hex.encode(vault), world: await openWorld(await planManifest(deps, operator, tx.id, key, lanes, 43_200, wilds), deps) };
+}
+
+interface Bind { readonly checkpoint: Transaction; readonly tx: Transaction }
+type Signers = { readonly checkpoint?: Uint8Array | null; readonly tx?: Uint8Array | null };
+
+/** Vault `v` bound to `to`: a checkpoint spending genesis output `spends`, and the ark tx spending that checkpoint, each signed by the operator unless `signers` names another key or none. */
+function bind(f: Fixture, v: number, to: Uint8Array, o: { spends?: number; ctrlTo?: number; signers?: Signers } = {}): Bind {
+  const { checkpoint: byCheckpoint = bindKey(f.world, operatorPriv), tx: byTx = bindKey(f.world, operatorPriv) } = o.signers ?? {};
+  const spent = f.tx.getOutput(o.spends ?? v);
+  const vault = hex.decode(f.vault);
+  const checkpoint = new Transaction();
+  checkpoint.addInput({ txid: hex.decode(f.tx.id), index: o.spends ?? v });
+  checkpoint.addOutput({ script: vault, amount: 2_000n });
+  if (byCheckpoint) signBind(f.world, checkpoint, 0, { script: spent.script!, amount: spent.amount! }, byCheckpoint);
+  const tx = new Transaction();
+  tx.addInput({ txid: hex.decode(checkpoint.id), index: 0 });
+  tx.addOutput({ script: to, amount: 2_000n });
+  tx.addOutput({ script: p2tr(key), amount: 330n });
+  tx.addOutput(Extension.create([asset.Packet.create([asset.AssetGroup.create(asset.AssetId.fromString(f.world.assets.heroCtrl), null,
+    [asset.AssetInput.create(0, 1n)], [asset.AssetOutput.create(o.ctrlTo ?? 0, 1n)], [])])]).txOut());
+  if (byTx) signBind(f.world, tx, 0, { script: vault, amount: 2_000n }, byTx);
+  return { checkpoint, tx };
+}
+const toLanes = (f: Fixture) => f.world.manifest.lanes.map((l, v) => bind(f, v, f.world.lane(l.id).pkScript));
+
+const row = (txid: string, vout: number, script: string, more: object = {}) =>
+  ({ outpoint: { txid, vout }, amount: "2000", script, isSpent: false, expiresAt: "1900000000", assets: [], ...more });
+
+/** Serves the transactions; its rows report vault v spent by binds[v] to lane v, whatever the transactions say. */
+function serve(t: TestContext, f: Fixture, binds: readonly Bind[]) {
+  const txs = new Map([f.tx, f.trophy, ...binds.flatMap((b) => [b.checkpoint, b.tx])].map((tx) => [tx.id, tx]));
+  const lane = (v: number) => row(binds[v]!.tx.id, 0, f.world.manifest.lanes[v]!.script, { assets: [{ assetId: f.world.assets.heroCtrl, amount: "1" }] });
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const u = new URL(input);
+    asked.push(u.pathname);
+    const id = u.pathname.split("/virtualTx/")[1];
+    if (id !== undefined) {
+      const tx = txs.get(id);
+      return tx ? Response.json({ txs: [base64.encode(tx.toPSBT())] }) : new Response("not found", { status: 404 });
+    }
+    const [txid, vout] = (u.searchParams.get("outpoints") ?? "").split(":");
+    if (txid === f.tx.id) return Response.json({ vtxos: [row(txid, Number(vout), f.vault, { isSpent: true, arkTxid: binds[Number(vout)]!.tx.id })] });
+    const v = binds.findIndex((b) => b.tx.id === txid);
+    return Response.json({ vtxos: v >= 0 ? [lane(v)] : binds.map((_, i) => lane(i)) });
+  });
+  return asked;
+}
+
+const refused = async (t: TestContext, f: Fixture, binds: readonly Bind[], why: RegExp, world = f.world) => {
+  serve(t, f, binds);
+  await assert.rejects(audit(world), why);
+};
+
+test("the audit passes a world whose vaults are bound to its lanes, reading each bind and its checkpoint", async (t) => {
+  const f = await genesis([plan(1000n), plan(LANE_STRIDE)]);
+  const binds = toLanes(f);
+  const asked = serve(t, f, binds);
+  await audit(f.world);
+  for (const tx of binds.flatMap((b) => [b.tx, b.checkpoint])) assert.ok(asked.includes(`/v1/indexer/virtualTx/${tx.id}`), tx.id);
+});
+
+test("check 3 fails a vault bound to a key that is no lane, whatever the indexer reports", async (t) => {
+  const f = await genesis([plan(1000n)]);
+  await refused(t, f, [bind(f, 0, p2tr(key))], /audit failed: 3 .*: vault 0 went to 5120/);
+});
+
+test("check 3 fails a bind whose checkpoint spends another output than the vault", async (t) => {
+  const f = await genesis([plan(1000n)]);
+  await refused(t, f, [bind(f, 0, f.world.lane(0n).pkScript, { spends: 1, signers: { checkpoint: null } })], /audit failed: 3 .* does not spend vault .*:0$/);
+});
+
+test("check 3 fails a bind that leaves the HERO_CTRL unit off output 0", async (t) => {
+  const f = await genesis([plan(1000n)]);
+  await refused(t, f, [bind(f, 0, f.world.lane(0n).pkScript, { ctrlTo: 1 })], /audit failed: 3 .* HERO_CTRL unit/);
+});
+
+test("check 3 fails a bind or checkpoint that the operator did not sign with its key for the vault's bind", async (t) => {
+  const cases: [Signers | "replayed", RegExp][] = [
+    [{ checkpoint: null }, /audit failed: 3 .*: the checkpoint of [0-9a-f]{64} is not signed by the operator: /],
+    [{ tx: null }, /audit failed: 3 .*: [0-9a-f]{64} is not signed by the operator: .*missing/],
+    [{ tx: operatorPriv }, /audit failed: 3 .*: [0-9a-f]{64} is not signed by the operator: Missing signatures/],
+    ["replayed", /audit failed: 3 .*: [0-9a-f]{64} is not signed by the operator: Invalid signature/],
+  ];
+  for (const [i, [signers, why]] of cases.entries()) {
+    const f = await genesis([plan(1000n)], { nonce: 40 + i });
+    const b = bind(f, 0, f.world.lane(0n).pkScript, { signers: signers === "replayed" ? { tx: null } : signers });
+    // The operator's own signature, on the leaf the bind spends, but made for the checkpoint.
+    const { tapLeafScript, tapScriptSig } = b.checkpoint.getInput(0);
+    if (signers === "replayed") b.tx.updateInput(0, { witnessUtxo: { script: hex.decode(f.vault), amount: 2_000n }, tapLeafScript: tapLeafScript!, tapScriptSig: tapScriptSig! });
+    await refused(t, f, [b], why);
+  }
+});
+
+test("check 3 fails two vaults bound to one lane", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)]);
+  const lane0 = f.world.lane(0n).pkScript;
+  await refused(t, f, [bind(f, 0, lane0), bind(f, 1, lane0)], /audit failed: 3 .*: lane 0 is bound from two vaults/);
+});
+
+test("check 3 fails a lane whose supply would reach the next lane's serials", async (t) => {
+  const f = await genesis([plan(LANE_STRIDE + 1n), plan(1000n)]);
+  await refused(t, f, toLanes(f), /audit failed: 3 .*: lane 0's supply 4294967297 is outside 1\.\.4294967296/);
+});
+
+test("check 3 fails a lane with no supply or an id above 2^30, and passes the bounds themselves", async (t) => {
+  const f = await genesis([plan(1000n)]);
+  const lane = f.world.manifest.lanes[0]!;
+  const withLane = (l: Partial<typeof lane>) => ({ ...f.world, manifest: { ...f.world.manifest, lanes: [{ ...lane, ...l }] } });
+  await refused(t, f, toLanes(f), /audit failed: 3 .*: lane 0's supply 0 is outside/, withLane({ seqSupply: 0n }));
+  await refused(t, f, toLanes(f), /audit failed: 3 .*: lane id 1073741825 is above 2\^30/, withLane({ id: (1n << 30n) + 1n }));
+  serve(t, f, toLanes(f));
+  await audit(withLane({ id: 1n << 30n }));
+});
+
+test("check 1 fails a vault that does not hold exactly its lane's SEQ supply", async (t) => {
+  for (const seq of [[[1, 1000n]], [[0, 1001n]]] as Outs[]) {
+    const f = await genesis([plan(1000n)], { seq });
+    await refused(t, f, toLanes(f), /audit failed: 1 .*: vault 0 holds \d+ SEQ, lane 0's supply is 1000/);
+  }
+});
+
+test("check 1 fails a vault that holds no GEN0", async (t) => {
+  const f = await genesis([plan(1000n)], { gen0: [[1, 40n]] });
+  await refused(t, f, toLanes(f), /audit failed: 1 .*: vault 0 holds no GEN0/);
+});
+
+test("check 5 fails a TROPHY issued under a control asset, or not issued in the transaction its id names", async (t) => {
+  const moved = asset.AssetGroup.create(asset.AssetId.fromString("cd".repeat(32) + "0000"), null, [asset.AssetInput.create(0, 100n)], [asset.AssetOutput.create(0, 100n)], []);
+  for (const trophy of [[issued(null, [[0, 1n]]), issued(0, [[0, 100n]])], [moved]]) {
+    const f = await genesis([plan(1000n)], { trophy });
+    await refused(t, f, toLanes(f), /audit failed: 5 /);
+  }
+});

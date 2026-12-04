@@ -1,0 +1,13 @@
+pragma arkade ^0.2.0;
+
+contract Rigged() {
+  @allow(unsigned-spend-path, "keyless module for session tests")
+  function step() {
+    require(this.activeInputIndex == 0, "module leads");
+  }
+
+  @allow(unsigned-spend-path, "only answers get-pending-tx")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending only");
+  }
+}

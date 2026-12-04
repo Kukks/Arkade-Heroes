@@ -1,0 +1,143 @@
+pragma arkade ^0.2.0;
+
+import "../../../../packages/signed-actions/contracts/auth.ark";
+
+// A lane holds one HERO_CTRL unit and its SEQ and GEN0 counters. `heroKey`, `heroSiblings`,
+// `heroLeafPre` and `heroLeafSuf` are the Hero script's taproot internal key, the tag leaf's
+// merkle path, and that leaf's bytes either side of its 32-byte serial.
+contract MintLane(
+  AssetId heroAsset, AssetId heroCtrl, AssetId seqAsset, AssetId gen0Asset,
+  bytes32 worldId, int laneId, int seqSupply,
+  bytes32 treasury, int price, pubkey publisher,
+  int beaconGenesis, int beaconPeriod,
+  bytes32 heroKey, bytes heroSiblings, bytes heroLeafPre, bytes heroLeafSuf,
+  bytes32 breedHash, int breedPrice
+) {
+  const int BASE = 4294967296;
+  const int CARRIER = 330;
+  const int LEAD_MIN = 12;
+  const int LEAD_MAX = 60;
+  const int BREEDS = 7;
+
+  private function window(int round) {
+    int due = beaconGenesis + (round - 1) * beaconPeriod;
+    require(!checkTime(due - LEAD_MIN), "round too near");
+    require(checkTime(due - LEAD_MAX), "round too far");
+  }
+
+  private function serialOf(int seqNow) int {
+    require(seqNow <= seqSupply, "counter within supply");
+    return BASE + laneId * 4294967296 + seqSupply - seqNow;
+  }
+
+  private function egg(int o, int serial, bytes qPar) {
+    let egg = tx.outputs[o].script;
+    require(egg.version == 1, "taproot");
+    bytes32 root = merkleRoot("TapLeaf", "TapBranch", heroSiblings, heroLeafPre + int2bytes(serial, 32) + heroLeafSuf);
+    bytes32 tweak = merkleRoot("TapTweak", "TapBranch", "", heroKey + root);
+    require(size(qPar) == 1, "parity hint is one byte");
+    require(tweakVerify(heroKey, tweak, qPar + egg.program), "the address of this serial");
+    require(tx.outputs[o].value == CARRIER, "carrier only");
+    require(tx.outputs[o].assets.length == 1 && tx.outputs[o].assets.lookup(heroAsset) == serial, "its serial and nothing else");
+  }
+
+  private function counters() {
+    require(tx.assetGroups.lookup(heroCtrl).delta == 0, "control kept");
+    require(tx.assetGroups.lookup(seqAsset).delta == 0 - 1, "one counter burned");
+  }
+
+  private function continues(int i, int o, int seqNow, int gen0Left) {
+    require(tx.outputs[o].script == tx.input.current.script && tx.outputs[o].value == tx.input.current.value, "lane continues");
+    require(tx.outputs[o].assets.lookup(heroCtrl) == tx.inputs[i].assets.lookup(heroCtrl), "control stays");
+    require(tx.outputs[o].assets.tryLookup(seqAsset).amount == seqNow - 1, "counter stays");
+    require(tx.outputs[o].assets.tryLookup(gen0Asset).amount == gen0Left, "first-generation supply stays");
+  }
+
+  private function pays(int o, int amount) {
+    let pay = tx.outputs[o].script;
+    require(pay.version == 1 && pay.program == treasury && tx.outputs[o].value == amount, "price to the treasury");
+  }
+
+  @allow(unsigned-spend-path, "the offer coin beside it consents by its own script")
+  function summon(int round, bytes qPar, bytes ownerKey, bytes ownerProgram, bytes card) {
+    require(tx.inputs.length == 2 && this.activeInputIndex == 0, "lane leads one offer");
+    require(!tx.proof.has("type"), "not in a proof");
+
+    window(round);
+
+    int seqNow = tx.inputs[0].assets.lookup(seqAsset);
+    int gen0Now = tx.inputs[0].assets.lookup(gen0Asset);
+    int serial = serialOf(seqNow);
+    bytes mine = int2bytes(serial, 8);
+
+    egg(0, serial, qPar);
+
+    require(tx.assetGroups.length == 4, "the lane's four assets only");
+    let minted = tx.assetGroups.lookup(heroAsset);
+    require(minted.sumInputs == 0 && minted.sumOutputs == serial, "minted whole");
+    counters();
+    require(tx.assetGroups.lookup(gen0Asset).delta == 0 - 1, "one first-generation unit burned");
+
+    continues(0, 1, seqNow, gen0Now - 1);
+    pays(2, price);
+
+    require(size(ownerKey) == 32 && size(ownerProgram) == 32, "key and program are 32 bytes");
+    require(checkSigFromStack(signature(card), ownerKey, Auth.cardDigest(worldId + ownerProgram)), "owner's payout card");
+    require(tx.packet(72) == mine + ownerKey + ownerProgram + int2bytes(0, 50), "egg sheet");
+    require(tx.packet(73) == mine + int2bytes(0, 12) + int2bytes(BREEDS, 1) + int2bytes(0, 10) + 0x01 + int2bytes(round, 8) + int2bytes(0, 71), "egg state");
+    require(!tx.packet.has(74), "no roll");
+  }
+
+  // The egg's round is the one `breed` pinned into its state, the third record of packet 73.
+  @allow(unsigned-spend-path, "the parents before it consent by their own scripts")
+  function spawn(bytes qPar) {
+    require(tx.inputs.length == 3 && this.activeInputIndex == 2, "lane follows two parents");
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs[0].arkadeScriptHash == breedHash, "lead runs breed");
+
+    window(bytes2uint(substr(tx.packet(73), 2 * 111 + 32, 8)));
+
+    int seqNow = tx.inputs[2].assets.lookup(seqAsset);
+    int gen0Now = tx.inputs[2].assets.tryLookup(gen0Asset).amount;
+    int serial = serialOf(seqNow);
+
+    egg(2, serial, qPar);
+
+    require(tx.assetGroups.lookup(heroAsset).delta == serial, "minted by the serial");
+    counters();
+    if (tx.assetGroups.has(gen0Asset)) {
+      require(tx.assetGroups.lookup(gen0Asset).delta == 0, "first-generation supply kept");
+    }
+    int n = tx.assetGroups.length;
+    require(n <= 16, "at most 16 asset groups");
+    int moved = 0;
+    for (k) in 0..16 {
+      if (k < n) {
+        if (tx.assetGroups[k].delta != 0) {
+          moved = moved + 1;
+        }
+      }
+    }
+    require(moved == 2, "nothing else made or destroyed");
+
+    continues(2, 3, seqNow, gen0Now);
+    pays(4, breedPrice);
+  }
+
+  function renew(signature sig) {
+    requireRenewal();
+    require(checkSig(sig, publisher), "publisher");
+    int n = tx.assetGroups.length;
+    require(n <= 4, "at most four asset groups");
+    for (k) in 0..4 {
+      if (k < n) {
+        require(tx.assetGroups[k].delta == 0, "nothing made or destroyed");
+      }
+    }
+  }
+
+  @allow(unsigned-spend-path, "only answers get-pending-tx")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending only");
+  }
+}

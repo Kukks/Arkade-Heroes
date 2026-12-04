@@ -1,0 +1,192 @@
+{
+  "formatVersion": 1,
+  "contractName": "Offer",
+  "constructorInputs": [
+    {
+      "name": "heroAsset",
+      "type": "AssetId"
+    },
+    {
+      "name": "ownerKey",
+      "type": "pubkey"
+    },
+    {
+      "name": "ownerProgram",
+      "type": "bytes32"
+    }
+  ],
+  "functions": [
+    {
+      "name": "summon",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "<heroAsset.gidx>",
+          "<heroAsset.txid>",
+          "OP_INSPECTNUMINPUTS",
+          "2",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "1",
+          "OP_NUMEQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "72",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "OP_DUP",
+          "OP_SIZE",
+          "OP_NIP",
+          "122",
+          "OP_NUMEQUALVERIFY",
+          "OP_DUP",
+          "8",
+          "64",
+          "OP_SUBSTR",
+          "<ownerKey>",
+          "<ownerProgram>",
+          "OP_CAT",
+          "OP_EQUALVERIFY",
+          "8",
+          "OP_LEFT",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "OP_OVER",
+          "OP_3",
+          "OP_PICK",
+          "OP_FINDASSETGROUPBYASSETID",
+          "OP_VERIFY",
+          "OP_DUP",
+          "OP_0",
+          "OP_INSPECTASSETGROUPSUM",
+          "0",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "OP_DUP",
+          "OP_1",
+          "OP_INSPECTASSETGROUPSUM",
+          "OP_2",
+          "OP_PICK",
+          "OP_NUMEQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "0",
+          "OP_3",
+          "OP_ROLL",
+          "OP_4",
+          "OP_ROLL",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_ROT",
+          "OP_NUMEQUALVERIFY",
+          "0",
+          "OP_INSPECTOUTPUTVALUE",
+          "2",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_ADD",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_NUMEQUAL",
+          "OP_NIP"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "summon",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:summon>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cancel",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "sig",
+            "type": "signature"
+          }
+        ],
+        "asm": [
+          "<ownerKey>",
+          "OP_CHECKSIG"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "cancel",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:cancel>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "exit",
+      "leaves": [
+        {
+          "name": "exit",
+          "witness": [
+            {
+              "name": "sig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            }
+          ],
+          "asm": [
+            "<OPERATOR_EXIT_DELAY>",
+            "OP_CHECKSEQUENCEVERIFY",
+            "OP_DROP",
+            "<ownerKey>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:d3669171235cecb9a8675d849667761b597b82ad75c644bf67ec88f8d62502f0",
+  "source": {
+    "entry": "offer.ark",
+    "files": {
+      "offer.ark": "pragma arkade ^0.2.0;\n\n// A funder's sats, spendable for one thing: an egg minted in the same transaction\n// whose sheet names the funder's key and payout program.\ncontract Offer(AssetId heroAsset, pubkey ownerKey, bytes32 ownerProgram) {\n  @allow(unsigned-spend-path, \"spent only for an egg the funder owns\")\n  @allow(output-script-unchecked, \"the lane beside it pins both scripts\")\n  function summon() {\n    require(tx.inputs.length == 2 && this.activeInputIndex == 1, \"follows a lane\");\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    bytes sheet = tx.packet(72);\n    require(size(sheet) == 122, \"one egg\");\n    require(substr(sheet, 8, 64) == ownerKey + ownerProgram, \"owned by the funder\");\n    int serial = bytes2uint(left(sheet, 8));\n    let g = tx.assetGroups.lookup(heroAsset);\n    require(g.sumInputs == 0 && g.sumOutputs == serial, \"minted in this transaction\");\n    require(tx.outputs[0].assets.lookup(heroAsset) == serial, \"the egg holds it\");\n    require(tx.outputs[0].value + tx.outputs[2].value == tx.input.current.value, \"spent whole on the egg\");\n  }\n\n  function cancel(signature sig) {\n    require(checkSig(sig, ownerKey), \"owner\");\n  }\n\n  function exit(signature sig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(sig, ownerKey));\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "fingerprint": "sha256:8d3441b8fc952d3f039dd110501ddf357d0003f0aa62476a1425e6341940da4e"
+}

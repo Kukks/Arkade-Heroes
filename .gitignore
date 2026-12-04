@@ -1,7 +1,17 @@
 node_modules/
 dist/
+build/
+*.tsbuildinfo
+coverage/
 .env
 .env.*
 !.env.example
 .claude/
 docs/superpowers/
+# untracked regtest clone
+/regtest/
+
+
+# development worlds written by the genesis tool (hold a private key)
+.world/
+apps/heroes/public/world.json

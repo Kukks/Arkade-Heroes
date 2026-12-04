@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The compiler commit the committed artifacts were built with. Moving it can move
+  # every contract address, so `pnpm artifacts:check` must pass on the new commit first.
+  ARKADEC_REV: 92b725939e1dff6191ea94e133781fa912e866bb
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Restore arkadec
+        id: arkadec
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/arkadec
+          key: arkadec-${{ runner.os }}-${{ env.ARKADEC_REV }}
+      - name: Build arkadec
+        if: steps.arkadec.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/arkade-os/compiler --rev "$ARKADEC_REV" --locked arkade-compiler
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm gate

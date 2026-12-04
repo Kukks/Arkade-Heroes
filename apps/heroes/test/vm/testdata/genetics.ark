@@ -1,0 +1,35 @@
+pragma arkade ^0.2.0;
+
+import "../../../contracts/lib/genetics.ark";
+
+contract GeneticsAgreement() {
+  @allow(unsigned-spend-path, "test contract")
+  function checkChild(bytes32 seed, bytes32 sire, bytes32 dam, int generation, bool kin) {
+    bytes32 child = Genetics.mix(seed, sire, dam, generation, kin);
+    bytes packet = tx.packet(72);
+    require(child == substr(packet, 0, 32), "child genome");
+    int vitality = bytes2uint(substr(child, 2 * Genetics.VITALITY, 1));
+    require(Genetics.breedsOf(vitality, generation) == bytes2uint(substr(packet, 32, 1)), "child breeds");
+    require(Genetics.cooldownOf(vitality, generation) == bytes2uint(substr(packet, 33, 4)), "child cooldown");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function checkKinship(int aSerial, int aSire, int aDam, int bSerial, int bSire, int bDam, int aGeneration, int bGeneration) {
+    bytes packet = tx.packet(72);
+    require(int(Genetics.kinOf(aSerial, aSire, aDam, bSerial, bSire, bDam)) == bytes2uint(substr(packet, 0, 1)), "kinship");
+    require(Genetics.childGeneration(aGeneration, bGeneration) == bytes2uint(substr(packet, 1, 2)), "child generation");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function checkAbsorb(bytes32 seed, bytes32 survivor, bytes32 dead, int chance) {
+    bytes32 absorbed = Genetics.absorb(seed, survivor, dead, chance);
+    bytes packet = tx.packet(72);
+    require(absorbed == substr(packet, 0, 32), "absorbed genome");
+    require(int(Genetics.absorbBounded(survivor, absorbed, dead)) == bytes2uint(substr(packet, 32, 1)), "absorbed bound");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function checkBound(bytes32 before, bytes32 dead) {
+    require(Genetics.absorbBounded(before, bytes32(tx.packet(72)), dead), "candidate bound");
+  }
+}

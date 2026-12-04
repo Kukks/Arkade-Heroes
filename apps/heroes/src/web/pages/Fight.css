@@ -1,0 +1,33 @@
+.corners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; }
+.corner { display: grid; gap: .4rem; align-content: start; }
+.corner .creature { width: 100%; max-width: 168px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-2); }
+.corner h2 { font-size: 1rem; margin: 0; }
+.hp-bar { height: 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg-2); overflow: hidden; }
+.hp-bar > span { display: block; height: 100%; background: var(--ok); transition: width .35s ease; }
+.hp-num { margin: 0; font-size: .78rem; color: var(--muted); }
+.hp-num b { color: var(--text); font-size: 1rem; }
+.marks { list-style: none; padding: 0; margin: 0; min-height: 1.9rem; font-size: .78rem; }
+.round-at { margin: 1.1rem 0 0; }
+
+.btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.btn[aria-disabled="true"]:hover { border-color: var(--line); box-shadow: none; }
+.btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.fight-log > ol { list-style: none; padding: 0; margin: 1.1rem 0 0; display: grid; gap: .7rem; }
+.fight-log > ol > li { border-top: 1px solid var(--line-soft); padding-top: .6rem; animation: round-in .3s ease both; }
+.fight-log h3 { margin: 0 0 .3rem; }
+.fight-log ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .2rem; font-size: .9rem; }
+.fight-verdict { font-size: .86rem; color: var(--text); margin-top: 1rem; }
+@keyframes round-in { from { opacity: 0; transform: translateY(4px); } }
+
+.arts { margin: .3rem 0 .8rem; padding-left: 1.2rem; display: grid; gap: .3rem; font-size: .88rem; }
+.fight-hex { word-break: break-all; font-size: .72rem; }
+.rolls { display: flex; flex-wrap: wrap; gap: .3rem; }
+.roll { display: grid; padding: .15rem .4rem; border: 1px solid var(--accent); border-radius: 4px; color: var(--text); }
+.roll small { font-size: .6rem; color: var(--muted); }
+.rolls .unused { align-self: center; }
+
+@media (prefers-reduced-motion: reduce) {
+    .hp-bar > span { transition: none; }
+    .fight-log > ol > li { animation: none; }
+}

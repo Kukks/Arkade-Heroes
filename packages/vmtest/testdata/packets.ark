@@ -1,0 +1,8 @@
+pragma arkade ^0.2.0;
+
+contract Packets() {
+  @allow(unsigned-spend-path, "test contract")
+  function relay() {
+    require(tx.inputs[0].packet(72) == tx.packet(72), "packet relayed");
+  }
+}

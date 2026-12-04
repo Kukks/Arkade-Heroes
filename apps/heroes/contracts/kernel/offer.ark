@@ -1,0 +1,29 @@
+pragma arkade ^0.2.0;
+
+// A funder's sats, spendable for one thing: an egg minted in the same transaction
+// whose sheet names the funder's key and payout program.
+contract Offer(AssetId heroAsset, pubkey ownerKey, bytes32 ownerProgram) {
+  @allow(unsigned-spend-path, "spent only for an egg the funder owns")
+  @allow(output-script-unchecked, "the lane beside it pins both scripts")
+  function summon() {
+    require(tx.inputs.length == 2 && this.activeInputIndex == 1, "follows a lane");
+    require(!tx.proof.has("type"), "not in a proof");
+    bytes sheet = tx.packet(72);
+    require(size(sheet) == 122, "one egg");
+    require(substr(sheet, 8, 64) == ownerKey + ownerProgram, "owned by the funder");
+    int serial = bytes2uint(left(sheet, 8));
+    let g = tx.assetGroups.lookup(heroAsset);
+    require(g.sumInputs == 0 && g.sumOutputs == serial, "minted in this transaction");
+    require(tx.outputs[0].assets.lookup(heroAsset) == serial, "the egg holds it");
+    require(tx.outputs[0].value + tx.outputs[2].value == tx.input.current.value, "spent whole on the egg");
+  }
+
+  function cancel(signature sig) {
+    require(checkSig(sig, ownerKey), "owner");
+  }
+
+  function exit(signature sig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkSig(sig, ownerKey));
+  }
+}

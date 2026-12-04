@@ -1,0 +1,9 @@
+pragma arkade ^0.2.0;
+
+// Stands in for a new world's immigrate: its function hash is what a migrating retire names.
+contract Immigrate() {
+  @allow(unsigned-spend-path, "keyless stand-in for retire tests")
+  function immigrate() {
+    require(tx.inputs.length >= 2, "beside a retiring hero");
+  }
+}

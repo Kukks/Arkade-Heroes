@@ -1,0 +1,182 @@
+/// <reference types="vite/client" />
+import { useCallback, useEffect, useState } from "react";
+import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
+import { Grace } from "@arkade/keeper";
+import { audit } from "../world/audit.ts";
+import { parseManifest } from "../world/manifest.ts";
+import { finishPending } from "../world/pending.ts";
+import { openWorld, type World } from "../world/world.ts";
+import { worldServer } from "./coordination.ts";
+import { Game } from "./game.ts";
+import { Fight } from "./pages/Fight.tsx";
+import { Gallery } from "./pages/Gallery.tsx";
+import { HeroPage } from "./pages/HeroPage.tsx";
+import { Roster } from "./pages/Roster.tsx";
+import { Summon } from "./pages/Summon.tsx";
+import { WalletPage } from "./pages/WalletPage.tsx";
+import { Welcome } from "./pages/Welcome.tsx";
+import { startupReason } from "./plain.ts";
+import { GameContext, go, sats, useSnapshot } from "./state.ts";
+import { destinationOf, normalPhrase, openPlayer, storePhrase, storedPhrase } from "./wallet.ts";
+import "./app.css";
+
+const MAINNET = "bitcoin";
+const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
+
+type Boot = { phase: "loading" } | { phase: "failed"; what: string; why: string } | { phase: "ready"; world: World };
+
+async function step<T>(what: string, fn: () => Promise<T> | T): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    throw { what, why: startupReason(e) };
+  }
+}
+
+async function boot(): Promise<World> {
+  const json = await step("Could not load the world file.", async () => {
+    const res = await fetch("/world.json");
+    if (!res.ok) throw Object.assign(new Error(`the server answered ${res.status}`), { status: res.status });
+    return res.json() as Promise<unknown>;
+  });
+  const manifest = await step("The world file is not valid.", () => parseManifest(json));
+  const world = await step("The operator does not run this world.", () =>
+    openWorld(manifest, { operator: new RestArkProvider(manifest.operator), indexer: new RestIndexerProvider(manifest.operator) }));
+  await step("This world failed its audit.", async () => {
+    const finished = await finishPending(world, new Grace(0));
+    // ponytail: the indexer lists a completed spend's outputs within about 100 ms; a slower one fails this audit once and "Try again" passes
+    if (finished.length) await new Promise((r) => setTimeout(r, 500));
+    await audit(world);
+  });
+  void worldServer();
+  return world;
+}
+
+const sessions = new Map<string, Promise<Game>>();
+function session(world: World, phrase: string, explorer: string): Promise<Game> {
+  let s = sessions.get(phrase);
+  if (!s) {
+    s = (async () => {
+      const { operator, network, renewWindow } = world.manifest;
+      const player = await openPlayer(phrase, { operator, explorer, mainnet: network === MAINNET, renewWindow });
+      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer());
+      game.start();
+      return game;
+    })();
+    s.catch(() => sessions.delete(phrase));
+    sessions.set(phrase, s);
+  }
+  return s;
+}
+
+function useHash() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const on = () => setHash(location.hash);
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, []);
+  return hash.replace(/^#/, "") || "/";
+}
+
+function RefreshError({ game }: { game: Game }) {
+  const error = useSnapshot(game).refreshError;
+  return error && <p className="status-line" role="status"><span className="dot bad" />{error}. Showing what we last saw.</p>;
+}
+
+function Failure({ what, why, retry }: { what: string; why: string; retry: () => void }) {
+  return (
+    <section className="card err-card" role="alert">
+      <h2>{what}</h2>
+      <p className="muted">Nothing can be paid for until this is fixed. What went wrong:</p>
+      <p className="mono why">{why}</p>
+      <div className="btn-row"><button type="button" className="btn primary" onClick={retry}>Try again</button></div>
+    </section>
+  );
+}
+
+export function App() {
+  const route = useHash();
+  const [boot_, setBoot] = useState<Boot>({ phase: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [phrase, setPhrase] = useState(storedPhrase);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [game, setGame] = useState<Game | { error: string } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setBoot({ phase: "loading" });
+    boot().then(
+      (world) => live && setBoot({ phase: "ready", world }),
+      (e: { what?: string; why?: string }) => live && setBoot({ phase: "failed", what: e.what ?? "Could not start.", why: e.why ?? startupReason(e) }),
+    );
+    return () => { live = false; };
+  }, [attempt]);
+
+  const world = boot_.phase === "ready" ? boot_.world : null;
+  useEffect(() => {
+    if (!world || !phrase) return;
+    if (!explorer) return setGame({ error: "no explorer is configured for this build (VITE_EXPLORER)" });
+    let live = true;
+    setGame(null);
+    session(world, phrase, explorer).then((g) => live && setGame(g), (e: unknown) => live && setGame({ error: startupReason(e) }));
+    return () => { live = false; };
+  }, [world, phrase, attempt]);
+
+  const enter = useCallback((p: string) => {
+    const held = storePhrase(p);
+    if (held !== normalPhrase(p)) setNotice("This browser already holds a wallet, opened in another tab. That wallet is open here; the phrase you entered was not saved.");
+    setPhrase(held);
+    go("/");
+  }, []);
+
+  let page;
+  if (route === "/gallery") page = <Gallery />;
+  else if (/^\/fight(\?|$)/.test(route)) page = <Fight key={route} route={route} />;
+  else if (boot_.phase === "loading") page = <p className="status-line"><span className="dot wait" />Opening the world…</p>;
+  else if (boot_.phase === "failed") page = <Failure what={boot_.what} why={boot_.why} retry={() => setAttempt((n) => n + 1)} />;
+  else if (!phrase) page = <Welcome onEnter={enter} />;
+  else if (game === null) page = <p className="status-line"><span className="dot wait" />Opening your wallet…</p>;
+  else if ("error" in game) page = <Failure what="Could not open your wallet." why={game.error} retry={() => setAttempt((n) => n + 1)} />;
+  else {
+    const hero = /^\/hero\/(\d+)$/.exec(route);
+    page = hero ? <HeroPage serial={BigInt(hero[1]!)} />
+      : route === "/summon" ? <Summon />
+      : route === "/wallet" ? <WalletPage />
+      : <Roster />;
+  }
+
+  return (
+    <>
+      <header className="topbar">
+        <a className="brand" href="#/">ARKADE<b>·</b>HEROES</a>
+        {game instanceof Game && (
+          <nav className="nav" aria-label="Main">
+            {[["/", "Roster"], ["/summon", "Summon"], ["/wallet", "Wallet"]].map(([to, label]) => (
+              <a key={to} href={`#${to}`} className={route === to ? "active" : undefined} aria-current={route === to ? "page" : undefined}>{label}</a>
+            ))}
+          </nav>
+        )}
+        <span className="spacer" />
+        {world && world.manifest.network !== MAINNET && <span className="chip net">{world.manifest.network}</span>}
+        {game instanceof Game && <WalletPill game={game} />}
+      </header>
+      <main className="content">
+        {notice && <p className="status-line" role="status"><span className="dot info" />{notice}</p>}
+        {game instanceof Game && <RefreshError game={game} />}
+        {/* Always rendered, so a page shown before the wallet opens keeps its state when the game arrives. */}
+        <GameContext.Provider value={game instanceof Game ? game : null}>{page}</GameContext.Provider>
+      </main>
+    </>
+  );
+}
+
+function WalletPill({ game }: { game: Game }) {
+  const s = useSnapshot(game);
+  return (
+    <a className="pill on" href="#/wallet" aria-label={`Wallet balance: ${s.balance === null ? "loading" : sats(s.balance)}`}>
+      <span className="dot" />
+      <span className="bal">{s.balance === null ? "…" : sats(s.balance)}</span>
+    </a>
+  );
+}

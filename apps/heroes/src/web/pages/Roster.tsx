@@ -1,0 +1,44 @@
+import { isEgg, roundOf } from "../game.ts";
+import { go, sats, useGame, useSnapshot } from "../state.ts";
+import { HeroCard } from "../ui/HeroCard.tsx";
+import { EggClock, Offers, genomeOf } from "./Summon.tsx";
+
+export function Roster() {
+  const game = useGame();
+  const snap = useSnapshot(game);
+  const canPay = snap.balance !== null && snap.balance >= Number(game.cost);
+
+  return (
+    <>
+      <header className="page-head">
+        <h1>Your heroes</h1>
+        <span className="chip">{snap.heroes.length} {snap.heroes.length === 1 ? "hero" : "heroes"}</span>
+      </header>
+      <Offers />
+      {!snap.loaded ? <p className="status-line"><span className="dot wait" />Reading the ledger…</p>
+        : snap.heroes.length === 0 ? (
+          <section className="card empty">
+            <h2>No heroes yet</h2>
+            {canPay
+              ? <p className="muted">A summon costs {sats(game.cost)}. Your egg hatches about half a minute later.</p>
+              : <p className="muted">A summon costs {sats(game.cost)}. Add sats to your wallet first.</p>}
+            <div className="btn-row">
+              {canPay
+                ? <button type="button" className="btn primary" onClick={() => go("/summon")}>Summon a hero</button>
+                : <button type="button" className="btn primary" onClick={() => go("/wallet")}>Go to your wallet</button>}
+            </div>
+          </section>
+        ) : (
+          <div className="grid cols" data-testid="roster">
+            {snap.heroes.map((h) => (
+              <div key={h.serial.toString()} className="roster-item">
+                <HeroCard serial={h.serial} generation={Number(h.sheet.generation)} genome={genomeOf(h)} round={roundOf(h)}
+                  onOpen={() => go(`/hero/${h.serial}`)} problem={isEgg(h) ? undefined : snap.problems.get(h.serial)} />
+                {isEgg(h) && <EggClock hero={h} />}
+              </div>
+            ))}
+          </div>
+        )}
+    </>
+  );
+}

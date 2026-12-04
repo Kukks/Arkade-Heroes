@@ -1,0 +1,17 @@
+pragma arkade ^0.2.0;
+
+contract Assets(AssetId token, AssetId control) {
+  @allow(unsigned-spend-path, "test contract")
+  function reissue(int minted, int held) {
+    require(tx.inputs.length == 2, "two inputs");
+    require(tx.inputs[0].assets.lookup(control) == 1, "control on input 0");
+    require(tx.outputs[0].assets.lookup(control) == 1, "control kept");
+    require(tx.assetGroups.lookup(token).delta == minted, "minted");
+    require(tx.outputs[0].assets.lookup(token) == held, "held by output 0");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function burn(int burned) {
+    require(tx.assetGroups.lookup(token).delta == 0 - burned, "burned");
+  }
+}

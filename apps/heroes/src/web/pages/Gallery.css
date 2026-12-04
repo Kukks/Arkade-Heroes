@@ -1,0 +1,11 @@
+.content section { margin-bottom: 2.6rem; }
+.gallery-title { font-size: .78rem; color: var(--accent); margin: 0 0 1rem; }
+.grid.cols.ladder { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.ladder + .ladder { margin-top: 1.1rem; }
+.btn-row { display: flex; gap: .7rem; flex-wrap: wrap; margin-top: 1.2rem; }
+
+.trait-row { margin-bottom: 1.4rem; }
+.trait-row h4 { margin: 0 0 .5rem; color: var(--text); }
+.trait-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .8rem; }
+.trait-strip figure { margin: 0; display: grid; gap: .35rem; justify-items: center; }
+.trait-strip .creature { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm); }

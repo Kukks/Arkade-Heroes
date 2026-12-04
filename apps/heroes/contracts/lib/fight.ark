@@ -1,0 +1,248 @@
+pragma arkade ^0.2.0;
+
+library Fight {
+  const int COMMON = 52;
+  const int LEVEL_CAP = 98;
+  const int HP = 0;
+  const int ATK = 2;
+  const int MAG = 4;
+  const int DEF = 6;
+  const int INIT = 8;
+  const int GRACE = 10;
+  const int FORTUNE = 12;
+  const int ELEMENT = 14;
+  const int ELEMENT_TIER = 15;
+  const int TEMPER = 16;
+  const int ART_1 = 17;
+  const int BURN = 2;
+  const int SHIELD = 3;
+  const int STUN = 4;
+  const int SIDE_BYTES = 5;
+
+  const bytes PATTERNS = 0x010200010002020100020001000102000201;
+  const bytes ART_PROFILES = 0x8200000064006000550200005f08000055100080460400005a00a00064102040;
+  const bytes MAGIC = 0x01;
+  const bytes BURN_FLAG = 0x02;
+  const bytes SHIELD_FLAG = 0x04;
+  const bytes DRAIN_FLAG = 0x08;
+  const bytes STUN_FLAG = 0x10;
+
+  private function u8(bytes data, int offset) int {
+    return bytes2uint(substr(data, offset, 1));
+  }
+
+  private function u16(bytes data, int offset) int {
+    return bytes2uint(substr(data, offset, 2));
+  }
+
+  private function unsignedLE(int value, int width) bytes {
+    // The extra byte leaves room for Script's sign bit.
+    return left(int2bytes(value, width + 1), width);
+  }
+
+  function levelOf(int xp) int {
+    int n = min(xp / 25, LEVEL_CAP * LEVEL_CAP);
+    int level = 0;
+    for (i) in 0..7 {
+      int candidate = level + (64 >> i);
+      if (candidate * candidate <= n) {
+        level = candidate;
+      }
+    }
+    return level;
+  }
+
+  private function aptitude(int allele, int level) int {
+    int tier = allele / COMMON;
+    return 20 + 8 * tier + (allele % COMMON) / 4 + (8 + 2 * tier) * level / 16;
+  }
+
+  private function art(int allele) bytes {
+    int tier = allele / COMMON;
+    int profile = (allele % COMMON) % 16;
+    bytes base = substr(ART_PROFILES, (profile % 8) * 4, 4);
+    int power = u8(base, 0) * (100 + 10 * tier) / 100;
+    bytes flags = substr(base, 1, 1);
+    if (profile >= 8) {
+      flags = flags | MAGIC;
+    }
+    return unsignedLE(power, 1) + flags + right(base, 2);
+  }
+
+  private function buildBlock(int mightAllele, int vigorAllele, int graceAllele, int witAllele,
+                              int fortuneAllele, int elementAllele, int temperAllele,
+                              int art1Allele, int art2Allele, int level, int hpPercent) bytes {
+    int might = aptitude(mightAllele, level);
+    int vigor = aptitude(vigorAllele, level);
+    int grace = aptitude(graceAllele, level);
+    int wit = aptitude(witAllele, level);
+    int fortune = aptitude(fortuneAllele, level);
+    int temperTier = temperAllele / COMMON;
+    int hp = (16 + 2 * vigor) * hpPercent / 100;
+    return int2bytes(hp, 2)
+      + int2bytes(might, 2)
+      + int2bytes(wit, 2)
+      + int2bytes((vigor + wit) / 2, 2)
+      + int2bytes(grace + 4 * temperTier, 2)
+      + int2bytes(grace, 2)
+      + int2bytes(fortune, 2)
+      + int2bytes((elementAllele % COMMON) % 8, 1)
+      + int2bytes(elementAllele / COMMON, 1)
+      + int2bytes((temperAllele % COMMON) % 6, 1)
+      + art(art1Allele)
+      + art(art2Allele);
+  }
+
+  function block(bytes32 genome, int level) bytes {
+    return buildBlock(u8(genome, 12), u8(genome, 14), u8(genome, 16), u8(genome, 18),
+                      u8(genome, 20), u8(genome, 22), u8(genome, 24),
+                      u8(genome, 26), u8(genome, 28), level, 100);
+  }
+
+  function monster(bytes32 seed, int element, int depth) bytes {
+    bytes genome = sha256(seed + "wild");
+    int level = min(LEVEL_CAP, max(0, 3 * depth - 2 + u8(sha256(seed + "depth"), 0) % 3));
+    return buildBlock(u8(genome, 12) % COMMON, u8(genome, 14) % COMMON, u8(genome, 16) % COMMON,
+                      u8(genome, 18) % COMMON, u8(genome, 20) % COMMON, element,
+                      u8(genome, 24) % COMMON, u8(genome, 26) % COMMON, u8(genome, 28) % COMMON,
+                      level, 70);
+  }
+
+  private function odds(int fortuneGap, int graceGap, int ring) bytes {
+    int crit = min(128, max(8, 32 + 3 * fortuneGap));
+    int dodge = min(96, max(4, 28 + 2 * graceGap));
+    return unsignedLE(crit, 1) + int2bytes(dodge, 1) + int2bytes(ring, 1);
+  }
+
+  function matchup(bytes a, bytes b) bytes {
+    // Each attacking side carries its crit, its target's dodge, and its ring percentage.
+    int fortuneGap = u16(a, FORTUNE) - u16(b, FORTUNE);
+    int graceGap = u16(a, GRACE) - u16(b, GRACE);
+    int elemA = u8(a, ELEMENT);
+    int elemB = u8(b, ELEMENT);
+    int ringA = 100;
+    int ringB = 100;
+    if ((elemA + 1) % 8 == elemB) {
+      ringA = 112 + 3 * u8(a, ELEMENT_TIER);
+      ringB = 92;
+    } else if ((elemB + 1) % 8 == elemA) {
+      ringA = 92;
+      ringB = 112 + 3 * u8(b, ELEMENT_TIER);
+    }
+    return odds(fortuneGap, -graceGap, ringA) + odds(-fortuneGap, graceGap, ringB);
+  }
+
+  private function act(bytes me, bytes foe, bytes myState, bytes foeState, bytes roll, bytes chances, int phase) bytes {
+    if (substr(myState, STUN, 1) != 0x00) {
+      return left(myState, STUN) + 0x00 + foeState;
+    }
+    if (u8(roll, 0) < u8(chances, 1)) {
+      return myState + foeState;
+    }
+    int selection = bytes2int(substr(PATTERNS, 3 * u8(me, TEMPER) + phase, 1));
+    bytes action = substr(0x64000000 + substr(me, ART_1, 8), selection * 4, 4);
+    bytes flags = substr(action, 1, 1);
+    int stat = u16(me, ATK + (MAG - ATK) * int((flags & MAGIC) != 0x00));
+    int scaled = stat * u8(action, 0) / 100;
+    int damage = scaled * stat / (stat + u16(foe, DEF));
+    damage = damage * u8(chances, 2) / 100;
+    damage = damage * (75 + u8(roll, 1) % 51) / 100;
+    bool crit = u8(roll, 2) < min(255, u8(chances, 0) + u8(action, 2));
+    bool shielded = substr(foeState, SHIELD, 1) != 0x00;
+    damage = damage * (1 + int(crit)) / (1 + int(shielded));
+    damage = max(damage, 1);
+    bytes myHp = left(myState, 2);
+    if ((flags & DRAIN_FLAG) != 0x00) {
+      myHp = unsignedLE(min(u16(me, HP), bytes2uint(myHp) + damage / 2), 2);
+    }
+    bytes myShield = substr(myState, SHIELD, 1);
+    if ((flags & SHIELD_FLAG) != 0x00) {
+      myShield = 0x02;
+    }
+    int foeHp = max(u16(foeState, HP) - damage, 0);
+    bytes foeBurn = substr(foeState, BURN, 1);
+    bytes foeStun = substr(foeState, STUN, 1);
+    if (foeHp > 0) {
+      if ((flags & BURN_FLAG) != 0x00) {
+        foeBurn = 0x03;
+      }
+      if ((flags & STUN_FLAG) != 0x00 && u8(roll, 3) < u8(action, 3)) {
+        foeStun = 0x01;
+      }
+    }
+    return myHp + substr(myState, BURN, 1) + myShield + 0x00
+      + unsignedLE(foeHp, 2) + foeBurn + substr(foeState, SHIELD, 1) + foeStun;
+  }
+
+  private function tick(bytes state, bytes fighter) bytes {
+    int hp = u16(state, HP);
+    int burn = u8(state, BURN);
+    if (hp > 0 && burn > 0) {
+      hp = max(hp - max(u16(fighter, HP) / 16, 1), 1);
+      burn = burn - 1;
+    }
+    return unsignedLE(hp, 2) + unsignedLE(burn, 1) + unsignedLE(max(0, u8(state, SHIELD) - 1), 1)
+      + right(state, 1);
+  }
+
+  function roundWithMatchup(bytes32 seed, int number, bytes a, bytes b, bytes state, bytes modifiers) bytes {
+    bytes aState = left(state, SIDE_BYTES);
+    bytes bState = right(state, SIDE_BYTES);
+    if (u16(aState, HP) == 0 || u16(bState, HP) == 0) {
+      return state;
+    }
+    bytes counter = int2bytes(number, 5);
+    // A fifth byte of zero is a round in four unsigned bytes; the engine refuses any other.
+    require(right(counter, 1) == 0x00, "round outside four bytes");
+    bytes roll = sha256(seed + left(counter, 4));
+    bool aFirst = u16(a, INIT) + u8(roll, 0) % 16 >= u16(b, INIT) + u8(roll, 1) % 16;
+    bytes first;
+    bytes second;
+    bytes firstState;
+    bytes secondState;
+    bytes firstOdds;
+    bytes secondOdds;
+    if (aFirst) {
+      first = a;
+      second = b;
+      firstState = aState;
+      secondState = bState;
+      firstOdds = left(modifiers, 3);
+      secondOdds = right(modifiers, 3);
+    } else {
+      first = b;
+      second = a;
+      firstState = bState;
+      secondState = aState;
+      firstOdds = right(modifiers, 3);
+      secondOdds = left(modifiers, 3);
+    }
+    int phase = number % 3;
+    bytes acted = act(first, second, firstState, secondState, substr(roll, 2, 4), firstOdds, phase);
+    firstState = left(acted, SIDE_BYTES);
+    secondState = right(acted, SIDE_BYTES);
+    if (u16(secondState, HP) > 0) {
+      acted = act(second, first, secondState, firstState, substr(roll, 6, 4), secondOdds, phase);
+      secondState = left(acted, SIDE_BYTES);
+      firstState = right(acted, SIDE_BYTES);
+    }
+    firstState = tick(firstState, first);
+    secondState = tick(secondState, second);
+    if (aFirst) {
+      return firstState + secondState;
+    }
+    return secondState + firstState;
+  }
+
+  function round(bytes32 seed, int number, bytes a, bytes b, bytes state) bytes {
+    return roundWithMatchup(seed, number, a, b, state, matchup(a, b));
+  }
+
+  function decision(bytes a, bytes b, bytes state) bytes {
+    int hpA = u16(state, HP);
+    int hpB = u16(state, SIDE_BYTES);
+    bool over = hpA == 0 || hpB == 0;
+    bool bWins = hpB > 0 && (hpA == 0 || hpA * u16(b, HP) < hpB * u16(a, HP));
+    return int2bytes(int(over), 1) + int2bytes(int(bWins), 1);
+  }
+}

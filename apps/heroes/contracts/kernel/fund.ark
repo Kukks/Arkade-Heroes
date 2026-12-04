@@ -1,0 +1,27 @@
+pragma arkade ^0.2.0;
+
+// A funder's sats, spendable for one thing: the purse of a hero whose sheet names the funder's key.
+contract Fund(AssetId heroAsset, pubkey ownerKey) {
+  const int BASE = 4294967296;
+
+  @allow(unsigned-spend-path, "spent only into a hero the funder owns")
+  function deposit(int slot) {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs.length == 2 && this.activeInputIndex == 1, "follows a hero");
+    require(tx.numOutputs == 3, "one output");
+    int n = tx.inputs[0].assets.lookup(heroAsset);
+    require(n >= BASE, "a hero");
+    bytes sheet = substr(tx.inputs[0].packet(72), slot * 122, 122);
+    require(left(sheet, 8) == int2bytes(n, 8) && substr(sheet, 8, 32) == ownerKey, "the funder's hero");
+    require(tx.outputs[0].script == tx.inputs[0].script && tx.outputs[0].value == tx.inputs[0].value + tx.input.current.value, "into the hero whole");
+  }
+
+  function cancel(signature sig) {
+    require(checkSig(sig, ownerKey), "owner");
+  }
+
+  function exit(signature sig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkSig(sig, ownerKey));
+  }
+}

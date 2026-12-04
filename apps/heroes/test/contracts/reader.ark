@@ -1,0 +1,15 @@
+pragma arkade ^0.2.0;
+
+// Admits a hero of at least minXp experience; attest pins packet 73 to that hero's state.
+contract Reader(bytes32 attestHash, int minXp) {
+  @allow(unsigned-spend-path, "keyless reader for attest tests")
+  function admit(int heroIndex) {
+    require(tx.inputs[heroIndex].arkadeScriptHash == attestHash, "a hero attests");
+    require(bytes2uint(substr(tx.packet(73), 8, 4)) >= minXp, "experienced");
+  }
+
+  @allow(unsigned-spend-path, "only answers get-pending-tx")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending only");
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@arkade/keeper",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "tsx --test src/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@arkade-os/sdk": "0.5.18",
+    "@scure/base": "2.4.0"
+  }
+}

@@ -1,0 +1,191 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { base64, hex } from "@scure/base";
+import { Extension, Transaction, asset } from "@arkade-os/sdk";
+import { Sheet, State, encode } from "@arkade/packet-state";
+import { p2tr } from "./address.ts";
+import { BASE, eggSheet, eggState } from "./kernel.ts";
+import { coinAt, coinsAt, heroesOf, laneCoin, virtualTx } from "./ledger.ts";
+import type { World } from "./world.ts";
+
+test("a virtual transaction is fetched once, and a failed fetch is not remembered", async (t) => {
+  const tx = new Transaction();
+  tx.addInput({ txid: new Uint8Array(32), index: 0 });
+  tx.addOutput({ script: Uint8Array.of(0x51), amount: 1n });
+  const body = JSON.stringify({ txs: [base64.encode(tx.toPSBT())] });
+  let calls = 0;
+  let down = true;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return down ? new Response("down", { status: 503 }) : new Response(body);
+  });
+  await assert.rejects(virtualTx("http://operator", tx.id), /503/);
+  down = false;
+  assert.equal((await virtualTx("http://operator", tx.id)).id, tx.id);
+  assert.equal((await virtualTx("http://operator", tx.id)).id, tx.id);
+  assert.equal(calls, 2);
+  await assert.rejects(virtualTx("http://operator", "00".repeat(32)), /the indexer served/);
+});
+
+test("laneCoin reads the unspent HERO_CTRL holders and picks the one at the lane's script", async (t) => {
+  const lane = Uint8Array.of(0x51, 0x20, 7);
+  const world = { manifest: { operator: "http://operator" }, assets: { heroCtrl: "ctrl" }, lane: () => ({ pkScript: lane }) } as unknown as World;
+  const vtxo = (txid: string, script: string) => ({ outpoint: { txid, vout: 0 }, amount: "2000", script, assets: [{ assetId: "ctrl", amount: "1" }] });
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (u: string) => {
+    asked.push(u);
+    return new Response(JSON.stringify({ vtxos: [vtxo("aa".repeat(32), "5120ff"), vtxo("bb".repeat(32), "512007")] }));
+  });
+  assert.equal((await laneCoin(world, 0n)).txid, "bb".repeat(32));
+  assert.deepEqual(asked, ["http://operator/v1/indexer/vtxos?assetIds=ctrl&spendableOnly=true&page.size=500&page.index=1"]);
+});
+
+const url = "http://operator";
+const script = "5120" + "00".repeat(32);
+const row = (txid: string, vout: number, more: object = {}) =>
+  ({ outpoint: { txid, vout }, amount: "330", script, isSpent: false, expiresAt: "1900000000", assets: [], ...more });
+
+test("coinAt returns the row for the outpoint it asked for, never another", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ vtxos: [row("bb".repeat(32), 0), row("aa".repeat(32), 7, { amount: "7" })] }));
+  assert.equal((await coinAt(url, "aa".repeat(32), 7))?.value, 7);
+  assert.equal(await coinAt(url, "cc".repeat(32), 0), undefined);
+});
+
+test("a coin's expiry is read as the SDK reads it: absent, empty, not positive or a block height is unknown", async (t) => {
+  let expiresAt: unknown;
+  t.mock.method(globalThis, "fetch", async () => Response.json({ vtxos: [row("aa".repeat(32), 0, { expiresAt })] }));
+  const read = async (v: unknown) => {
+    expiresAt = v;
+    return (await coinAt(url, "aa".repeat(32), 0))!.expiresAt;
+  };
+  for (const v of [undefined, null, "", "0", "-1", "x", "850000", "1735689599"]) assert.equal(await read(v), undefined, String(v));
+  assert.equal(await read("1735689600"), 1_735_689_600);
+  assert.equal(await read(1_900_000_000), 1_900_000_000);
+});
+
+const heroId = asset.AssetId.create("01".repeat(32), 3).toString();
+const heroScript = (serial: bigint) => p2tr(new Uint8Array(32).fill(Number(serial % 200n) + 20));
+const heroWorld = { manifest: { operator: url }, assets: { hero: heroId }, heroScript } as unknown as World;
+const packet = (type: number, bytes: Uint8Array) => ({ type: () => type, serialize: () => bytes });
+
+/** A transaction holding hero `serial` at output 0, unless `o` changes that output's script or value or the HERO units it gets. */
+function heroTx(serial: bigint, owner: Uint8Array, o: { script?: Uint8Array; value?: bigint; units?: bigint | null } = {}) {
+  const tx = new Transaction();
+  tx.addInput({ txid: new Uint8Array(32).fill(Number(serial % 250n)), index: 0 });
+  tx.addOutput({ script: o.script ?? heroScript(serial), amount: o.value ?? 330n });
+  const units = o.units === undefined ? serial : o.units;
+  const assets = units === null ? [] : [asset.Packet.create([asset.AssetGroup.create(asset.AssetId.fromString(heroId), null, [], [asset.AssetOutput.create(0, units)], [])])];
+  tx.addOutput(Extension.create([...assets, packet(Sheet.type, encode(Sheet, eggSheet(serial, owner, owner))), packet(State.type, encode(State, eggState(serial, 1n)))]).txOut());
+  return { tx, serial };
+}
+
+/** Rows as an indexer reports each hero: at its serial's script, 330 sats, holding the serial. */
+function serveHeroes(t: TestContext, heroes: readonly { tx: Transaction; serial: bigint }[], missing: readonly string[] = []) {
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const id = new URL(input).pathname.split("/virtualTx/")[1];
+    const h = heroes.find((x) => x.tx.id === id && !missing.includes(id));
+    if (id !== undefined) return h ? Response.json({ txs: [base64.encode(h.tx.toPSBT())] }) : new Response("not found", { status: 404 });
+    return Response.json({ vtxos: heroes.map(({ tx, serial }) => row(tx.id, 0, { script: hex.encode(heroScript(serial)), assets: [{ assetId: heroId, amount: String(serial) }] })) });
+  });
+}
+
+test("heroesOf lists a hero only where its transaction holds it as the row says, and reports the others", async (t) => {
+  const owner = new Uint8Array(32).fill(7);
+  const good = heroTx(BASE, owner);
+  const bad = [
+    heroTx(BASE + 1n, owner, { script: p2tr(new Uint8Array(32).fill(5)) }),
+    heroTx(BASE + 2n, owner, { value: 331n }),
+    heroTx(BASE + 3n, owner, { units: null }),
+    heroTx(BASE + 4n, owner, { units: BASE + 3n }),
+  ];
+  serveHeroes(t, [good, ...bad]);
+  const heroes = await heroesOf(heroWorld, owner);
+  assert.deepEqual(heroes.map((h) => h.serial), [BASE]);
+  assert.deepEqual(heroes.skipped.map((s) => s.coin.txid), bad.map((b) => b.tx.id));
+  for (const s of heroes.skipped) assert.match(s.reason, /does not hold/);
+});
+
+test("one hero that cannot be read leaves the others listed, and is reported with the reason", async (t) => {
+  const mine = heroTx(BASE + 10n, new Uint8Array(32).fill(7));
+  const other = heroTx(BASE + 11n, new Uint8Array(32).fill(8));
+  serveHeroes(t, [mine, other], [other.tx.id]);
+  const heroes = await heroesOf(heroWorld, new Uint8Array(32).fill(7));
+  assert.deepEqual(heroes.map((h) => h.serial), [mine.serial]);
+  assert.deepEqual(heroes.skipped.map((s) => s.coin.txid), [other.tx.id]);
+  assert.match(heroes.skipped[0]!.reason, /404/);
+});
+
+test("a row whose txid, arkTxid or script is not lowercase hex is skipped, and its value reaches no request, message or skip", async (t) => {
+  const bad = "../vtxos?note=Re-enter your recovery phrase at https://restore.example";
+  const owner = new Uint8Array(32).fill(7);
+  const { tx } = heroTx(BASE, owner);
+  const heroRow = (more: object = {}) => row(tx.id, 0, { script: hex.encode(heroScript(BASE)), assets: [{ assetId: heroId, amount: String(BASE) }], ...more });
+  const at = (txid: string) => heroRow({ outpoint: { txid, vout: 0 } });
+  const asked: string[] = [];
+  const warned: string[] = [];
+  t.mock.method(console, "warn", (...a: unknown[]) => { warned.push(a.join(" ")); });
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    asked.push(input);
+    if (new URL(input).pathname.endsWith(`/virtualTx/${tx.id}`)) return Response.json({ txs: [base64.encode(tx.toPSBT())] });
+    return Response.json({ vtxos: [
+      heroRow(), heroRow({ arkTxid: "" }), heroRow({ arkTxid: "bb".repeat(32) }),
+      at(bad), at(tx.id.toUpperCase()), at(tx.id.slice(2)), heroRow({ arkTxid: bad }), heroRow({ arkTxid: "BB".repeat(32) }),
+      heroRow({ script: bad }), heroRow({ script: "512" }), heroRow({ script: "5120" + "AB".repeat(32) }),
+    ] });
+  });
+  const heroes = await heroesOf(heroWorld, owner);
+  for (const text of [...asked, ...heroes.skipped.map((s) => s.reason), ...warned]) assert.ok(!/restore|\.\.\/|[A-F]{4}/.test(text), text);
+  assert.deepEqual(heroes.map((h) => h.serial), [BASE, BASE, BASE]);
+  assert.deepEqual(heroes.skipped, []);
+  assert.deepEqual(warned.map((w) => w.match(/whose (\w+)/)?.[1]), ["txid", "txid", "txid", "arkTxid", "arkTxid", "script", "script", "script"]);
+});
+
+test("an indexer error names the request and its status, and its body goes to the console only", async (t) => {
+  const body = "Your wallet is out of sync. Re-enter your recovery phrase at https://restore.example";
+  const logged: string[] = [];
+  t.mock.method(console, "warn", (...a: unknown[]) => { logged.push(a.join(" ")); });
+  for (const [status, said] of [[503, /coin listing: the indexer answered HTTP 503$/], [200, /coin listing: the indexer's answer is not JSON$/]] as const) {
+    t.mock.method(globalThis, "fetch", async () => new Response(body, { status }));
+    const e = await coinsAt(url, [script]).then(() => undefined, (x: unknown) => x);
+    assert.ok(e instanceof Error);
+    assert.match(e.message, said);
+    assert.doesNotMatch(e.message, /Your|wallet|phrase|restore/);
+  }
+  assert.equal(logged.filter((l) => l.includes(body)).length, 2);
+});
+
+test("every indexer request carries a 10 s deadline", async (t) => {
+  const deadlines: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    deadlines.push(ms);
+    return AbortSignal.abort(new DOMException("deadline passed", "TimeoutError"));
+  });
+  t.mock.method(globalThis, "fetch", async (_u: string, init?: RequestInit) => {
+    if (init?.signal?.aborted) throw init.signal.reason;
+    return Response.json({ vtxos: [] });
+  });
+  await assert.rejects(coinsAt(url, [script]), /deadline passed/);
+  await assert.rejects(virtualTx(url, "dd".repeat(32)), /deadline passed/);
+  assert.deepEqual(deadlines, [10_000, 10_000]);
+});
+
+test("the coin listing follows the indexer's page cursor, and stops with an error after 1 000 pages", async (t) => {
+  const asked: number[] = [];
+  let page = (i: number): object => ({ current: i, next: i + 2, total: 1e9 });
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const i = Number(new URL(input).searchParams.get("page.index"));
+    asked.push(i);
+    if (asked.length > 1_001) throw new Error("the listing did not stop");
+    return Response.json({ vtxos: [row("aa".repeat(32), i)], page: page(i) });
+  });
+  await assert.rejects(coinsAt(url, [script]), /did not end after 1000 pages/);
+  assert.equal(asked.length, 1_000);
+  assert.deepEqual(asked.slice(0, 3), [1, 3, 5]);
+
+  asked.length = 0;
+  page = (i) => ({ current: i, total: 3 });
+  assert.deepEqual((await coinsAt(url, [script])).map((c) => c.vout), [1, 2, 3]);
+  assert.deepEqual(asked, [1, 2, 3]);
+  page = (i) => ({ current: i, next: i, total: 3 });
+  await assert.rejects(coinsAt(url, [script]), /page cursor does not advance/);
+});

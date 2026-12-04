@@ -1,0 +1,13 @@
+pragma arkade ^0.2.0;
+
+contract Proof() {
+  @allow(unsigned-spend-path, "test contract")
+  function renew() {
+    requireRenewal();
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending query");
+  }
+}

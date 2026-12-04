@@ -1,7 +1,56 @@
 # Arkade Heroes
 
-A collectible-hero game on [Arkade](https://docs.arkadeos.com): heroes with their own genetics, breeding, and fights whose outcome nobody at the table can choose.
+A collectible-hero game on [Arkade](https://docs.arkadeos.com). Every hero is an asset its owner holds, with a genome of expressed and recessive genes. Heroes breed, train, hunt, duel for stakes and, in a death match, die for good, and the survivor may take some of the slain hero's traits. Randomness comes from a public beacon, so anyone can replay and check any fight.
 
-`main` is a ground-up rebuild on the TypeScript Arkade stack: `@arkade-os/sdk`, with the rules written in Arkade Script and compiled with `arkadec`. Nothing playable is here yet.
+The rules live in Arkade Script contracts compiled with `arkadec`; the TypeScript side builds, checks and replays what the contracts allow. Players keep their keys. The server only coordinates: it can finish steps anyone could finish and list what the ledger already shows, but it cannot move a hero, a stake or a reward that the contracts would not move.
 
-The earlier .NET proof of concept — server, Blazor client, contracts and tests — is kept unchanged on the [`archive/dotnet`](https://github.com/Kukks/Arkade-Heroes/tree/archive/dotnet) branch.
+The earlier .NET proof of concept is kept unchanged on the [`archive/dotnet`](https://github.com/Kukks/Arkade-Heroes/tree/archive/dotnet) branch.
+
+## Status
+
+Runs end to end against a local regtest operator only. Not for real funds: nothing here has been audited.
+
+Built and tested at this commit:
+
+- **Kernel contracts** (`apps/heroes/contracts/kernel/`): `Hero` (identity; owner-signed actions through one `act`: transfer, withdraw, deposit, train, bump; `attest`, `retire`; the session hook that lets a hero follow a module's rules until a deadline), `MintLane` and `Offer` (a paid summon mints an egg), `GenesisVault`, `Fund`.
+- **Modules** (`contracts/modules/`): `Wilds` (a hunt against a creature drawn from the beacon, loot paid from stock) and `Duel` (two heroes, one stake, settled by the loser's own signature or by running the fight in the script).
+- **Breeding and death**: two parents make an egg whose child genome is mixed in the script from both parents and the beacon; a hero whose owner signed a deadly session can be killed by its module, and its partner may absorb its traits.
+- **World layer** (`apps/heroes/src/world/`): opens a world from its manifest, audits its supply, reads heroes from the ledger, builds every spend, and receives and pays over Lightning with `name@domain` handles.
+- **Server** (`src/server/`): summons paid offers, hatches eggs, finishes accepted transactions, lists heroes.
+- **Page** (`src/web/`): wallet, summon, hatch, roster, give a hero, fight replay with its proof.
+- **Reusable packages** (`packages/`): `beacon` (drand verification in TypeScript and Arkade Script), `keeper`, `packet-state`, `script-math`, `signed-actions`, and `vmtest` (a Go harness that runs contracts on the Arkade Script VM and pins every refusal to its `require`).
+
+In integration now: a bag for a hero's assets, staked duel acceptance, roll records for bred eggs, life floors for lanes and offers, publisher renewals, a session keeper that finishes fights nobody finishes, the death match module, kernel fixes, the server's order and stud boards, and the page's play shell.
+
+Next: the page's play screens (hunt, duels, death matches, breeding, hero panels, graves, wallet and Lightning), the keepers learning the death match, a regtest run in CI, and items.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `apps/heroes/contracts/` | Arkade Script sources (`kernel/`, `modules/`, `lib/`) and their compiled `artifacts/` |
+| `apps/heroes/src/engine/` | Pure game rules (fight, genome, breeding) that the contracts mirror |
+| `apps/heroes/src/world/` | World layer: manifest, ledger reads, audit, spend builders |
+| `apps/heroes/src/server/` | Coordination server (Hono, SQLite) |
+| `apps/heroes/src/web/` | The page (React, Vite) |
+| `apps/heroes/test/vm/` | VM tables: every contract refusal reached by a row |
+| `apps/heroes/test/e2e/` | Runs against a real operator |
+| `apps/heroes/test/web/` | Two-player browser walkthroughs (Playwright) |
+| `packages/` | Packages meant for other Arkade projects |
+
+## Running it
+
+Needs Node 24, pnpm 10, Go (version in `go.mod`) and `arkadec` built from [arkade-os/compiler](https://github.com/arkade-os/compiler) at the commit pinned in `.github/workflows/ci.yml` (`ARKADEC_REV`), on `PATH` or named by `ARKADEC`.
+
+```sh
+pnpm i
+pnpm gate        # typecheck, unit tests, build, artifact and fixture checks, VM tables
+```
+
+The end-to-end and browser tests need a local Arkade regtest operator ([arkade-regtest](https://github.com/ArkLabsHQ/arkade-regtest)) and a JSON file describing it (`arkdUrl`, `esploraUrl`, `containerPrefix`, `signerPubkey`):
+
+```sh
+export HEROES_E2E_STACK=path/to/stack.json HEROES_E2E_EVIDENCE=path/to/evidence
+pnpm --filter @heroes/app test:e2e    # operator end-to-end
+pnpm --filter @heroes/app test:web    # two-player browser walkthrough (installed Chrome)
+```

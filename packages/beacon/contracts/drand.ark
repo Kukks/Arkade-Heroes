@@ -1,0 +1,76 @@
+pragma arkade ^0.2.0;
+
+// drand evmnet randomness as a reusable library: verify a round's BLS
+// signature on BN254, and require that a round has not yet happened.
+// The hash-to-curve follows the bls-bn254-unchained-on-g1 scheme (SvdW map,
+// KECCAK-256 XMD), so `pk` is the evmnet group key and `sha256(sig)` is the
+// round's randomness.
+library Drand {
+  const int N = 21888242871839275222246405745257275088696311157297823662689037894645226208583;
+  const int C1 = 4;
+  const int C2 = int(0x183227397098d014dc2822db40c0ac2ecbc0b548b438e5469e10460b6c3e7ea3);
+  const int C3 = int(0x016789af3a83522eb353c98fc6b36d713d5d8d1cc5dffffffa);
+  const int C4 = int(0x10216f7ba065e00de81ac1e7808072c9dd2b2385cd7b438469602eb24829a9bd);
+  const int C5 = 10944121435919637611123202872628637544348155578648911831344518947322613104291;
+  const int INV_EXP = 21888242871839275222246405745257275088696311157297823662689037894645226208581;
+  const int SQRT_EXP = 5472060717959818805561601436314318772174077789324455915672259473661306552146;
+
+  private function mapToPoint(int u) ECPoint {
+    int tv1 = u * u % N * C1 % N;
+    int tv2 = (1 + tv1) % N;
+    tv1 = (1 + N - tv1) % N;
+    int tv3 = modExp(tv1 * tv2 % N, INV_EXP, N);
+    int tv5 = u * tv1 % N * tv3 % N * C3 % N;
+    int x1 = (C2 + N - tv5) % N;
+    int x2 = (C2 + tv5) % N;
+    int tv8 = tv2 * tv2 % N * tv3 % N;
+    int x = (1 + C4 * tv8 % N * tv8) % N;
+    int g1 = (x1 * x1 % N * x1 + 3) % N;
+    int g2 = (x2 * x2 % N * x2 + 3) % N;
+    if (modExp(g1, C5, N) == 1) {
+      x = x1;
+    } else if (modExp(g2, C5, N) == 1) {
+      x = x2;
+    }
+    int gx = (x * x % N * x + 3) % N;
+    int y = modExp(gx, SQRT_EXP, N);
+    require(y * y % N == gx);
+    if (u % 2 != y % 2) {
+      y = N - y;
+    }
+    return ECPoint { x: x, y: y };
+  }
+
+  function verify(G2Point pk, int round, bytes sig) {
+    require(size(sig) == 64, "sig length");
+    bytes m = digest(reverseBytes(int2bytes(round, 8)), 4);
+    bytes dstPrime = "BLS_SIG_BN254G1_XMD:KECCAK-256_SVDW_RO_NUL_" + 0x2b;
+    bytes b0 = digest(0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 + m + 0x0060 + 0x00 + dstPrime, 4);
+    bytes b1 = digest(b0 + 0x01 + dstPrime, 4);
+    bytes b2 = digest((b0 ^ b1) + 0x02 + dstPrime, 4);
+    bytes b3 = digest((b0 ^ b2) + 0x03 + dstPrime, 4);
+    bytes uniform = b1 + b2 + b3;
+    int u0 = bytes2uint(reverseBytes(substr(uniform, 0, 48))) % N;
+    int u1 = bytes2uint(reverseBytes(substr(uniform, 48, 48))) % N;
+    ECPoint h = ecAdd(mapToPoint(u0), mapToPoint(u1), 2);
+    ECPoint s = ECPoint {
+      x: bytes2uint(reverseBytes(substr(sig, 0, 32))),
+      y: bytes2uint(reverseBytes(substr(sig, 32, 32))),
+    };
+    G2Point negG2 = G2Point {
+      xC1: 11559732032986387107991004021392285783925812861821192530917403151452391805634,
+      xC0: 10857046999023057135944570762232829481370756359578518086990519993285655852781,
+      yC1: 17805874995975841540914202342111839520379459829704422454583296818431106115052,
+      yC0: 13392588948715843804641432497768002650278120570034223513918757245338268106653,
+    };
+    require(ecPairing([s, h], [negG2, pk], 2));
+  }
+
+  // A round r is scheduled at genesis + (r - 1) * period. The spend is allowed
+  // only while that time is still in the future, so the randomness is unknown
+  // when a caller commits to the round.
+  function requireFuture(int genesis, int period, int round) {
+    require(round >= 1, "round");
+    require(!checkTime(genesis + (round - 1) * period), "round elapsed");
+  }
+}

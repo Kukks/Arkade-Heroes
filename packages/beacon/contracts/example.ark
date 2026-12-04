@@ -1,0 +1,17 @@
+pragma arkade ^0.2.0;
+
+import "./drand.ark";
+
+// Compile fixture: a minimal consumer that exercises both library functions so
+// the script can be emitted and sized. Not part of the package's exports.
+contract Example(G2Point pk, int genesis, int period) {
+  @allow(unsigned-spend-path, "library verification gates the spend")
+  function commit(int round) {
+    Drand.requireFuture(genesis, period, round);
+  }
+
+  @allow(unsigned-spend-path, "library verification gates the spend")
+  function reveal(int round, bytes sig) {
+    Drand.verify(pk, round, sig);
+  }
+}

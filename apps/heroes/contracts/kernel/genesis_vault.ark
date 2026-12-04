@@ -1,0 +1,23 @@
+pragma arkade ^0.2.0;
+
+// Genesis holds HERO_CTRL, SEQ and GEN0 on one vault coin per lane. `bind` moves that
+// coin whole to the lane script the publisher names, in a transaction that makes,
+// reissues and burns nothing.
+contract GenesisVault(bytes32 publisherKey) {
+  function bind(bytes32 lane, signature sig) {
+    require(tx.numInputs == 1, "vault only");
+    require(!tx.proof.has("type"), "not in a proof");
+    let s = tx.outputs[0].script;
+    require(s.version == 1, "taproot");
+    require(s.program == lane, "to the lane");
+    require(this.tunnel(0, {script: false, value: true, assets: true}), "value and assets kept");
+    int n = tx.assetGroups.length;
+    require(n == tx.inputs[0].assets.length && n <= 3, "the vault's own assets only");
+    for (k) in 0..3 {
+      if (k < n) {
+        require(tx.assetGroups[k].delta == 0, "nothing made or destroyed");
+      }
+    }
+    require(checkSig(sig, publisherKey), "publisher");
+  }
+}

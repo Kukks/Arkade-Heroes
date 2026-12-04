@@ -1,0 +1,125 @@
+.hero-card {
+    position: relative; display: flex; flex-direction: column; color: var(--text); text-decoration: none;
+    border: 1px solid color-mix(in srgb, var(--tier, var(--line)) 32%, var(--line)); border-radius: var(--radius);
+    overflow: hidden; background: var(--surface); box-shadow: var(--shadow);
+    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+}
+button.hero-card { font: inherit; text-align: left; padding: 0; width: 100%; cursor: pointer; }
+.hero-card:hover, .hero-card:focus-visible {
+    transform: translateY(-3px); border-color: var(--tier, rgba(53,240,208,.4));
+    box-shadow: 0 0 22px -8px var(--tier, transparent), var(--glow), var(--shadow);
+}
+.hero-card:focus-visible { border-radius: var(--radius); }
+
+.hero-tile { position: relative; aspect-ratio: 16/10; display: flex; align-items: center; justify-content: center; overflow: hidden; background: radial-gradient(120% 120% at 50% 12%, var(--bg-2), #06080c); }
+.hero-tile::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 2px, transparent 2px 4px); }
+.hero-tile .creature { height: 76%; width: auto; }
+.hero-foil {
+    position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: 0; z-index: 2;
+    background: repeating-linear-gradient(112deg,
+        rgba(255,60,140,.55) 0%, rgba(255,220,60,.55) 9%, rgba(70,255,180,.55) 18%,
+        rgba(60,170,255,.55) 27%, rgba(190,80,255,.55) 36%, rgba(255,60,140,.55) 45%);
+    background-size: 300% 300%; transition: opacity .25s ease, background-position .6s ease;
+}
+.hero-tile.tier-1 .hero-foil { opacity: .06; }
+.hero-tile.tier-2 .hero-foil { opacity: .13; }
+.hero-tile.tier-3 .hero-foil { opacity: .20; }
+.hero-tile.tier-4 .hero-foil { opacity: .30; animation: foil-drift 7s ease-in-out infinite alternate; }
+.hero-card:hover .hero-foil, .hero-card:focus-visible .hero-foil { opacity: .34; background-position: 60% 60%; }
+@keyframes foil-drift { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+.hero-gen { position: absolute; top: .5rem; left: .6rem; z-index: 1; font-size: .6rem; padding: .2rem .45rem; border-radius: 4px; background: rgba(8,11,17,.62); color: var(--text); letter-spacing: .12em; }
+
+.hero-body { padding: .85rem .9rem 1rem; display: grid; gap: .6rem; align-content: start; flex: 1; }
+.hero-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.hero-num { font-family: var(--font-hud); font-weight: 600; font-size: 1.02rem; }
+.rar-pips { display: flex; gap: 3px; }
+.rar-pips .pip { height: 3px; flex: 1; border-radius: 2px; background: rgba(255,255,255,.09); }
+.rar-pips .pip.on { background: var(--tier); box-shadow: 0 0 6px -1px var(--tier); }
+.trait-badges { display: flex; gap: 4px; flex-wrap: wrap; }
+.tbadge { font-family: var(--font-hud); font-size: .5rem; letter-spacing: .06em; padding: .18rem .32rem;
+    border-radius: 3px; border: 1px solid currentColor; text-transform: uppercase; opacity: .92; }
+
+.hero-card.reveal { animation: summon-reveal 1s cubic-bezier(.16,1,.3,1) backwards; }
+@keyframes summon-reveal {
+    0%   { opacity:0; transform: scale(.55) translateY(24px); filter: brightness(3.5) saturate(0) blur(5px); }
+    28%  { opacity:1; filter: brightness(2.4) saturate(.4) blur(1.5px); }
+    52%  { transform: scale(1.05) translateY(0); filter: brightness(1.3) saturate(1) blur(0); }
+    66%  { transform: scale(.98) translateY(0); }
+    80%  { transform: scale(1.01); }
+    100% { opacity:1; transform: scale(1); filter: none; }
+}
+.hero-card.reveal::before {
+    content:""; position:absolute; inset:-40%; z-index:-1; border-radius:50%; pointer-events:none;
+    background: radial-gradient(circle, var(--flare, var(--accent)) 0%, transparent 62%);
+    opacity:0; animation: flare 1s ease-out backwards;
+}
+@keyframes flare {
+    0%{ opacity:0; transform:scale(.35) } 25%{ opacity:.7 } 60%{ opacity:.25 } 100%{ opacity:0; transform:scale(1.4) }
+}
+.hero-card.reveal .hero-tile::before {
+    content:""; position:absolute; left:0; right:0; top:0; height:16%; z-index:3; pointer-events:none; opacity:0;
+    background: linear-gradient(var(--flare, var(--accent)), transparent);
+    box-shadow: 0 0 26px 7px var(--flare, var(--accent));
+    animation: scan-wipe 1s ease-in-out backwards;
+}
+@keyframes scan-wipe {
+    0%{ transform:translateY(-120%); opacity:0 } 15%{ opacity:1 } 85%{ opacity:1 } 100%{ transform:translateY(560%); opacity:0 }
+}
+
+.crawl-seal {
+    position: absolute; inset: 0; z-index: 9; overflow: hidden; border-radius: var(--radius);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem;
+}
+.crawl-shell {
+    position: absolute; left: 0; right: 0; height: 50%; z-index: 1;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.24) 0 2px, transparent 2px 4px), #070b12;
+}
+.crawl-shell.up { top: 0; box-shadow: inset 0 -20px 28px -20px var(--flare, var(--accent)); }
+.crawl-shell.dn { bottom: 0; box-shadow: inset 0 20px 28px -20px var(--flare, var(--accent)); }
+.crawl-seal::before {
+    content: ""; position: absolute; inset: 0; z-index: 2;
+    background: radial-gradient(56% 32% at 50% 50%, var(--flare, var(--accent)), transparent 72%);
+    animation: crawl-quicken 2.4s ease-in-out infinite;
+}
+@keyframes crawl-quicken { 0%,100% { opacity: .10; transform: scale(.94); } 50% { opacity: .26; transform: scale(1.03); } }
+.crawl-seal::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%); z-index: 3;
+    background: linear-gradient(90deg, transparent, var(--flare, var(--accent)), transparent);
+    box-shadow: 0 0 22px 3px var(--flare, var(--accent));
+    animation: crawl-seam 1.5s ease-in-out infinite;
+}
+@keyframes crawl-seam { 0%,100% { opacity: .35; transform: translateY(-50%) scaleX(.55); } 50% { opacity: 1; transform: translateY(-50%) scaleX(1); } }
+.crawl-seal b {
+    position: relative; z-index: 4; font-family: var(--font-hud); font-size: .66rem; letter-spacing: .32em;
+    color: var(--flare, var(--accent)); text-shadow: 0 0 16px var(--flare, var(--accent));
+    animation: crawl-seal-pulse 1.5s ease-in-out infinite;
+}
+.crawl-seal i {
+    position: relative; z-index: 4; font-style: normal; font-family: var(--font-hud);
+    font-size: .58rem; letter-spacing: .18em; color: var(--muted);
+}
+@keyframes crawl-seal-pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+.crawl-seal.crawl-open .crawl-shell.up { animation: crawl-part-up .48s cubic-bezier(.5,0,.3,1) forwards; }
+.crawl-seal.crawl-open .crawl-shell.dn { animation: crawl-part-dn .48s cubic-bezier(.5,0,.3,1) forwards; }
+@keyframes crawl-part-up { 0% { transform: translateY(0); } 18% { transform: translateY(4%); } 100% { transform: translateY(-101%); } }
+@keyframes crawl-part-dn { 0% { transform: translateY(0); } 18% { transform: translateY(-4%); } 100% { transform: translateY(101%); } }
+.crawl-seal.crawl-open::after { animation: crawl-seam-blow .48s ease-out forwards; }
+@keyframes crawl-seam-blow { 0% { opacity: 1; } 55% { opacity: 1; transform: translateY(-50%) scaleY(7); } 100% { opacity: 0; transform: translateY(-50%) scaleY(16); } }
+.crawl-seal.crawl-open::before, .crawl-seal.crawl-open b, .crawl-seal.crawl-open i {
+    animation: crawl-seal-out .26s ease-out forwards;
+}
+@keyframes crawl-seal-out { to { opacity: 0; } }
+.hero-card.reveal.crawl-sealed { animation: none; }
+.hero-card.reveal.crawl-sealed::before { animation: none; opacity: 0; }
+.hero-card.reveal.crawl-sealed .hero-tile::before { animation: none; opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+    .hero-card, .hero-foil { transition: none; }
+    .hero-tile.tier-4 .hero-foil, .hero-card.reveal { animation: none; }
+    .hero-card.reveal::before, .hero-card.reveal .hero-tile::before { display: none; }
+    /* An egg's pod is its only content, so it stays, still; a reveal's pod is pure cover and goes. */
+    .crawl-seal::before, .crawl-seal::after, .crawl-seal b { animation: none; }
+    .crawl-seal::before { opacity: .18; }
+    .crawl-seal::after { opacity: .7; }
+    .hero-card.reveal .crawl-seal { display: none; }
+}

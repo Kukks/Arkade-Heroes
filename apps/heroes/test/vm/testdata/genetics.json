@@ -1,0 +1,1559 @@
+{
+  "children": [
+    {
+      "name": "common-0-g1-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 0,
+      "child": "230822090d210c220b23240d0e25260f1027112829052a132b14022c2d162e17",
+      "breeds": 4,
+      "cooldown": 28800
+    },
+    {
+      "name": "common-0-g4-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 4,
+      "kin": 0,
+      "child": "230822090d210c220b23240d0e25260f1027112829052a132b14022c2d162e17",
+      "breeds": 3,
+      "cooldown": 50400
+    },
+    {
+      "name": "common-0-g5-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 5,
+      "kin": 0,
+      "child": "230822090d210c220b23240d0e25260f1027112829052a132b14022c2d162e17",
+      "breeds": 3,
+      "cooldown": 57600
+    },
+    {
+      "name": "common-0-g10-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 10,
+      "kin": 0,
+      "child": "230822090d210c220b23240d0e25260f1027112829052a132b14022c2d4a2e17",
+      "breeds": 1,
+      "cooldown": 93600
+    },
+    {
+      "name": "common-0-g11-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 11,
+      "kin": 0,
+      "child": "230822090d210c220b23240d0e25260f1027112829052a135f14022c2d4a2e17",
+      "breeds": 1,
+      "cooldown": 100800
+    },
+    {
+      "name": "common-0-g65535-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 0,
+      "child": "230822090d210c220b23240d0e25260f1027112829052a135f14022c2d4a2e17",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-0-g65535-k1",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 1,
+      "child": "2308220941210c220b23580d0e25260f102711285d052a135f14022c2d4a1717",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-0-g1-k1",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 1,
+      "child": "230822090d210c220b23240d0e25260f1027112829052a132b14022c2d161717",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "sire-lower-0-g1-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 1,
+      "kin": 0,
+      "child": "417e427d497c487d477e467f4780814849824a834184854c4d86873e884f5089",
+      "breeds": 5,
+      "cooldown": 21600
+    },
+    {
+      "name": "sire-lower-0-g4-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 4,
+      "kin": 0,
+      "child": "417e427d497c487d477e467f4780814849824a834184854c4d86873e884f5089",
+      "breeds": 4,
+      "cooldown": 43200
+    },
+    {
+      "name": "sire-lower-0-g5-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 5,
+      "kin": 0,
+      "child": "417e427d497c487d477e467f4780814849824a834184854c4d86873e884f5089",
+      "breeds": 4,
+      "cooldown": 50400
+    },
+    {
+      "name": "sire-lower-0-g11-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 11,
+      "kin": 0,
+      "child": "417e427d497c487d477e467f4780814849824a834184854c4c86873e88835089",
+      "breeds": 2,
+      "cooldown": 93600
+    },
+    {
+      "name": "sire-lower-0-g65535-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 65535,
+      "kin": 0,
+      "child": "417e427d497c487d477e467f4780814849824a834184854c4c86873e88835089",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "sire-lower-0-g65535-k1",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 65535,
+      "kin": 1,
+      "child": "417e427d5e7c487d477e567f4780814849824a834c84854c4c86873e88831c89",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "sire-lower-0-g1-k1",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 1,
+      "kin": 1,
+      "child": "417e427d497c487d477e467f4780814849824a834184854c4d86873e884f1c89",
+      "breeds": 4,
+      "cooldown": 28800
+    },
+    {
+      "name": "dam-lower-0-g1-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 1,
+      "kin": 0,
+      "child": "5e825d834489458846874787488889494a8a4b8b4c818d4d4e8e7e4f90505191",
+      "breeds": 5,
+      "cooldown": 21600
+    },
+    {
+      "name": "dam-lower-0-g4-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 4,
+      "kin": 0,
+      "child": "5e825d834489458846874787488889494a8a4b8b4c818d4d4e8e7e4f90505191",
+      "breeds": 4,
+      "cooldown": 43200
+    },
+    {
+      "name": "dam-lower-0-g5-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 5,
+      "kin": 0,
+      "child": "5e825d834489458846874787488889494a8a4b8b4c818d4d4e8e7e4f90505191",
+      "breeds": 4,
+      "cooldown": 50400
+    },
+    {
+      "name": "dam-lower-0-g1-k1",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 1,
+      "kin": 1,
+      "child": "5e825d834489458846874787488889494a8a4b8b4c818d4d4e8e7e4f90501d91",
+      "breeds": 4,
+      "cooldown": 28800
+    },
+    {
+      "name": "top-0-g1-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 1,
+      "kin": 0,
+      "child": "fbecfaedf4eff3f0f2f1f2f1f2f3f4f3f4f5f5f6f7ecf8f7f9f8e9fafbfafcfb",
+      "breeds": 8,
+      "cooldown": 7200
+    },
+    {
+      "name": "top-0-g10-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 10,
+      "kin": 0,
+      "child": "fbecfaedf4eff3f0f2f1f2f1f2f3f4f3f4f5f5f6f7ecf8f7f9f8e9fafbfffcfb",
+      "breeds": 5,
+      "cooldown": 64800
+    },
+    {
+      "name": "top-0-g11-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 11,
+      "kin": 0,
+      "child": "fbecfaedf4eff3f0f2f1f2f1f2f3f4f3f4f5f5f6f7ecf8f7fff8e9fafbfffcfb",
+      "breeds": 5,
+      "cooldown": 72000
+    },
+    {
+      "name": "top-0-g65535-k0",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 65535,
+      "kin": 0,
+      "child": "fbecfaedf4eff3f0f2f1f2f1f2f3f4f3f4f5f5f6f7ecf8f7fff8e9fafbfffcfb",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "top-0-g65535-k1",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 65535,
+      "kin": 1,
+      "child": "fbecfaedffeff3f0f2f1fff1f2f3f4f3f4f5f5f6ffecf8f7fff8e9fafbffc8fb",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "top-0-g1-k1",
+      "seed": "651af9df3a1bdbcb055d88a4ea0fcae4e961b1b6e161b8ab68b22223a38166a0",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 1,
+      "kin": 1,
+      "child": "fbecfaedf4eff3f0f2f1f2f1f2f3f4f3f4f5f5f6f7ecf8f7f9f8e9fafbfac8fb",
+      "breeds": 7,
+      "cooldown": 7200
+    },
+    {
+      "name": "common-1-g1-k0",
+      "seed": "197eefeda6fce8a14ac3e6786a6c8f4182514191b87074046eb9cfd71b2b7467",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 0,
+      "child": "082320090d210b220c23240d1d0e0f1c101b11282912132a142b2c02012d1400",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "common-1-g4-k0",
+      "seed": "197eefeda6fce8a14ac3e6786a6c8f4182514191b87074046eb9cfd71b2b7467",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 4,
+      "kin": 0,
+      "child": "082320090d210b220c23240d1d0e0f1c101b11282912132a142b2c02012d1400",
+      "breeds": 2,
+      "cooldown": 50400
+    },
+    {
+      "name": "common-1-g5-k0",
+      "seed": "197eefeda6fce8a14ac3e6786a6c8f4182514191b87074046eb9cfd71b2b7467",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 5,
+      "kin": 0,
+      "child": "082320090d210b220c23240d1d0e0f1c101b11282912132a142b2c02012d1400",
+      "breeds": 2,
+      "cooldown": 57600
+    },
+    {
+      "name": "common-1-g1-k1",
+      "seed": "197eefeda6fce8a14ac3e6786a6c8f4182514191b87074046eb9cfd71b2b7467",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 1,
+      "child": "082320090d210b220c23240d1d0e0f1c101b11282912132a142b2c02012d0a00",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "top-1-g1-k0",
+      "seed": "197eefeda6fce8a14ac3e6786a6c8f4182514191b87074046eb9cfd71b2b7467",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 1,
+      "kin": 0,
+      "child": "ecfbeeedf4efeff0f0f1f2f1f5f2f3f4f4f3f5f6f7f6f7f8f8f9fae9e8fbece7",
+      "breeds": 8,
+      "cooldown": 7200
+    },
+    {
+      "name": "common-2-g1-k0",
+      "seed": "57a3f55d2220e89edf29b12927bd381c2cef3b7f1a4268431cffcbe4638766db",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 0,
+      "child": "1f0f20090a210b22230c240d0e1d0f2627101a0605292a132b142c15162d1714",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "common-2-g1-k1",
+      "seed": "57a3f55d2220e89edf29b12927bd381c2cef3b7f1a4268431cffcbe4638766db",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 1,
+      "child": "1f0f20090a210b22230c240d0e1d0f2627101a0605292a132b142c15162d0b14",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "top-2-g1-k0",
+      "seed": "57a3f55d2220e89edf29b12927bd381c2cef3b7f1a4268431cffcbe4638766db",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 1,
+      "kin": 0,
+      "child": "edf6eeedeef9eff0f1f0f2f1f2f5f3f4f5f4f2edecf7f8f7f9f8faf9fafbfbec",
+      "breeds": 8,
+      "cooldown": 7200
+    },
+    {
+      "name": "common-4-g65535-k1",
+      "seed": "ecfe57351ea7dca689f71079999f5aa127f04ad5d2d180a1767cd0a22006dda5",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 1,
+      "child": "1f082d20210a220b0c53580d250e0f2628270e062912132a142b022c2d160b14",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "sire-lower-4-g65535-k1",
+      "seed": "ecfe57351ea7dca689f71079999f5aa127f04ad5d2d180a1767cd0a22006dda5",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 65535,
+      "kin": 1,
+      "child": "417a617b437c447d45ae547f478048815c8242754b844c854d863e874f881c6f",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "dam-lower-4-g65535-k1",
+      "seed": "ecfe57351ea7dca689f71079999f5aa127f04ad5d2d180a1767cd0a22006dda5",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 65535,
+      "kin": 1,
+      "child": "42826183448445855aba5487488849895c8342824c8c4d8d4e8e4f7e50901b91",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "top-4-g65535-k1",
+      "seed": "ecfe57351ea7dca689f71079999f5aa127f04ad5d2d180a1767cd0a22006dda5",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 65535,
+      "kin": 1,
+      "child": "edecd9eeefeef0eff0fffff1f3f2f3f4f8f5eaedf7f6f7f8f8f9e9fafbfac7ec",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-5-g1-k0",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 0,
+      "child": "08233d22210a220b0c1f1e0d25090f1c101b28110519042a17142c15162d172e",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "common-5-g1-k1",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 1,
+      "child": "08233d22210a220b0c1f1e0d25090f1c101b28110519382a17142c15162d0b2e",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "sire-lower-5-g1-k0",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 1,
+      "kin": 0,
+      "child": "417e4a7d437c447d457a79464580487776494a83417440854d724e874f888950",
+      "breeds": 6,
+      "cooldown": 14400
+    },
+    {
+      "name": "sire-lower-5-g1-k1",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 1,
+      "kin": 1,
+      "child": "417e4a7d437c447d457a79464580487776494a83417439854d724e874f885550",
+      "breeds": 5,
+      "cooldown": 21600
+    },
+    {
+      "name": "dam-lower-5-g1-k0",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 1,
+      "kin": 0,
+      "child": "5e824a83448445855a868759488557898a564b8b54814d80528e4f8f50909151",
+      "breeds": 6,
+      "cooldown": 14400
+    },
+    {
+      "name": "dam-lower-5-g1-k1",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 1,
+      "kin": 1,
+      "child": "5e824a83448445855a868759488557898a564b8b54813980528e4f8f50905d51",
+      "breeds": 5,
+      "cooldown": 21600
+    },
+    {
+      "name": "top-5-g10-k0",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 10,
+      "kin": 0,
+      "child": "ecfbfffaefeef0eff0f7f6f1f3f0f3f4f4f3fff5ecf1fff8eff8faf9fafbebfc",
+      "breeds": 5,
+      "cooldown": 64800
+    },
+    {
+      "name": "top-5-g11-k0",
+      "seed": "c37260e4b5627e16eae900a02056873919f2dfd34d998a791b6b54ec2920b1af",
+      "sire": "ecf6edf5eef4eff3f0f2f1f1f2f0f3eff4eef5edf6ecf7ebf8eaf9e9fae8fbe7",
+      "dam": "edfbeefaeff9f0f8f1f7f2f6f3f5f4f4f5f3f6f2f7f1f8f0f9effaeefbedfcec",
+      "generation": 11,
+      "kin": 0,
+      "child": "ecfbfffaefeef0eff0f7f6f1f3f0f3f4f4f3fff5ecf1fff8eff8faf9fafbebfc",
+      "breeds": 5,
+      "cooldown": 72000
+    },
+    {
+      "name": "common-8-g65535-k0",
+      "seed": "2e7d775b675c8b110b1a1c6188a9e337a0adec79fcc0b5facc9abfec95f93e22",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 0,
+      "child": "1f080920210a220c1f0b580a1d0e0f261027111a2905132a2b142c021516172e",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "sire-lower-8-g65535-k0",
+      "seed": "2e7d775b675c8b110b1a1c6188a9e337a0adec79fcc0b5facc9abfec95f93e22",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 65535,
+      "kin": 0,
+      "child": "417a7b42437c487d477a6b464778488182494a7541844c854d863e874f705089",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "dam-lower-8-g65535-k0",
+      "seed": "2e7d775b675c8b110b1a1c6188a9e337a0adec79fcc0b5facc9abfec95f93e22",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 65535,
+      "kin": 0,
+      "child": "428283435c8445885a876b47588849898a4a558b4c814d8d4e8e4f7e50905191",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-10-g65535-k1",
+      "seed": "892ef9cf836111f21b3e6495e7b0d476d1922b1fdf2948d3f3acee4d96934b37",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 1,
+      "child": "1f080320210d0b20170c0d24250e260f442711282912132a4b14152c162d0b14",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "sire-lower-10-g65535-k1",
+      "seed": "892ef9cf836111f21b3e6495e7b0d476d1922b1fdf2948d3f3acee4d96934b37",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 65535,
+      "kin": 1,
+      "child": "417a377b497c447b4b7a7f464780814835824a834b844c855d724e87884f1c6f",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "dam-lower-10-g65535-k1",
+      "seed": "892ef9cf836111f21b3e6495e7b0d476d1922b1fdf2948d3f3acee4d96934b37",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 65535,
+      "kin": 1,
+      "child": "4282378344895b854b86874748888949358a4b8b4c8c4d8d5d8e4f8f90501b91",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-11-g4-k0",
+      "seed": "282ed09aed2e8f3a38237314bee9986aca5f3a3c88939439c6550909ad06e880",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 4,
+      "kin": 0,
+      "child": "081f0920210d0b220c23240a09255a0f102711282912132a0317152c1615172e",
+      "breeds": 2,
+      "cooldown": 50400
+    },
+    {
+      "name": "common-11-g5-k0",
+      "seed": "282ed09aed2e8f3a38237314bee9986aca5f3a3c88939439c6550909ad06e880",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 5,
+      "kin": 0,
+      "child": "081f0920210d0b220c23240a09252643102711282912132a0317152c1615172e",
+      "breeds": 2,
+      "cooldown": 57600
+    },
+    {
+      "name": "sire-lower-11-g4-k0",
+      "seed": "282ed09aed2e8f3a38237314bee9986aca5f3a3c88939439c6550909ad06e880",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 4,
+      "kin": 0,
+      "child": "417a427b497c447d457e467f45808f4849824a83844b4c853f72874e4f708950",
+      "breeds": 5,
+      "cooldown": 36000
+    },
+    {
+      "name": "sire-lower-11-g5-k0",
+      "seed": "282ed09aed2e8f3a38237314bee9986aca5f3a3c88939439c6550909ad06e880",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 5,
+      "kin": 0,
+      "child": "417a427b497c447d457e467f4580817c49824a83844b4c853f72874e4f708950",
+      "breeds": 5,
+      "cooldown": 43200
+    },
+    {
+      "name": "dam-lower-11-g4-k0",
+      "seed": "282ed09aed2e8f3a38237314bee9986aca5f3a3c88939439c6550909ad06e880",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 4,
+      "kin": 0,
+      "child": "42824383448945854686478648858f494a8a4b8b8c4c4d8d527f8f4f50909151",
+      "breeds": 5,
+      "cooldown": 36000
+    },
+    {
+      "name": "dam-lower-11-g5-k0",
+      "seed": "282ed09aed2e8f3a38237314bee9986aca5f3a3c88939439c6550909ad06e880",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 5,
+      "kin": 0,
+      "child": "4282438344894585468647864885897d4a8a4b8b8c4c4d8d527f8f4f50909151",
+      "breeds": 5,
+      "cooldown": 43200
+    },
+    {
+      "name": "common-29-g65535-k0",
+      "seed": "4ed124eff26992abe7c3894da0e21dc6e7d6ebeca476cb359c4b35eb53fdbba1",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 0,
+      "child": "081f540e0d210b220c231e0d25420f26071b5c11191213182b03022c162d172e",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "sire-lower-29-g65535-k0",
+      "seed": "4ed124eff26992abe7c3894da0e21dc6e7d6ebeca476cb359c4b35eb53fdbba1",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 65535,
+      "kin": 0,
+      "child": "417a3e7b417c447d457e794647b4488143767a4a4b744c733f863e87884f5089",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "dam-lower-29-g65535-k0",
+      "seed": "4ed124eff26992abe7c3894da0e21dc6e7d6ebeca476cb359c4b35eb53fdbba1",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 65535,
+      "kin": 0,
+      "child": "42823e8a418945854686875948bc498956837a4b548c538d4e7f4f7e90505191",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-32-g1-k0",
+      "seed": "3f5b448ec5c3bcb446b72f690422b054dc516b54d8a1734509d3d51013c68bac",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 1,
+      "kin": 0,
+      "child": "08230e220a210b200c1f41240e1d082627101b06121918132b03021615011417",
+      "breeds": 3,
+      "cooldown": 28800
+    },
+    {
+      "name": "sire-lower-32-g1-k0",
+      "seed": "3f5b448ec5c3bcb446b72f690422b054dc516b54d8a1734509d3d51013c68bac",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 1,
+      "kin": 0,
+      "child": "417e4a7d437c447b457a467f47784481824983424b744c733f863e713d70506f",
+      "breeds": 5,
+      "cooldown": 21600
+    },
+    {
+      "name": "dam-lower-32-g1-k0",
+      "seed": "3f5b448ec5c3bcb446b72f690422b054dc516b54d8a1734509d3d51013c68bac",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 1,
+      "kin": 0,
+      "child": "5e825d8a44845b855a864687588849848a4a834b548c538d4e7f517e507d4f91",
+      "breeds": 5,
+      "cooldown": 21600
+    },
+    {
+      "name": "common-106-g11-k0",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 11,
+      "kin": 0,
+      "child": "e70820090a210c22230b0d1e0e252608271006282912131817032c15162d2e17",
+      "breeds": 1,
+      "cooldown": 100800
+    },
+    {
+      "name": "common-106-g65535-k0",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 0,
+      "child": "e70820090a210c22230b0d1e0e252608271006282912131817032c15162d2e17",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-106-g65535-k1",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 65535,
+      "kin": 1,
+      "child": "e70820090a210c22230b0d1e0e252608271006282912131817032c15162d0117",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "common-106-g10-k0",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "080f090e0a0d0b0c0c0b0d0a0e090f0810071106120513041403150216011700",
+      "dam": "1f23202221212220231f241e251d261c271b281a29192a182b172c162d152e14",
+      "generation": 10,
+      "kin": 0,
+      "child": "1f3c20090a210c22230b0d1e0e252608271006282912131817032c15162d2e17",
+      "breeds": 1,
+      "cooldown": 93600
+    },
+    {
+      "name": "sire-lower-106-g10-k0",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 10,
+      "kin": 0,
+      "child": "41ae427b7c43487d477e467947804481498242834b844c733f724e874f888950",
+      "breeds": 3,
+      "cooldown": 79200
+    },
+    {
+      "name": "sire-lower-106-g11-k0",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "414b424a43494448454746464745484449434a424b414c404d3f4e3e4f3d503c",
+      "dam": "7a7e7b7d7c7c7d7b7e7a7f79807881778276837584748573867287718870896f",
+      "generation": 11,
+      "kin": 0,
+      "child": "e77a427b7c43487d477e467947804481498242834b844c733f724e874f888950",
+      "breeds": 3,
+      "cooldown": 86400
+    },
+    {
+      "name": "dam-lower-106-g10-k0",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 10,
+      "kin": 0,
+      "child": "42b643838444458846875987488849844a8a4b824c8c538d527f4f8f50909151",
+      "breeds": 3,
+      "cooldown": 79200
+    },
+    {
+      "name": "dam-lower-106-g11-k0",
+      "seed": "0c88006a47a1799fb2d0b4a8785ba117343d7c2284bf7fd877f5d0a4c59e9dde",
+      "sire": "828b838a8489858886878786888589848a838b828c818d808e7f8f7e907d917c",
+      "dam": "425e435d445c455b465a4759485849574a564b554c544d534e524f515050514f",
+      "generation": 11,
+      "kin": 0,
+      "child": "e78243838444458846875987488849844a8a4b824c8c538d527f4f8f50909151",
+      "breeds": 3,
+      "cooldown": 86400
+    },
+    {
+      "name": "edge-generation-0-common-extremes",
+      "seed": "e738ece0efb097be7b72dda46f8a44476a605e26cb34c7248d132f8c01cd8b37",
+      "sire": "0000000000000000000000000000000000000000000000000000000000000000",
+      "dam": "3333333333333333333333333333333333333333333333333333333333333333",
+      "generation": 0,
+      "kin": 0,
+      "child": "3300003300333300003333003300003300333300330033000033003300333300",
+      "breeds": 4,
+      "cooldown": 21600
+    },
+    {
+      "name": "edge-generation-0-kin-top",
+      "seed": "496d57319afd1bc2eabeac68b826697e398bf9f6d9d72c47a92f1d3b921f4d73",
+      "sire": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "dam": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+      "generation": 0,
+      "kin": 1,
+      "child": "ffd0d0ffffd0d0ffd0ffd0ffffd0ffd0ffd0ffd0d0ffffd0ffd0ffd0ffd09cff",
+      "breeds": 6,
+      "cooldown": 7200
+    },
+    {
+      "name": "edge-generation-65534-kin-top",
+      "seed": "997f55fe90a80fb204fe365eb22901304b0c451ef3165c10d3b8fab541662d04",
+      "sire": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "dam": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "generation": 65534,
+      "kin": 1,
+      "child": "ffffd7ffffffffffe6ffffffffffffffffffffffffffffffffffffffe8ffcbff",
+      "breeds": 1,
+      "cooldown": 172800
+    },
+    {
+      "name": "edge-generation-65535-tier-boundaries",
+      "seed": "157abbe5a93e57b711ec856e9cde6f411ad2459729cad5aced3629005cf7e908",
+      "sire": "3434343434343434343434343434343434343434343434343434343434343434",
+      "dam": "cfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcf",
+      "generation": 65535,
+      "kin": 0,
+      "child": "34cf34cf34cfb23434cf34cf34cf34cf34ff34cf34cf34cf34cf34cf34cf34cf",
+      "breeds": 1,
+      "cooldown": 172800
+    }
+  ],
+  "kinships": [
+    {
+      "name": "same-hero-0",
+      "a": {
+        "serial": "1",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "1",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 0,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 1
+    },
+    {
+      "name": "parent-then-child-0",
+      "a": {
+        "serial": "1",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "3",
+        "sire": "1",
+        "dam": "2"
+      },
+      "aGeneration": 0,
+      "bGeneration": 65535,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "child-then-parent-0",
+      "a": {
+        "serial": "3",
+        "sire": "1",
+        "dam": "2"
+      },
+      "b": {
+        "serial": "2",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 65535,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "shared-sire-0",
+      "a": {
+        "serial": "3",
+        "sire": "1",
+        "dam": "2"
+      },
+      "b": {
+        "serial": "5",
+        "sire": "1",
+        "dam": "4"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65535,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "shared-dam-0",
+      "a": {
+        "serial": "3",
+        "sire": "1",
+        "dam": "2"
+      },
+      "b": {
+        "serial": "5",
+        "sire": "4",
+        "dam": "2"
+      },
+      "aGeneration": 65535,
+      "bGeneration": 1,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "sire-matches-dam-0",
+      "a": {
+        "serial": "3",
+        "sire": "1",
+        "dam": "2"
+      },
+      "b": {
+        "serial": "5",
+        "sire": "4",
+        "dam": "1"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65535,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "dam-matches-sire-0",
+      "a": {
+        "serial": "3",
+        "sire": "1",
+        "dam": "2"
+      },
+      "b": {
+        "serial": "5",
+        "sire": "2",
+        "dam": "4"
+      },
+      "aGeneration": 65535,
+      "bGeneration": 1,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "unrelated-bred-0",
+      "a": {
+        "serial": "3",
+        "sire": "1",
+        "dam": "2"
+      },
+      "b": {
+        "serial": "5",
+        "sire": "4",
+        "dam": "6"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65535,
+      "kin": 0,
+      "generation": 65535
+    },
+    {
+      "name": "two-first-generation-heroes-0",
+      "a": {
+        "serial": "1",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "2",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 0,
+      "bGeneration": 0,
+      "kin": 0,
+      "generation": 1
+    },
+    {
+      "name": "same-hero-1",
+      "a": {
+        "serial": "9007199254740993",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "9007199254740993",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 0,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 1
+    },
+    {
+      "name": "parent-then-child-1",
+      "a": {
+        "serial": "9007199254740994",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "9007199254740995",
+        "sire": "9007199254740993",
+        "dam": "9007199254740994"
+      },
+      "aGeneration": 0,
+      "bGeneration": 65534,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "child-then-parent-1",
+      "a": {
+        "serial": "9007199254740995",
+        "sire": "9007199254740993",
+        "dam": "9007199254740994"
+      },
+      "b": {
+        "serial": "9007199254740993",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 65534,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "shared-sire-1",
+      "a": {
+        "serial": "9007199254740995",
+        "sire": "9007199254740993",
+        "dam": "9007199254740994"
+      },
+      "b": {
+        "serial": "9007199254740997",
+        "sire": "9007199254740993",
+        "dam": "9007199254740996"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65534,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "shared-dam-1",
+      "a": {
+        "serial": "9007199254740995",
+        "sire": "9007199254740993",
+        "dam": "9007199254740994"
+      },
+      "b": {
+        "serial": "9007199254740997",
+        "sire": "9007199254740996",
+        "dam": "9007199254740994"
+      },
+      "aGeneration": 65534,
+      "bGeneration": 1,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "sire-matches-dam-1",
+      "a": {
+        "serial": "9007199254740995",
+        "sire": "9007199254740993",
+        "dam": "9007199254740994"
+      },
+      "b": {
+        "serial": "9007199254740997",
+        "sire": "9007199254740996",
+        "dam": "9007199254740993"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65534,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "dam-matches-sire-1",
+      "a": {
+        "serial": "9007199254740995",
+        "sire": "9007199254740993",
+        "dam": "9007199254740994"
+      },
+      "b": {
+        "serial": "9007199254740997",
+        "sire": "9007199254740994",
+        "dam": "9007199254740996"
+      },
+      "aGeneration": 65534,
+      "bGeneration": 1,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "unrelated-bred-1",
+      "a": {
+        "serial": "9007199254740995",
+        "sire": "9007199254740993",
+        "dam": "9007199254740994"
+      },
+      "b": {
+        "serial": "9007199254740997",
+        "sire": "9007199254740996",
+        "dam": "9007199254740998"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65534,
+      "kin": 0,
+      "generation": 65535
+    },
+    {
+      "name": "two-first-generation-heroes-1",
+      "a": {
+        "serial": "9007199254740993",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "9007199254740994",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 0,
+      "bGeneration": 0,
+      "kin": 0,
+      "generation": 1
+    },
+    {
+      "name": "same-hero-2",
+      "a": {
+        "serial": "9223372036854775809",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "9223372036854775809",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 0,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 1
+    },
+    {
+      "name": "parent-then-child-2",
+      "a": {
+        "serial": "9223372036854775809",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "9223372036854775811",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775810"
+      },
+      "aGeneration": 0,
+      "bGeneration": 65535,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "child-then-parent-2",
+      "a": {
+        "serial": "9223372036854775811",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775810"
+      },
+      "b": {
+        "serial": "9223372036854775810",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 65535,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "shared-sire-2",
+      "a": {
+        "serial": "9223372036854775811",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775810"
+      },
+      "b": {
+        "serial": "9223372036854775813",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775812"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65535,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "shared-dam-2",
+      "a": {
+        "serial": "9223372036854775811",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775810"
+      },
+      "b": {
+        "serial": "9223372036854775813",
+        "sire": "9223372036854775812",
+        "dam": "9223372036854775810"
+      },
+      "aGeneration": 65535,
+      "bGeneration": 1,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "sire-matches-dam-2",
+      "a": {
+        "serial": "9223372036854775811",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775810"
+      },
+      "b": {
+        "serial": "9223372036854775813",
+        "sire": "9223372036854775812",
+        "dam": "9223372036854775809"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65535,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "dam-matches-sire-2",
+      "a": {
+        "serial": "9223372036854775811",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775810"
+      },
+      "b": {
+        "serial": "9223372036854775813",
+        "sire": "9223372036854775810",
+        "dam": "9223372036854775812"
+      },
+      "aGeneration": 65535,
+      "bGeneration": 1,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "unrelated-bred-2",
+      "a": {
+        "serial": "9223372036854775811",
+        "sire": "9223372036854775809",
+        "dam": "9223372036854775810"
+      },
+      "b": {
+        "serial": "9223372036854775813",
+        "sire": "9223372036854775812",
+        "dam": "9223372036854775814"
+      },
+      "aGeneration": 1,
+      "bGeneration": 65535,
+      "kin": 0,
+      "generation": 65535
+    },
+    {
+      "name": "two-first-generation-heroes-2",
+      "a": {
+        "serial": "9223372036854775809",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "9223372036854775810",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 0,
+      "bGeneration": 0,
+      "kin": 0,
+      "generation": 1
+    },
+    {
+      "name": "edge-zero-serials",
+      "a": {
+        "serial": "0",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "0",
+        "sire": "0",
+        "dam": "0"
+      },
+      "aGeneration": 0,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 1
+    },
+    {
+      "name": "edge-top-serial-parent",
+      "a": {
+        "serial": "18446744073709551615",
+        "sire": "0",
+        "dam": "0"
+      },
+      "b": {
+        "serial": "5",
+        "sire": "18446744073709551615",
+        "dam": "7"
+      },
+      "aGeneration": 65535,
+      "bGeneration": 65534,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "edge-shared-parent-twice",
+      "a": {
+        "serial": "10",
+        "sire": "9223372036854775808",
+        "dam": "9223372036854775808"
+      },
+      "b": {
+        "serial": "11",
+        "sire": "3",
+        "dam": "9223372036854775808"
+      },
+      "aGeneration": 65534,
+      "bGeneration": 0,
+      "kin": 1,
+      "generation": 65535
+    },
+    {
+      "name": "edge-zero-serial-zero-parent",
+      "a": {
+        "serial": "0",
+        "sire": "1",
+        "dam": "2"
+      },
+      "b": {
+        "serial": "3",
+        "sire": "0",
+        "dam": "4"
+      },
+      "aGeneration": 11,
+      "bGeneration": 10,
+      "kin": 0,
+      "generation": 12
+    }
+  ],
+  "absorptions": [
+    {
+      "name": "chance-0-0",
+      "seed": "a1ded5b0f382095a4b7218cf2b46b86152e981467006f319e8ef0f246b8eef69",
+      "survivor": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "dead": "a81676153f14ab13ac12ad11ae10af0fb00eb10db20cb30bb40ab509b608b707",
+      "chance": 0,
+      "absorbed": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "bounded": true
+    },
+    {
+      "name": "chance-128-0",
+      "seed": "491e4e3b01aeff08c5e46d25a99ddb2ae6f7d21bbc0b86672efbea0677a02adb",
+      "survivor": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "dead": "a81676153f14ab13ac12ad11ae10af0fb00eb10db20cb30bb40ab509b608b707",
+      "chance": 128,
+      "absorbed": "077b087a09790a780b770cad0dae0e740f73107211b212b313b414b5156d166c",
+      "bounded": true
+    },
+    {
+      "name": "chance-256-0",
+      "seed": "8c903e5c2b65f7bef04d35c0b93ccf348bfa8a97bdf4da1dc53209f3ad270ac9",
+      "survivor": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "dead": "a81676153f14ab13ac12ad11ae10af0fb00eb10db20cb30bb40ab509b608b707",
+      "chance": 256,
+      "absorbed": "07a8087a09790aab0bac0cad0dae0eaf0fb010b111b212b313b414b515b616b7",
+      "bounded": true
+    },
+    {
+      "name": "chance-0-1",
+      "seed": "f045e64a5cdde07ad23203ad2a696f7c0c23a250dd66af9e632ab1e57cdbdd94",
+      "survivor": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "dead": "a917aa16ab15ac14ad13ae12af117710400fb20eb30db40cb50bb60ab709b808",
+      "chance": 0,
+      "absorbed": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "bounded": true
+    },
+    {
+      "name": "chance-128-1",
+      "seed": "3932f69c4bf99dee78c652087f36fe6e07bbe2508fb584c3adf05a6a61b7b7ed",
+      "survivor": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "dead": "a917aa16ab15ac14ad13ae12af117710400fb20eb30db40cb50bb60ab709b808",
+      "chance": 128,
+      "absorbed": "087c09aa0a7a0b790c780d770eaf0f75107411b212b313711470156f166e17b8",
+      "bounded": true
+    },
+    {
+      "name": "chance-256-1",
+      "seed": "70d0d6f49e4d6c5a9c624b5be985232bf95f802729657ae492c64fde7b61d61f",
+      "survivor": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "dead": "a917aa16ab15ac14ad13ae12af117710400fb20eb30db40cb50bb60ab709b808",
+      "chance": 256,
+      "absorbed": "08a909aa0aab0bac0cad0dae0eaf0f75107411b212b313b414b515b616b717b8",
+      "bounded": true
+    },
+    {
+      "name": "chance-0-2",
+      "seed": "3e250312bb2e6c340b541eebe6c7dff155a2f2464032a29aa41c0b92af87f30a",
+      "survivor": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "dead": "aa18ab17ac16ad15ae14af13b012b111b210b30fb40eb50db60c780b410ab909",
+      "chance": 0,
+      "absorbed": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "bounded": true
+    },
+    {
+      "name": "chance-128-2",
+      "seed": "d47114b8ec3b7ffedef7d25eb9917ff2b2c0702cdce0add666fd0c99465440bc",
+      "survivor": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "dead": "aa18ab17ac16ad15ae14af13b012b111b210b30fb40eb50db60c780b410ab909",
+      "chance": 128,
+      "absorbed": "097d0aab0b7b0cad0dae0e780fb010b111b21274137314b515b61670176f186e",
+      "bounded": true
+    },
+    {
+      "name": "chance-256-2",
+      "seed": "9895129876415900eb923f7498c8405664c9d54dbc0d935cb3042efe763b356b",
+      "survivor": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "dead": "aa18ab17ac16ad15ae14af13b012b111b210b30fb40eb50db60c780b410ab909",
+      "chance": 256,
+      "absorbed": "09aa0aab0bac0cad0dae0eaf0fb010b111b212b313b414b515b61670176f18b9",
+      "bounded": true
+    },
+    {
+      "name": "edge-chance-1",
+      "seed": "9b28fbd34fea8446b1c01a46385d88c9902f9fb94c975f1e55cda6fe275a2154",
+      "survivor": "0000000000000000000000000000000000000000000000000000000000000000",
+      "dead": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "chance": 1,
+      "absorbed": "00ff000000000000000000000000000000000000000000000000000000000000",
+      "bounded": true
+    },
+    {
+      "name": "edge-chance-255",
+      "seed": "53299d9b627b245adb9de938450e339651ac527b586ad43eec32f43ffc64fec2",
+      "survivor": "0000000000000000000000000000000000000000000000000000000000000000",
+      "dead": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "chance": 255,
+      "absorbed": "00ff000000ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff",
+      "bounded": true
+    }
+  ],
+  "bounds": [
+    {
+      "name": "bound-refuses-changed-expressed-0",
+      "before": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "after": "087b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "dead": "a81676153f14ab13ac12ad11ae10af0fb00eb10db20cb30bb40ab509b608b707",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-wrong-hidden-0",
+      "before": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "after": "07a9087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "dead": "a81676153f14ab13ac12ad11ae10af0fb00eb10db20cb30bb40ab509b608b707",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-same-tier-0",
+      "before": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "after": "077b087609790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "dead": "a81676153f14ab13ac12ad11ae10af0fb00eb10db20cb30bb40ab509b608b707",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-lower-tier-0",
+      "before": "077b087a09790a780b770c760d750e740f73107211711270136f146e156d166c",
+      "after": "077b087a093f0a780b770c760d750e740f73107211711270136f146e156d166c",
+      "dead": "a81676153f14ab13ac12ad11ae10af0fb00eb10db20cb30bb40ab509b608b707",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-changed-expressed-1",
+      "before": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "after": "087c097b0a7a0b790c780d770f760f7510741173127213711470156f166e176d",
+      "dead": "a917aa16ab15ac14ad13ae12af117710400fb20eb30db40cb50bb60ab709b808",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-wrong-hidden-1",
+      "before": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "after": "087c097b0a7a0b790c780d770eb00f7510741173127213711470156f166e176d",
+      "dead": "a917aa16ab15ac14ad13ae12af117710400fb20eb30db40cb50bb60ab709b808",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-same-tier-1",
+      "before": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "after": "087c097b0a7a0b790c780d770e760f7710741173127213711470156f166e176d",
+      "dead": "a917aa16ab15ac14ad13ae12af117710400fb20eb30db40cb50bb60ab709b808",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-lower-tier-1",
+      "before": "087c097b0a7a0b790c780d770e760f7510741173127213711470156f166e176d",
+      "after": "087c097b0a7a0b790c780d770e760f7510401173127213711470156f166e176d",
+      "dead": "a917aa16ab15ac14ad13ae12af117710400fb20eb30db40cb50bb60ab709b808",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-changed-expressed-2",
+      "before": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "after": "097d0a7c0b7b0c7a0d790e780f771076117512741373147216711670176f186e",
+      "dead": "aa18ab17ac16ad15ae14af13b012b111b210b30fb40eb50db60c780b410ab909",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-wrong-hidden-2",
+      "before": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "after": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215b71670176f186e",
+      "dead": "aa18ab17ac16ad15ae14af13b012b111b210b30fb40eb50db60c780b410ab909",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-same-tier-2",
+      "before": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "after": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711678176f186e",
+      "dead": "aa18ab17ac16ad15ae14af13b012b111b210b30fb40eb50db60c780b410ab909",
+      "bounded": false
+    },
+    {
+      "name": "bound-refuses-lower-tier-2",
+      "before": "097d0a7c0b7b0c7a0d790e780f771076117512741373147215711670176f186e",
+      "after": "097d0a7c0b7b0c7a0d790e780f7710761175127413731472157116701741186e",
+      "dead": "aa18ab17ac16ad15ae14af13b012b111b210b30fb40eb50db60c780b410ab909",
+      "bounded": false
+    },
+    {
+      "name": "edge-tier-boundary-taken",
+      "before": "3333333333333333333333333333333333333333333333333333333333333333",
+      "after": "3334333333333333333333333333333333333333333333333333333333333333",
+      "dead": "3434343434343434343434343434343434343434343434343434343434343434",
+      "bounded": true
+    },
+    {
+      "name": "edge-same-tier-refused",
+      "before": "3434343434343434343434343434343434343434343434343434343434343434",
+      "after": "3467343434343434343434343434343434343434343434343434343434343434",
+      "dead": "6767676767676767676767676767676767676767676767676767676767676767",
+      "bounded": false
+    }
+  ]
+}

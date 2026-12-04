@@ -1,0 +1,25 @@
+{
+  "name": "arkade-heroes",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.25.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "artifacts": "node apps/heroes/contracts/build.mjs",
+    "artifacts:check": "node apps/heroes/contracts/build.mjs --check",
+    "fixture:check": "pnpm --filter @heroes/app fixture:check",
+    "test:vm": "go vet ./... && go test ./... -count=1",
+    "build": "pnpm -r --if-present build",
+    "gate": "pnpm typecheck && pnpm test && pnpm build && pnpm artifacts:check && pnpm fixture:check && pnpm test:vm"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.7.0",
+    "tsx": "^4.19.0"
+  }
+}

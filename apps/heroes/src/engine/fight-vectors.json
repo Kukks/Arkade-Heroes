@@ -1,0 +1,2022 @@
+[
+ {
+  "seed": "fcaf9c836c88fcf20e6bf083a8a0fed475832d086ca319ff2ecda5a1a640b6cd",
+  "a": {
+   "genome": "8de8cd75798aab2cec56bcc45f463021a916a8accad171eecdf06718ef09eefb",
+   "level": 54
+  },
+  "b": {
+   "genome": "4a7022839972eeb8ba57bafa0249f68411fee4f3f34de6566804c333b0239348",
+   "level": 76
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 235,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 235,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "56c2ccc8ed2d191994dea03fa8e947eb6ebaa917ac57ad7c569f0503a6b73580",
+  "a": {
+   "genome": "51ef7e9175c880b3a4e9b15c84dbc849d9d4c76c550bff77d118a94463870c17",
+   "level": 86
+  },
+  "b": {
+   "element": 4,
+   "depth": 2,
+   "genome": "1819211b2a07231f220c1406042b260e19232b0a1b0304100220330a02152604",
+   "level": 5,
+   "hp": 54
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 276,
+     "burn": 0,
+     "shield": 1,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 276,
+     "burn": 0,
+     "shield": 1,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "dfec3a1e04088857b827d949d2c587e64b1821c73fb5be6c85a9d19b46466949",
+  "a": {
+   "genome": "cebf644eaf040e0de19b81811c629e596ed2fb2c2fc18aaeef9cc2526d0b52b5",
+   "level": 25
+  },
+  "b": {
+   "genome": "7a57e973f9ba51e2456c6c4d9826cbd050c8d22846462d9263ea591c8236e8d1",
+   "level": 38
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 153,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 153,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "2a399908d7249a1d40507bccb9517c826835381fca43efe464974103f54762b0",
+  "a": {
+   "genome": "d5b116203037bc0643f0334f3be232af008dd6c451486bd1fc9b3921a0282cdb",
+   "level": 42
+  },
+  "b": {
+   "element": 1,
+   "depth": 8,
+   "genome": "232e0e202715220e2a2f1920122631250e111c09252001112f0a11201b2a0809",
+   "level": 24,
+   "hp": 72
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 108,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 108,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "4d3205264c9c3d5f96fd0371bed7bbd4c82962af4cfe8ec35c3e980741cc6237",
+  "a": {
+   "genome": "3137e268f367ed6a43f61bcac0211e1f659779693c1a8b1183fdf19c0d8c2f06",
+   "level": 77
+  },
+  "b": {
+   "genome": "771edbfac36be08113fbad7e92e8a60d1282e44db675824835d0c277cce542ed",
+   "level": 50
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 8,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 8,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "95821b2ad3e7658b7d4be902f1f171580302cce7a746e0925e9ed7eef2f46a0c",
+  "a": {
+   "genome": "f4ca232d717462316f35baed7eec000af0d28f6d54888cd9be6fb4717dd1da45",
+   "level": 50
+  },
+  "b": {
+   "element": 3,
+   "depth": 9,
+   "genome": "112025270a0421262224091b15211707010b2e0f1e190316310510111b05310f",
+   "level": 25,
+   "hp": 63
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 84,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 84,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "3042efd6764537a42ed3cdf90545c0355f36d97e8df57d24bde8496cdbad2570",
+  "a": {
+   "genome": "151fa3ed40dd496c33f88b5462761dfa0eb158238205ad43b0157a4405eb102d",
+   "level": 48
+  },
+  "b": {
+   "genome": "1afb93118dad3cd5c6ba80fd6b71d37a65c7af41294cb656aff0aabcf4da20f7",
+   "level": 66
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 185,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 185,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "5f35cb704a9a40b9cfc80ccb62247ac0d51f36ed9b5f5f755fa932abd617d455",
+  "a": {
+   "genome": "7b5916718e02de6abeb4f4de20d9795b65fd0e812a4a32699f80b7dd0fe3e710",
+   "level": 95
+  },
+  "b": {
+   "element": 3,
+   "depth": 13,
+   "genome": "30072f201719292c19072b220021170a212f2a2a1613030b0c1d302b271c132f",
+   "level": 39,
+   "hp": 72
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 238,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 238,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "a877875e2555696026b5047daea47919b7bb03615275b537104e684e392c9661",
+  "a": {
+   "genome": "82a9e0b6de410d7ad9d7d3b3cce3f90ed08b3c612c10dba8204e98ba898879a0",
+   "level": 69
+  },
+  "b": {
+   "genome": "72f1172e5779c82958b0f2bbd9c719d4f932a0f29e7616bc31a136eac43f06cd",
+   "level": 20
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 278,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 278,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "664f32742db717a8b1e9a07e831a9d7bcb83bbb164933b9986cbd62df66a597e",
+  "a": {
+   "genome": "f7efa92ad70a94d2802a3ada7a9c6a074177e7fe71c8d9e6f4f2e9ea7f7a331a",
+   "level": 3
+  },
+  "b": {
+   "element": 2,
+   "depth": 17,
+   "genome": "1d322c0f0a132f131c2e05192e1f051231053312290d021033291e282b170a07",
+   "level": 50,
+   "hp": 75
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 19,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 19,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "08a55f49edfcedbc22f157b87cd0a6300b0079ac2d11d4dc43d941c9d8233abf",
+  "a": {
+   "genome": "0720464e4f1243d57ffc2735303dbf67b803da8f31c3b9366f38c38306a20684",
+   "level": 8
+  },
+  "b": {
+   "genome": "8c56012ad2b1620e3013a89ed9c8d786f44e38a9d3922144c3e342fd8c20902f",
+   "level": 66
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 254,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 254,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "bb8e7b14c3c93e9578107016d80f91d2fd6b6bab227aa587b9ef4202ac1b6163",
+  "a": {
+   "genome": "ba625b4951a84f8ec7e78eab403c91a33bfccb9ff2c60edf225c14d56234e979",
+   "level": 88
+  },
+  "b": {
+   "element": 3,
+   "depth": 20,
+   "genome": "251e082429041b2b1e0c2d3324332b2910121a200014031520232925141a1910",
+   "level": 60,
+   "hp": 95
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 240,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 240,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "073c7b703652f56f15be42b3aaa2971871ff3d316b108a50869bc633d1ae628b",
+  "a": {
+   "genome": "75499ccad3ac59adf2d98c49360bebcdcb64ff5bf57def66d789dc1867c762bc",
+   "level": 7
+  },
+  "b": {
+   "genome": "c251f6eae83612da85bcc5863def56d2a087a92fb23f087c7d8686b1f1714064",
+   "level": 60
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 111,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 111,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "559b44a650e01a40e7b9853044477a9f06e2b0b907ab81e0b6c9d97a72be690d",
+  "a": {
+   "genome": "e46c764183510f4f09dc8c9a68b7b2c850beb36b9956f9af6886d26fbf631016",
+   "level": 85
+  },
+  "b": {
+   "element": 4,
+   "depth": 1,
+   "genome": "3215202e0321182a2b153230050133302b2f1715232e042d040e2e110f0f1304",
+   "level": 1,
+   "hp": 56
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 262,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 262,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "e99c141dffd51cca4bf62c592ce7d3de570faf5f0ba58b1d93a63584644a9979",
+  "a": {
+   "genome": "df5c0903145f68e061e094afb8f567aae50a9801c1c115eabab10634f02c09ee",
+   "level": 35
+  },
+  "b": {
+   "genome": "6a55111ae6056567d0789584778e964aff88eb5b2505803e853958909aae7a4e",
+   "level": 57
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 42,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 42,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "9daf9e7f762e631416bbcad6fe5d380e97b11a532dad70d97697390036869308",
+  "a": {
+   "genome": "5eeed8ebb639463ecd5f5479e4ca93cb2f9aaaad1dcb1125c2884eaa3390145b",
+   "level": 58
+  },
+  "b": {
+   "element": 6,
+   "depth": 28,
+   "genome": "162f2304172f2e051b0b211a0e20222b12240f1f301e0606001a31112a14210a",
+   "level": 82,
+   "hp": 107
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 152,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 152,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "83f84addb1651993d694cd16a205aa62c126f56074c178627c907323b7c9d3f4",
+  "a": {
+   "genome": "1b3893f394caa6fa13b6efb90f60b257ef3c6d5572e994ae8fe8d2a464c5eb02",
+   "level": 32
+  },
+  "b": {
+   "genome": "063ea3e5c25f781bc6db967d9736de7219374965e21d712fe2dc5cff0ae67183",
+   "level": 50
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 109,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 5,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 109,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 5,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "fe97350c61012139e412914da57d06f96bdde9c30160cffe1869b7ca183d65ca",
+  "a": {
+   "genome": "75eabc184b86fadbbed82b409680a58ca567671d7fd10b5607a10131d6eca5cf",
+   "level": 56
+  },
+  "b": {
+   "element": 5,
+   "depth": 12,
+   "genome": "091d282e15221c09230a202922241f0a12241d2a050a05052c26100a071a062a",
+   "level": 36,
+   "hp": 74
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 206,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 206,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "0780acc8e3ed313937acac3112c89dd2a36d1e35d588a1effa24af2a38b074ef",
+  "a": {
+   "genome": "fc96e25b69118478a97cb13851fc7325f9c98fcbfc0e55a02d0155aea07ddc2b",
+   "level": 7
+  },
+  "b": {
+   "genome": "a4bf046cc1334e332215dbf560ca1e7c2852df8af37c02481d752f68611f1d89",
+   "level": 29
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 55,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 5,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 55,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 5,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "0cccb5fc878067a5953ca915b31947427e3db00cd288ca8093693b187331c965",
+  "a": {
+   "genome": "c918b24148088d387f13f2331c98fac97d18498103664e44ae16ee226852b97c",
+   "level": 12
+  },
+  "b": {
+   "element": 5,
+   "depth": 21,
+   "genome": "10270c210832141303313001162b25122500080f0f1c051203122f04031a2228",
+   "level": 62,
+   "hp": 95
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 42,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 42,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "e5aa2df930e757500322f7e2cab3651e394583740bb9bf82b47c9d6840c39333",
+  "a": {
+   "genome": "8687762587eff46dd9cfafc3d6c732e8c9526c952f5419c7bb7c4182079cf031",
+   "level": 31
+  },
+  "b": {
+   "genome": "f542ba525b1dec5c1e57a373658c50b411a1bc145977761dd581f51cf05c0fe6",
+   "level": 71
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 94,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 94,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "c9738a805128f1f480185d4ab070cd1cf9771ce6b2e9e577b2244e77e6e9c50c",
+  "a": {
+   "genome": "b35c5ac833c3caa4f9d631ee90016582a3a26873d96b8f7ebb07b1899083b318",
+   "level": 3
+  },
+  "b": {
+   "element": 2,
+   "depth": 29,
+   "genome": "031c002a2e26272f082b18122c30142c0e0c051e012f02273008221f2f080307",
+   "level": 85,
+   "hp": 105
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 88,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 88,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "bfa63543cbb68d1c655763568bdc8e68e909fe90894a92779c94e6a7067f0b81",
+  "a": {
+   "genome": "3ce583271fee02b6a5aaec60f65ee9b72e731a88f7313a0b9cb38542063ca881",
+   "level": 92
+  },
+  "b": {
+   "genome": "d501eebb7932d39e31e08f57ef76cbcf971c84e5fc2110bbafb1b7bf21d99173",
+   "level": 67
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 219,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 219,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "0020455effa6490dbb06b2a17d07e422b5c0f5aab3e356c724e993f13936f957",
+  "a": {
+   "genome": "e245781ace658126865febc3a6241d980c5731f864736e51924ec06da4800552",
+   "level": 0
+  },
+  "b": {
+   "element": 5,
+   "depth": 28,
+   "genome": "030009252e1a1a0c11310c05291a2c2d122230090e2c052e1800041d1319282a",
+   "level": 83,
+   "hp": 112
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 112,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 112,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "a02777e1b5e1a36ca2244eeb983afd87645bc8d3ee7320af77f9472d5916eb3b",
+  "a": {
+   "genome": "60028b00c3557838358473496c961bea9d6fda9acad271957a9251dc58f04300",
+   "level": 61
+  },
+  "b": {
+   "genome": "3a61748f7c8eea30748e66ebd4c591517d855155ccf5727125b13fa34c176f01",
+   "level": 39
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 128,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 128,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "66eb173d8b23999dcd11d135794665d7a63072e80e44f469df6de7ef662bd57b",
+  "a": {
+   "genome": "a52a274b09d2ba5e69168cdf2973c68948c1d1462416124e26ab097625dcfd2a",
+   "level": 3
+  },
+  "b": {
+   "element": 7,
+   "depth": 28,
+   "genome": "262d0c1a331a071c0c00321f1823271d091c2f0d0523071c270e0230042c1f02",
+   "level": 84,
+   "hp": 110
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 71,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 71,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "d0a6ba33aa9432b7862efad2864968b97dd410b7b0f2d83b646722a2746e2e9c",
+  "a": {
+   "genome": "3a738d15e91b0159af488d58389c58e0ba6746c7a937c61b501acc9ab46541ad",
+   "level": 10
+  },
+  "b": {
+   "genome": "fc7bf66bf9f28e6103272342bc5ab0599402f7f93396b3834a05b81fadd5ef50",
+   "level": 67
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 230,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 230,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "03e0cc54635d06765d9a5f774d3ffb0b397219fe4fc137ad313d631c92380dcd",
+  "a": {
+   "genome": "1447ccaf8a67f950971cc0de0d0c298ae1fc4832b095265f0cb1b5555bc35ca7",
+   "level": 3
+  },
+  "b": {
+   "element": 4,
+   "depth": 18,
+   "genome": "0a13291d24330413122603292c23141c1c1a151c2223041e18190804182c242c",
+   "level": 53,
+   "hp": 82
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 18,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 18,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 4,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "bc327503e4c16866e882a8ad5dee12dbd044528e6312da8d2b94000bff70ae7e",
+  "a": {
+   "genome": "d1904fb831841c6043165ddba9f2389c92ada408aaed2d7cf495f6fe1ae9da4e",
+   "level": 89
+  },
+  "b": {
+   "genome": "f6087701e4720f35d429cd6f7a1b296af7df6348bb7654c0f224d0de0f7ebdeb",
+   "level": 50
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 184,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 184,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "cc213c1ac19c369a3d4e3580bffa43a777b573a607138ade8bbf57ebaf41933d",
+  "a": {
+   "genome": "25c35efe77113f4e5e40fac6c8f7b925ec4fef7a3a30506150e86e6f40b12038",
+   "level": 6
+  },
+  "b": {
+   "element": 4,
+   "depth": 26,
+   "genome": "07270121012208212c2b19070207282a0301222c0829041712081a1f1f100b03",
+   "level": 77,
+   "hp": 106
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 14,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 14,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "2875495f701c5224c97b6adc3757045d79023abc24b7ea4399be1dd0d750bd3c",
+  "a": {
+   "genome": "a4df719831f18e33b03aef6a7cfb5e6653ace960efc73d2ce261f418963aee5d",
+   "level": 40
+  },
+  "b": {
+   "genome": "990cc0f26d1b607b27e0d8624b8e71b7b214ea4d59beb2a5ca34630421bef426",
+   "level": 18
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 128,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 128,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "99c8f9a0eeaf722b56342fdc57d6399ef6d3b1144a89e973556e86ee09a0a870",
+  "a": {
+   "genome": "44c6c6985998243162d76a9c94abe124b0ceb210c93f4cd97c137944ce979889",
+   "level": 54
+  },
+  "b": {
+   "element": 1,
+   "depth": 28,
+   "genome": "1402150e03270909030620171728041c0122140c1028013033010e231932220a",
+   "level": 83,
+   "hp": 98
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 210,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 210,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "21cc28797fff8ace0a1ec0650321b0cba5649e5a1f6f1f40c41e5538f7206f4e",
+  "a": {
+   "genome": "626a4267f03469e5195d40dd53f98e978f1a2dada63e24bc9887401e61e87109",
+   "level": 33
+  },
+  "b": {
+   "genome": "3ce3f4e8847049fb05ff07ea32cc855652989e6af7596e88cf08f394f7326e59",
+   "level": 6
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 132,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 6,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 132,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 6,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "519a64d503ef4612b9cee8f4217b9673c40db556e2286795dcd326b7899c9785",
+  "a": {
+   "genome": "556c47e21a5a6fd8f365b4c276f06348dfdcafeadf32df40677415215362abdc",
+   "level": 81
+  },
+  "b": {
+   "element": 4,
+   "depth": 15,
+   "genome": "1311252c0f1313001b2c0726072a151a061e031a151904181c23220c0c08292a",
+   "level": 43,
+   "hp": 75
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 194,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 194,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "240cae8af6d5167e75c966dcea2ad1b764d3ce771cde062ee1ad5e25a5653517",
+  "a": {
+   "genome": "da8c51be5cdfae8e833e113dda1bf2e4abdb5787d3ae8325c0d131bf7969ccd2",
+   "level": 36
+  },
+  "b": {
+   "genome": "b1f98e82f8e75a9e2a4afd1be79e0a8f3add09473194cdc44a5574c411ba4b1e",
+   "level": 12
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 208,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 208,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "398efc54d730fd3ddf97610e46d6c3ddae7c18dfae712991889eb20647878178",
+  "a": {
+   "genome": "d0abe586bd551cb5390e13c94213bf0a7826a82a9a1bb69d79f8068e11160208",
+   "level": 57
+  },
+  "b": {
+   "element": 4,
+   "depth": 18,
+   "genome": "1f2f0b172a2b0a2017142e2f2106110b011601302a270417231a2a12220f190a",
+   "level": 54,
+   "hp": 82
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 174,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 174,
+     "burn": 1,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 3,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "a1efb6f60e1ae32068ba9367c4cf57293671e8e078c9a3de5b2be3c1ed30b033",
+  "a": {
+   "genome": "ce4c190305ce2d1faa219406c88f4e2b9fcb891272f22550ab9a74aeba3c5386",
+   "level": 62
+  },
+  "b": {
+   "genome": "126edd480df06e21312bdfaec967923348bf8c7d7726f327444380bd19823544",
+   "level": 41
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 104,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 104,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "ca4f1705895c5c355827c2ee5f79864728771dbf3fa4c058ba72dcb436dcde9b",
+  "a": {
+   "genome": "e16c19e618ccd2fdc4dfce45a9d317dde106fc5038efe9577052f698ea02aca5",
+   "level": 4
+  },
+  "b": {
+   "element": 7,
+   "depth": 5,
+   "genome": "051e2f32231d121c03162d0d1b14252a13302132202a07112a0018301a2e0810",
+   "level": 13,
+   "hp": 60
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 54,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 54,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 0
+  }
+ },
+ {
+  "seed": "f2b84f2f1929079f9dff9222bc1e53fbd221f4a91629cfac10ea2b70a7310ccd",
+  "a": {
+   "genome": "284eae1da32a4cba5979bb522a2745049781ea2444b2e47616cbeff456be8bbf",
+   "level": 44
+  },
+  "b": {
+   "genome": "f5a33ccc1e34a37b4c158e34d76238fcb11c2845f2df05eb99c09e1592a11d9c",
+   "level": 85
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 160,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 0,
+     "burn": 2,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 160,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 2,
+   "over": true,
+   "winner": 1
+  }
+ },
+ {
+  "seed": "f93f25cbbd8718f9f4920042c829eb6cfe9dfb05d1ffced87bc2fe9f433ace11",
+  "a": {
+   "genome": "b76b50b83e238023be1cd80d46fecd627c790c2ff854552ac2ba8e5936f58555",
+   "level": 51
+  },
+  "b": {
+   "element": 5,
+   "depth": 5,
+   "genome": "0a05212c261131211d2217180627052a26330b0503150512101d141b0f032524",
+   "level": 14,
+   "hp": 50
+  },
+  "after6": {
+   "state": [
+    {
+     "hp": 216,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  },
+  "after10": {
+   "state": [
+    {
+     "hp": 216,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    },
+    {
+     "hp": 0,
+     "burn": 0,
+     "shield": 0,
+     "stun": 0
+    }
+   ],
+   "rounds": 1,
+   "over": true,
+   "winner": 0
+  }
+ }
+]

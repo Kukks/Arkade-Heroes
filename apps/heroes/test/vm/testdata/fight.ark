@@ -1,0 +1,53 @@
+pragma arkade ^0.2.0;
+
+import "../../../contracts/lib/fight.ark";
+
+contract FightTest() {
+  private function expect(bytes a, bytes b, bytes state) {
+    bytes packet = tx.packet(75);
+    require(state == left(packet, 10), "fight state");
+    require(Fight.decision(a, b, state) == right(packet, 2), "fight decision");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function derive(bytes32 genome, int xp, bytes32 seed, int element, int depth) {
+    bytes packet = tx.packet(75);
+    require(Fight.block(genome, Fight.levelOf(xp)) == left(packet, 25), "hero block");
+    require(Fight.monster(seed, element, depth) == right(packet, 25), "monster block");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function one(bytes32 seed, int from, bytes a, bytes b, bytes state) {
+    expect(a, b, Fight.round(seed, from, a, b, state));
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function six(bytes32 seed, int from, bytes a, bytes b, bytes state) {
+    bytes modifiers = Fight.matchup(a, b);
+    for (i) in 0..6 {
+      state = Fight.roundWithMatchup(seed, from + i, a, b, state, modifiers);
+    }
+    expect(a, b, state);
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function level(int xp) {
+    require(Fight.levelOf(xp) == bytes2uint(tx.packet(75)), "level");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function odds(bytes a, bytes b) {
+    require(Fight.matchup(a, b) == tx.packet(75), "matchup");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function many(bytes32 seed, int from, int count, bytes a, bytes b, bytes state) {
+    bytes modifiers = Fight.matchup(a, b);
+    for (i) in 0..6 {
+      if (i < count) {
+        state = Fight.roundWithMatchup(seed, from + i, a, b, state, modifiers);
+      }
+    }
+    expect(a, b, state);
+  }
+}

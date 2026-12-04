@@ -1,0 +1,16 @@
+pragma arkade ^0.2.0;
+
+// In-script counterpart of @arkade/signed-actions. A digest is
+// sha256( "arkade-heroes" | kind | body ): kind 0 an action, 1 a login, 2 a payout card.
+// The caller assembles `body`; verify with `checkSigFromStack(sig, key, Auth.actionDigest(body))`.
+library Auth {
+  function actionDigest(bytes body) bytes32 {
+    return sha256(cat("arkade-heroes", cat(int2bytes(0, 1), body)));
+  }
+  function loginDigest(bytes body) bytes32 {
+    return sha256(cat("arkade-heroes", cat(int2bytes(1, 1), body)));
+  }
+  function cardDigest(bytes body) bytes32 {
+    return sha256(cat("arkade-heroes", cat(int2bytes(2, 1), body)));
+  }
+}

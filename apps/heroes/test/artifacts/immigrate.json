@@ -1,0 +1,50 @@
+{
+  "formatVersion": 1,
+  "contractName": "Immigrate",
+  "constructorInputs": [],
+  "functions": [
+    {
+      "name": "immigrate",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "OP_INSPECTNUMINPUTS",
+          "2",
+          "OP_GREATERTHANOREQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "immigrate",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:immigrate>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:bfa1cc628a79bd5bf87f6259d3c6bbd46be7f542287f61f6f8b4e3bddd0c1e47",
+  "source": {
+    "entry": "immigrate.ark",
+    "files": {
+      "immigrate.ark": "pragma arkade ^0.2.0;\n\n// Stands in for a new world's immigrate: its function hash is what a migrating retire names.\ncontract Immigrate() {\n  @allow(unsigned-spend-path, \"keyless stand-in for retire tests\")\n  function immigrate() {\n    require(tx.inputs.length >= 2, \"beside a retiring hero\");\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "fingerprint": "sha256:a90d4962f83e3d10e2cb8a64e24d787a3cb720d4b977e5b5bb3febf090920c0b"
+}

@@ -1,0 +1,262 @@
+import { hex } from "@scure/base";
+import { ArkNote } from "@arkade-os/sdk";
+import { EVMNET, fetchLatest, fetchRound, timeOfRound } from "@arkade/beacon";
+import { Grace } from "@arkade/keeper";
+import { Mode } from "@arkade/packet-state";
+import {
+  cancelOffer, dueForRenewal, hatch, nextRound, offerFunding, renewHero, summon, transfer, transferDigest, type Spend,
+} from "../world/actions.ts";
+import type { Destination } from "../world/card.ts";
+import { CARRIER } from "../world/kernel.ts";
+import { coin, coinAt, coinsAt, heroesOf, laneCoin, type Coin, type Hero } from "../world/ledger.ts";
+import { finishPending } from "../world/pending.ts";
+import { renewInBatch, spend } from "../world/tx.ts";
+import type { Lane } from "../world/manifest.ts";
+import type { World } from "../world/world.ts";
+import { OfferRegistration } from "./coordination.ts";
+import { plain } from "./plain.ts";
+import type { Player } from "./wallet.ts";
+
+export interface Snapshot {
+  readonly heroes: readonly Hero[];
+  readonly offers: readonly Coin[];
+  readonly balance: number | null;
+  readonly recoverable: number;
+  readonly loaded: boolean;
+  /** Set while the last refresh failed; heroes and offers are the last good read. */
+  readonly refreshError: string | null;
+  /** Payments to the offer address the indexer has not listed yet. */
+  readonly unlisted: readonly string[];
+  /** Why a hero's hatch or renewal last failed, by serial. */
+  readonly problems: ReadonlyMap<bigint, string>;
+}
+
+export const POLL_MS = 3_000;
+const MAX_TRIES = 4;
+const BEACON_DELAY = 2;
+const RETRY_MS = 30_000, RETRY_MAX_MS = 600_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export const nowSeconds = () => Math.floor(Date.now() / 1000);
+export const isEgg = (h: Hero) => h.state.mode === Mode.EGG;
+export const roundOf = (h: Hero) => Number(h.state.modeRound);
+export const dueAt = (round: number) => timeOfRound(round, EVMNET);
+export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
+
+/** Everything the player has in flight is read back from the ledger on each tick and finished from there. */
+export class Game {
+  readonly lane: Lane;
+  readonly cost: bigint;
+  private snap: Snapshot = { heroes: [], offers: [], balance: null, recoverable: 0, loaded: false, refreshError: null, unlisted: [], problems: new Map() };
+  private readonly listeners = new Set<() => void>();
+  private readonly tries = new Map<string, number>();
+  private readonly renewing = new Set<string>();
+  private readonly hatchProblems = new Map<bigint, string>();
+  private readonly renewals = new Map<bigint, { problem: string; failures: number; next: number }>();
+  private batch = renewInBatch;
+  private readHeroes = () => heroesOf(this.world, this.player.key);
+  private readonly grace = new Grace();
+  private readonly registration: OfferRegistration;
+  private ticking: Promise<void> | null = null;
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  constructor(readonly world: World, readonly player: Player, readonly dest: Destination, private readonly server: Promise<boolean>) {
+    const lane = world.manifest.lanes[0];
+    if (!lane) throw new Error("the world has no lane");
+    this.lane = lane;
+    this.cost = lane.price + CARRIER;
+    this.registration = new OfferRegistration(server, dest, lane.id);
+  }
+
+  get snapshot() { return this.snap; }
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  };
+  private set(s: Partial<Snapshot>) {
+    this.snap = { ...this.snap, ...s };
+    for (const fn of this.listeners) fn();
+  }
+
+  start() {
+    if (this.timer === undefined) this.timer = setInterval(() => void this.tick(), POLL_MS);
+    void this.tick();
+  }
+  stop() {
+    clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** An offer the lane can take: exactly price + carrier, not given up on. */
+  summonable = (c: Coin) => BigInt(c.value) === this.cost && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
+
+  offerAcknowledged = (offer: Coin) => BigInt(offer.value) === this.cost && this.registration.acknowledged(outpoint(offer));
+
+  /** A payment or a summon is under way, so the page offers no second payment. */
+  inFlight = (s: Snapshot) => s.unlisted.length > 0 || s.heroes.some(isEgg) || s.offers.some((c) => this.summonable(c) || this.offerAcknowledged(c));
+
+  private problems = (): Snapshot["problems"] =>
+    new Map([...this.hatchProblems, ...[...this.renewals].map(([serial, r]) => [serial, r.problem] as const)]);
+
+  private async registerOffer(offer: Coin) {
+    if (!offer.isSpent && await this.registration.register(outpoint(offer))) this.set({});
+  }
+
+  private async inputsClaimed(inputs: readonly Pick<Coin, "txid" | "vout">[]) {
+    const url = this.world.manifest.operator;
+    const coins = await Promise.all(inputs.map((c) => coinAt(url, c.txid, c.vout).catch(() => undefined)));
+    return coins.some((c) => c?.isSpent || c?.arkTxId);
+  }
+
+  tick(): Promise<void> {
+    this.ticking ??= this.advance().finally(() => { this.ticking = null; });
+    return this.ticking;
+  }
+
+  private async refresh() {
+    const url = this.world.manifest.operator;
+    const offerScript = hex.encode(this.world.offer(this.player.key, this.player.program).pkScript);
+    try {
+      const [heroes, listed, balance] = await Promise.all([
+        this.readHeroes(),
+        coinsAt(url, [offerScript]),
+        this.player.wallet.getBalance(),
+      ]);
+      heroes.sort((a, b) => (a.serial < b.serial ? -1 : 1));
+      for (const s of this.hatchProblems.keys()) if (!heroes.some((h) => h.serial === s && isEgg(h))) this.hatchProblems.delete(s);
+      for (const s of this.renewals.keys()) {
+        if (!heroes.some((h) => h.serial === s && dueForRenewal(this.world, h.coin, nowSeconds()))) this.renewals.delete(s);
+      }
+      this.set({
+        heroes, offers: listed.filter((c) => !c.isSpent), balance: balance.available, recoverable: balance.recoverable,
+        // A spent listing counts: a summon may take the offer before a refresh ever sees it unspent.
+        unlisted: this.snap.unlisted.filter((txid) => !listed.some((c) => c.txid === txid)),
+        problems: this.problems(), loaded: true, refreshError: null,
+      });
+      return true;
+    } catch (e) {
+      this.set({ refreshError: plain("Could not refresh", e) });
+      return false;
+    }
+  }
+
+  private async advance() {
+    await finishPending(this.world, this.grace).catch(() => undefined);
+    if (!(await this.refresh())) return;
+    for (const offer of this.snap.offers) void this.registerOffer(offer);
+    const coordinated = await this.server;
+    let moved = false;
+    for (const offer of this.snap.offers.filter(this.summonable)) {
+      let inputs: readonly Pick<Coin, "txid" | "vout">[] = [offer];
+      try {
+        const s = await this.summonSpend(offer);
+        inputs = s.legs.map(({ coin }) => coin);
+        if (!coordinated || !(await this.inputsClaimed(inputs))) await this.submit(s);
+        moved = true;
+      } catch {
+        if (coordinated && await this.inputsClaimed(inputs)) {
+          moved = true;
+          continue;
+        }
+        this.tries.set(outpoint(offer), (this.tries.get(outpoint(offer)) ?? 0) + 1);
+      }
+    }
+    for (const egg of this.snap.heroes.filter(isEgg)) {
+      if (nowSeconds() < dueAt(roundOf(egg)) + BEACON_DELAY) continue;
+      try {
+        const sig = hex.decode((await fetchRound(roundOf(egg))).signature);
+        if (!coordinated || !(await this.inputsClaimed([egg.coin]))) await this.submit(hatch(this.world, egg, sig));
+        moved = true;
+        this.hatchProblems.delete(egg.serial);
+      } catch (e) {
+        if (coordinated && await this.inputsClaimed([egg.coin])) {
+          moved = true;
+          this.hatchProblems.delete(egg.serial);
+        } else this.hatchProblems.set(egg.serial, plain("Could not hatch yet", e));
+      }
+    }
+    this.set({ problems: this.problems() });
+    for (const h of this.snap.heroes) {
+      const at = outpoint(h.coin);
+      if (h.state.mode === Mode.SESSION || this.renewing.has(at) || Date.now() < (this.renewals.get(h.serial)?.next ?? 0)
+        || !dueForRenewal(this.world, h.coin, nowSeconds())) continue;
+      this.renewing.add(at);
+      void this.renew(h).finally(() => this.renewing.delete(at));
+    }
+    if (moved) await this.refresh();
+  }
+
+  private async renew(h: Hero) {
+    try {
+      const r = renewHero(this.world, h, this.player.sign);
+      const done = await this.batch(this.world, r.legs, r.packets);
+      if (done.error !== undefined) throw new Error(done.error);
+      this.renewals.delete(h.serial);
+    } catch (e) {
+      const failures = (this.renewals.get(h.serial)?.failures ?? 0) + 1;
+      const next = Date.now() + Math.min(RETRY_MS * 2 ** (failures - 1), RETRY_MAX_MS);
+      this.renewals.set(h.serial, { problem: plain("Could not renew", e), failures, next });
+    }
+    this.set({ problems: this.problems() });
+  }
+
+  private async summonSpend(offer: Coin): Promise<Spend> {
+    const latest = await fetchLatest();
+    const round = nextRound(timeOfRound(latest.round, EVMNET));
+    return summon(this.world, { lane: await laneCoin(this.world, this.lane.id), offer, owner: this.dest, round });
+  }
+
+  private async submit(s: Spend) {
+    const sent = await spend(this.world, s.legs, s.spec);
+    await coin(this.world.manifest.operator, sent.arkTxid, 0);
+  }
+
+  /** Pays the offer and returns after a tick that began after the payment; until the indexer lists it, the payment stays in `unlisted`. */
+  async pay() {
+    const f = offerFunding(this.world, this.player, this.lane.id);
+    const txid = await this.player.wallet.send({ address: f.address, amount: Number(f.amount) });
+    this.set({ unlisted: [...this.snap.unlisted, txid] });
+    const script = hex.encode(this.world.offer(this.player.key, this.player.program).pkScript);
+    for (const end = Date.now() + 20_000; Date.now() < end; await sleep(500)) {
+      const paid = (await coinsAt(this.world.manifest.operator, [script]).catch(() => [])).find((c) => c.txid === txid);
+      if (paid) {
+        void this.registerOffer(paid);
+        break;
+      }
+    }
+    await this.ticking?.catch(() => undefined);
+    await this.tick();
+  }
+
+  async recover() {
+    await this.player.wallet.settle();
+    await this.refresh();
+  }
+
+  async cancel(offer: Coin) {
+    await this.submit(cancelOffer(this.world, offer, this.player, this.player.sign));
+    await this.refresh();
+  }
+
+  async give(hero: Hero, to: Destination) {
+    const notAfter = BigInt(nowSeconds() + 3600);
+    const ownerSig = await this.player.sign(transferDigest({
+      worldId: this.world.worldId, serial: hero.serial, seq: hero.state.seq as bigint, newKey: to.key, newProgram: to.program, notAfter,
+    }));
+    await this.submit(transfer(this.world, hero, { to, notAfter, ownerSig }));
+    await this.refresh();
+  }
+
+  async redeem(note: string) {
+    const n = ArkNote.fromString(note.trim());
+    await this.player.wallet.settle({ inputs: [n as never], outputs: [{ address: await this.player.wallet.getAddress(), amount: BigInt(n.value) }] });
+    await this.refresh();
+  }
+
+  async send(address: string, amount: number) {
+    const txid = await this.player.wallet.send({ address: address.trim(), amount });
+    await this.refresh();
+    return txid;
+  }
+}

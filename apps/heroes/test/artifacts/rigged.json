@@ -1,0 +1,80 @@
+{
+  "formatVersion": 1,
+  "contractName": "Rigged",
+  "constructorInputs": [],
+  "functions": [
+    {
+      "name": "step",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "OP_PUSHCURRENTINPUTINDEX",
+          "0",
+          "OP_NUMEQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "step",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:step>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pending",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x6765742d70656e64696e672d7478",
+          "OP_EQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "pending",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:pending>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:c6c38a96b39c8115556a075891cfe7f3015bc3a6bdd34af225c8f1e66f5bbb7c",
+  "source": {
+    "entry": "rigged.ark",
+    "files": {
+      "rigged.ark": "pragma arkade ^0.2.0;\n\ncontract Rigged() {\n  @allow(unsigned-spend-path, \"keyless module for session tests\")\n  function step() {\n    require(this.activeInputIndex == 0, \"module leads\");\n  }\n\n  @allow(unsigned-spend-path, \"only answers get-pending-tx\")\n  function pending() {\n    require(tx.proof.field(\"type\") == \"get-pending-tx\", \"pending only\");\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "fingerprint": "sha256:34952365fe3d8f1a8fe828fc82f8f9cd213589f5fffbcb7e757213a25f9cd81f"
+}

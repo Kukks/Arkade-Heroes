@@ -1,0 +1,29 @@
+pragma arkade ^0.2.0;
+
+contract Tagged(bytes32 tagValue) {
+  @allow(unsigned-spend-path, "test contract")
+  function check(int a, int b, int c) {
+    require(a == 1, "first");
+    require(b == 2, "second");
+    require(c == 3, "third");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function tail(bytes p, bytes q) {
+    bytes x = "";
+    if (size(p) > 0) {
+      x = sha256(p);
+    }
+    bytes y = "";
+    if (size(q) > 0) {
+      y = sha256(q);
+    }
+    require(x == y, "same");
+  }
+
+  function tag(bytes32 pre, signature sig) tapscript {
+    require(sha256(pre) == tagValue);
+    require(older(operatorExitDelay));
+    require(checkSig(sig, operator));
+  }
+}

@@ -1,0 +1,13 @@
+pragma arkade ^0.2.0;
+
+contract Sigs(pubkey owner) {
+  @allow(unsigned-spend-path, "test contract")
+  @allow(oracle-message-unbound, "test contract")
+  function signedDigest(signature sig, bytes32 message) {
+    require(checkSigFromStack(sig, owner, message), "signed digest");
+  }
+
+  function spend(signature sig) {
+    require(checkSig(sig, owner), "owner signed");
+  }
+}

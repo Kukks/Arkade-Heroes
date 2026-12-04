@@ -1,0 +1,679 @@
+pragma arkade ^0.2.0;
+
+import "../../../../packages/signed-actions/contracts/auth.ark";
+import "../../../../packages/beacon/contracts/drand.ark";
+import "../lib/genetics.ark";
+
+struct Rec {
+  bytes mine;
+  bytes sheet;
+  bytes state;
+}
+
+// Sheet, packet 72, 122 B: serial 0, ownerKey 8, ownerProgram 40, genome 72, sire 104, dam 112, generation 120.
+// State, packet 73, 111 B: serial 0, xp 8, energyAt 12, fertileAt 16, breedsLeft 20, seq 21, epoch 25,
+// sessionNonce 27, mode 31 (0 idle, 1 egg, 2 in a session), modeRound 32, session fields 40.
+// Roll, packet 74, 96 B: serial 0. A coin's records are the ones that start with its HERO amount.
+contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial, bytes32 engageHash, int renewWindow, AssetId seqAsset, bytes32 breedHash) {
+  const int BASE = 4294967296;
+  const int COMMON = 52;
+  const int TRANSFER = 1;
+  const int WITHDRAW = 2;
+  const int DEPOSIT = 3;
+  const int TRAIN = 4;
+  const int BUMP = 5;
+  const int ATTEST = 8;
+  const int RETIRE = 9;
+  const int ENTER = 16;
+  const int ORDER = 17;
+  const int ACCEPT = 18;
+  const int ENTRY_SLACK = 30;
+  const int MAX_SESSION = 604800;
+  const int ENERGY_RATE = 360;
+  const int ENERGY_CAP = 100;
+  const int XP_PER_ENERGY = 10;
+  const int CARRIER = 330;
+  const int PURSE_CAP = 1000000;
+
+  private function at(bytes p, int len, int k, bytes mine) bytes {
+    require(k >= 0 && k * len + len <= size(p), "slot in range");
+    bytes r = substr(p, k * len, len);
+    require(left(r, 8) == mine, "slot holds my record");
+    return r;
+  }
+
+  private function find(bytes p, int len, bytes mine) bytes {
+    require(size(p) % len == 0 && size(p) <= 4 * len, "whole records, at most four");
+    int hits = 0;
+    bytes r = "";
+    for (k) in 0..4 {
+      if (k * len + len <= size(p)) {
+        bytes x = substr(p, k * len, len);
+        if (left(x, 8) == mine) {
+          hits = hits + 1;
+          r = x;
+        }
+      }
+    }
+    require(hits <= 1, "at most one record with my serial");
+    return r;
+  }
+
+  private function one(bytes p, int len, bytes mine) bytes {
+    bytes r = find(p, len, mine);
+    require(size(r) == len, "a record with my serial");
+    return r;
+  }
+
+  private function mineOf(int i) bytes {
+    int n = tx.inputs[i].assets.lookup(heroAsset);
+    require(n >= BASE, "a hero");
+    return int2bytes(n, 8);
+  }
+
+  private function hero(int i, int slot) Rec {
+    bytes mine = mineOf(i);
+    return Rec { mine: mine, sheet: at(tx.inputs[i].packet(72), 122, slot, mine), state: at(tx.inputs[i].packet(73), 111, slot, mine) };
+  }
+
+  // An unsigned little-endian counter plus one; refuses to wrap.
+  private function next(bytes counter, int width) bytes {
+    bytes v = int2bytes(bytes2uint(counter) + 1, width + 1);
+    require(right(v, 1) == 0x00, "counter full");
+    return left(v, width);
+  }
+
+  private function balanced() {
+    int n = tx.assetGroups.length;
+    require(n <= 16, "at most 16 asset groups");
+    for (k) in 0..16 {
+      if (k < n) {
+        require(tx.assetGroups[k].delta == 0, "nothing made or destroyed");
+      }
+    }
+  }
+
+  @allow(unsigned-spend-path, "an egg hatches by the round it was pinned to")
+  function hatch(int slot, bytes sig) {
+    require(tx.inputs.length == 1, "one input");
+    require(!tx.proof.has("type"), "not in a proof");
+    Rec h = hero(0, slot);
+    require(substr(h.state, 31, 1) == 0x01, "an egg");
+    require(right(h.sheet, 18) == int2bytes(0, 18), "first generation");
+    Drand.verify(beacon, bytes2uint(substr(h.state, 32, 8)), sig);
+    bytes seed = sha256(sig + h.mine);
+    bytes genome = "";
+    for (i) in 0..32 {
+      genome = genome + int2bytes(bytes2uint(substr(seed, i, 1)) % COMMON, 1);
+    }
+    require(this.tunnel(0), "hero continues");
+    require(tx.packet(72) == left(h.sheet, 72) + genome + right(h.sheet, 18), "sheet");
+    require(tx.packet(73) == left(h.state, 31) + 0x00 + right(h.state, 79), "state");
+    require(!tx.packet.has(74), "no roll");
+    balanced();
+  }
+
+  private function unsigned(int value, int width) bytes {
+    bytes packed = int2bytes(value, width + 1);
+    require(right(packed, 1) == 0x00, "unsigned field fits");
+    return left(packed, width);
+  }
+
+  private function current(int t) {
+    require(checkTime(t), "t not in the future");
+    require(!checkTime(t + ENTRY_SLACK), "t not stale");
+  }
+
+  private function checkTerms(int stake, int death, int energy, int length, int t) {
+    require(stake >= 0 && death >= 0 && death <= 1 && energy >= 0 && energy < 65536, "terms in range");
+    require(length >= 0 && length <= MAX_SESSION, "session within the cap");
+    current(t);
+  }
+
+  private function beforeRenewal(int deadline) {
+    require(deadline + renewWindow <= this.expiry, "session ends before the renewal window");
+  }
+
+  private function sessionParams(bytes32 module, int stake, int death, int energy, int length, bytes32 terms) bytes {
+    return module + int2bytes(stake, 8) + int2bytes(death, 1) + left(int2bytes(energy, 3), 2) + int2bytes(length, 4) + terms;
+  }
+
+  private function idle(int i, int slot, int stake) Rec {
+    Rec h = hero(i, slot);
+    require(substr(h.state, 31, 1) == 0x00, "hero idle");
+    require(stake <= tx.inputs[i].value - CARRIER, "purse holds the stake");
+    return h;
+  }
+
+  private function charged(bytes st, int t, int energy) int {
+    int ea = max(bytes2uint(substr(st, 12, 4)), t - ENERGY_CAP * ENERGY_RATE) + energy * ENERGY_RATE;
+    require(ea <= t, "enough energy");
+    return ea;
+  }
+
+  private function raised(bytes st, int energy) bytes {
+    return unsigned(bytes2uint(substr(st, 8, 4)) + energy * XP_PER_ENERGY, 4);
+  }
+
+  private function entered(bytes st, int t, int energy, bytes seq, bytes nonce, bytes32 module, bytes sid, bytes partner, int floor, int death, int length) bytes {
+    int ea = charged(st, t, energy);
+    return left(st, 8) + raised(st, energy) + unsigned(ea, 4)
+      + substr(st, 16, 5) + seq + substr(st, 25, 2) + nonce + 0x02 + substr(st, 32, 8)
+      + module + sid + partner + int2bytes(floor, 8) + int2bytes(death, 1) + unsigned(t, 4) + unsigned(t + length, 4) + int2bytes(energy, 2);
+  }
+
+  private function entryRoll(bytes mine, int role, bytes32 terms) bytes {
+    return mine + 0x00 + int2bytes(role, 1) + terms + int2bytes(0, 54);
+  }
+
+  private function pos(bytes p, int len, int n, int k) bytes {
+    require(size(p) == n * len, "packet holds exactly n records");
+    return substr(p, k * len, len);
+  }
+
+  @allow(unsigned-spend-path, "the owner's signature is checked from the stack")
+  function enter(int slot, int t, bytes32 module, int stake, int death, int energy, int length, bytes32 terms, int notAfter, bytes sig) {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs.length == 1 && this.activeInputIndex == 0, "enter: exactly one input");
+    checkTerms(stake, death, energy, length, t);
+    require(!checkTime(notAfter), "entry not expired");
+    beforeRenewal(t + length);
+    Rec h = idle(0, slot, stake);
+    bytes seq = substr(h.state, 21, 4);
+    bytes32 digest = Auth.actionDigest(worldId + int2bytes(ENTER, 1) + h.mine + seq + sessionParams(module, stake, death, energy, length, terms) + unsigned(notAfter, 5));
+    require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner signed the entry");
+    require(this.tunnel(0), "hero continues");
+    bytes nonce = next(substr(h.state, 27, 4), 4);
+    require(tx.packet(72) == h.sheet, "sheet pinned");
+    require(tx.packet(73) == entered(h.state, t, energy, next(seq, 4), nonce, module, h.mine + nonce, int2bytes(0, 8), tx.inputs[0].value - stake, death, length), "state pinned");
+    require(tx.packet(74) == entryRoll(h.mine, 0, terms), "roll pinned");
+    balanced();
+  }
+
+  @allow(unsigned-spend-path, "both owners' signatures are checked from the stack")
+  function engage(int slot, int partnerSlot, int t, bytes32 module, int stake, int death, int energy, int length, bytes32 terms, int nonce, int expiry, bytes orderSig, bytes32 acceptTerms, int acceptNotAfter, bytes acceptSig) {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs.length == 2 && this.activeInputIndex == 0, "engage: two inputs, orderer leads");
+    checkTerms(stake, death, energy, length, t);
+    require(!checkTime(expiry), "order not expired");
+    require(!checkTime(acceptNotAfter), "acceptance not expired");
+    beforeRenewal(t + length);
+    Rec a = idle(0, slot, stake);
+    Rec b = idle(1, partnerSlot, stake);
+    require(a.mine != b.mine, "distinct heroes");
+    require(nonce > bytes2uint(substr(a.state, 27, 4)), "order nonce fresh");
+    bytes nb = unsigned(nonce, 4);
+    bytes32 od = Auth.actionDigest(worldId + int2bytes(ORDER, 1) + a.mine + substr(a.state, 25, 2) + nb + sessionParams(module, stake, death, energy, length, terms) + unsigned(expiry, 5));
+    require(checkSigFromStack(signature(orderSig), substr(a.sheet, 8, 32), od), "orderer signed the order");
+    bytes seqB = substr(b.state, 21, 4);
+    bytes32 ad = Auth.actionDigest(worldId + int2bytes(ACCEPT, 1) + b.mine + seqB + od + acceptTerms + sha256(a.sheet + a.state) + unsigned(acceptNotAfter, 5));
+    require(checkSigFromStack(signature(acceptSig), substr(b.sheet, 8, 32), ad), "acceptor signed the acceptance");
+    require(this.tunnel(0), "hero continues");
+    bytes sid = a.mine + nb;
+    require(tx.packet(72) == a.sheet + b.sheet, "sheets pinned");
+    bytes na = entered(a.state, t, energy, next(substr(a.state, 21, 4), 4), nb, module, sid, b.mine, tx.inputs[0].value - stake, death, length);
+    bytes nbs = entered(b.state, t, energy, next(seqB, 4), substr(b.state, 27, 4), module, sid, a.mine, tx.inputs[1].value - stake, death, length);
+    require(tx.packet(73) == na + nbs, "states pinned");
+    require(tx.packet(74) == entryRoll(a.mine, 0, terms) + entryRoll(b.mine, 1, acceptTerms), "rolls pinned");
+    balanced();
+  }
+
+  @allow(unsigned-spend-path, "follows a lead input that carries both owners' signatures")
+  function follow() {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(this.activeInputIndex == 1 && tx.inputs.length == 2, "follow: second of two inputs");
+    require(tx.inputs[0].arkadeScriptHash == engageHash, "lead runs engage");
+    require(tx.inputs[0].packet.has(73), "lead has a creating transaction");
+    bytes mine = mineOf(1);
+    bytes st = pos(tx.packet(73), 111, 2, 1);
+    require(left(st, 8) == mine && left(pos(tx.packet(72), 122, 2, 1), 8) == mine, "records with my serial");
+    beforeRenewal(bytes2uint(substr(st, 105, 4)));
+    require(this.tunnel(1), "hero continues");
+    balanced();
+  }
+
+  private function cleared(bytes st) bytes {
+    return left(st, 31) + 0x00 + substr(st, 32, 8) + int2bytes(0, 71);
+  }
+
+  @allow(unsigned-spend-path, "a session step, consented to at entry")
+  function obey(int partnerIndex, int slot, int partnerSlot) {
+    require(!tx.proof.has("type"), "not in a proof");
+    int me = this.activeInputIndex;
+    require(me != 0, "module is input 0");
+    Rec h = hero(me, slot);
+    bytes st = h.state;
+    require(substr(st, 31, 1) == 0x02, "mode is in a session");
+    require(!checkTime(bytes2uint(substr(st, 105, 4))), "deadline not passed");
+    let m = tx.inputs[0].script;
+    require(m.program == substr(st, 40, 32) && m.version == 1, "input 0 is the session module");
+    bytes partner = substr(st, 84, 8);
+    int n = 1;
+    if (partner == int2bytes(0, 8)) {
+      require(tx.inputs.length == 2, "solo: exactly two inputs");
+    } else {
+      require(partner != h.mine, "partner is another hero");
+      require(tx.inputs.length == 3, "pair: exactly three inputs");
+      require(partnerIndex > 0 && partnerIndex < 3 && partnerIndex != me, "partner index distinct");
+      Rec p = hero(partnerIndex, partnerSlot);
+      require(p.mine == partner, "partner holds partner serial");
+      require(substr(p.state, 72, 12) == substr(st, 72, 12), "partner same session id");
+      require(substr(p.state, 84, 8) == h.mine, "partner names me");
+      n = 2;
+    }
+
+    require(this.tunnel(me, {script: true, value: false, assets: true}), "hero continues");
+    int v = tx.outputs[me].value;
+    require(v >= bytes2uint(substr(st, 92, 8)), "value not below floor");
+    require(v <= tx.inputs[me].value, "value not above input");
+    int k = me - 1;
+    require(pos(tx.packet(72), 122, n, k) == h.sheet, "sheet identical");
+    bytes ns = pos(tx.packet(73), 111, n, k);
+    require(ns == st || ns == cleared(st), "state identical or cleared");
+    if (tx.packet.has(74)) {
+      bytes r = pos(tx.packet(74), 96, n, k);
+      require(left(r, 8) == h.mine, "roll at my position");
+      require(substr(r, 8, 1) != 0x00, "roll stage is not entry");
+    }
+    balanced();
+  }
+
+  const int BAG_KINDS = 6;
+
+  private function stepping(int me, int slot) Rec {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(me != 0, "module is input 0");
+    Rec h = hero(me, slot);
+    require(substr(h.state, 31, 1) == 0x02, "mode is in a session");
+    require(!checkTime(bytes2uint(substr(h.state, 105, 4))), "deadline not passed");
+    let m = tx.inputs[0].script;
+    require(m.program == substr(h.state, 40, 32) && m.version == 1, "input 0 is the session module");
+    require(substr(h.state, 100, 1) == 0x01, "death allowed");
+    return h;
+  }
+
+  private function partnerOf(int me, Rec h, int partnerIndex, int partnerSlot) Rec {
+    bytes partner = substr(h.state, 84, 8);
+    require(partner != h.mine, "partner is another hero");
+    require(tx.inputs.length == 3, "pair: exactly three inputs");
+    require(partnerIndex > 0 && partnerIndex < 3 && partnerIndex != me, "partner index distinct");
+    Rec p = hero(partnerIndex, partnerSlot);
+    require(p.mine == partner, "partner holds partner serial");
+    require(substr(p.state, 72, 12) == substr(h.state, 72, 12), "partner same session id");
+    require(substr(p.state, 84, 8) == h.mine, "partner names me");
+    return p;
+  }
+
+  // |hero delta| == serial and the sum of every |delta| == serial: no other group moves.
+  private function burns(bytes dying) {
+    int n = tx.assetGroups.length;
+    require(n <= 16, "at most 16 asset groups");
+    int moved = 0;
+    for (k) in 0..16 {
+      if (k < n) {
+        moved = moved + abs(tx.assetGroups[k].delta);
+      }
+    }
+    require(tx.assetGroups.lookup(heroAsset).delta == -bytes2uint(dying), "dying hero burned");
+    require(moved == bytes2uint(dying), "nothing else made or destroyed");
+  }
+
+  @allow(unsigned-spend-path, "a session step, consented to at entry with the death flag")
+  function obeyDeath(int partnerIndex, int slot, int partnerSlot) {
+    int me = this.activeInputIndex;
+    Rec h = stepping(me, slot);
+    if (substr(h.state, 84, 8) == int2bytes(0, 8)) {
+      require(tx.inputs.length == 2, "solo: exactly two inputs");
+    } else {
+      @allow(unused-variable, "a death beside a partner needs only the partner checks")
+      Rec p = partnerOf(me, h, partnerIndex, partnerSlot);
+    }
+    burns(h.mine);
+    let o = tx.outputs[me].script;
+    require(o.program == substr(h.sheet, 40, 32) && o.version == 1, "payout to the owner");
+    int v = tx.outputs[me].value;
+    require(v >= bytes2uint(substr(h.state, 92, 8)), "value not below floor");
+    require(v <= tx.inputs[me].value, "value not above input");
+    int kinds = tx.inputs[me].assets.length;
+    require(kinds <= BAG_KINDS + 1, "at most six bag assets");
+    for (t) in 0..7 {
+      if (t < kinds) {
+        AssetEntry a = tx.inputs[me].assets[t];
+        if (a.assetId != heroAsset) {
+          require(tx.outputs[me].assets.lookup(a.assetId) == a.amount, "payout holds the bag");
+        }
+      }
+    }
+    require(tx.outputs[me].assets.length == kinds - 1, "payout holds nothing else");
+    if (tx.packet.has(72)) {
+      require(size(find(tx.packet(72), 122, h.mine)) == 0, "no sheet with my serial");
+    }
+    if (tx.packet.has(73)) {
+      require(size(find(tx.packet(73), 111, h.mine)) == 0, "no state with my serial");
+    }
+    if (tx.packet.has(74)) {
+      require(size(find(tx.packet(74), 96, h.mine)) == 0, "no roll with my serial");
+    }
+  }
+
+  @allow(unsigned-spend-path, "a session step beside a partner's death, consented to at entry")
+  function obeyAbsorb(int partnerIndex, int slot, int partnerSlot) {
+    int me = this.activeInputIndex;
+    Rec h = stepping(me, slot);
+    Rec p = partnerOf(me, h, partnerIndex, partnerSlot);
+    burns(p.mine);
+    require(this.tunnel(me, {script: true, value: false, assets: true}), "hero continues");
+    int v = tx.outputs[me].value;
+    require(v >= bytes2uint(substr(h.state, 92, 8)), "value not below floor");
+    require(v <= tx.inputs[me].value, "value not above input");
+    bytes sheet = pos(tx.packet(72), 122, 1, 0);
+    require(left(sheet, 72) == left(h.sheet, 72) && right(sheet, 18) == right(h.sheet, 18), "sheet identical but the genome");
+    require(Genetics.absorbBounded(bytes32(substr(h.sheet, 72, 32)), bytes32(substr(sheet, 72, 32)), bytes32(substr(p.sheet, 72, 32))), "genome within the absorb bound");
+    bytes ns = pos(tx.packet(73), 111, 1, 0);
+    require(ns == h.state || ns == cleared(h.state), "state identical or cleared");
+    if (tx.packet.has(74)) {
+      bytes r = pos(tx.packet(74), 96, 1, 0);
+      require(left(r, 8) == h.mine, "roll at my position");
+      require(substr(r, 8, 1) != 0x00, "roll stage is not entry");
+    }
+  }
+
+  @allow(unsigned-spend-path, "anyone ends an expired session")
+  function abort(int slot) {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs.length == 1, "one input");
+    Rec h = hero(0, slot);
+    require(substr(h.state, 31, 1) == 0x02, "mode is in a session");
+    require(checkTime(bytes2uint(substr(h.state, 105, 4))) || checkTime(this.expiry - renewWindow), "deadline passed or renewal due");
+    require(this.tunnel(0), "hero continues");
+    require(tx.packet(72) == h.sheet, "sheet identical");
+    require(tx.packet(73) == cleared(h.state), "state cleared");
+    require(!tx.packet.has(74), "no roll record");
+    balanced();
+  }
+
+  private function signedAt(int i, int slot, int code, bytes params, int notAfter, bytes sig) Rec {
+    Rec h = hero(i, slot);
+    require(substr(h.state, 31, 1) == 0x00, "idle");
+    require(!checkTime(notAfter), "not expired");
+    bytes32 digest = Auth.actionDigest(worldId + int2bytes(code, 1) + h.mine + substr(h.state, 21, 4) + params + unsigned(notAfter, 5));
+    require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner signed");
+    return h;
+  }
+
+  // `state` is the next state but for seq, which advances here.
+  private function pinned(bytes sheet, bytes state) {
+    require(tx.packet(72) == sheet, "sheet");
+    require(tx.packet(73) == left(state, 21) + next(substr(state, 21, 4), 4) + right(state, 86), "state");
+    require(!tx.packet.has(74), "no roll");
+    balanced();
+  }
+
+  private function bumped(bytes st) bytes {
+    return left(st, 25) + next(substr(st, 25, 2), 2) + right(st, 84);
+  }
+
+  // The owner's signed actions, by the code the owner signs; a field an action does not use is empty or zero.
+  @allow(unsigned-spend-path, "the owner's signature is checked from the stack")
+  @allow(output-script-unchecked, "the tunnel keeps output 0's script")
+  function act(int code, int slot, bytes key, bytes program, bytes card, int amount, bytes32 toProgram, int energy, int t, int notAfter, bytes sig) {
+    if (code == TRANSFER) {
+      require(tx.inputs.length == 1, "one input");
+    }
+    require(!tx.proof.has("type"), "not in a proof");
+    if (code == DEPOSIT) {
+      require(tx.inputs.length == 2 && this.activeInputIndex == 0, "two inputs, hero first");
+    } else {
+      require(tx.inputs.length == 1, "one input");
+    }
+    Rec h = hero(0, slot);
+    require(substr(h.state, 31, 1) == 0x00, "idle");
+    require(!checkTime(notAfter), "not expired");
+    bytes params = "";
+    bytes sheet = h.sheet;
+    bytes state = h.state;
+    if (code == TRANSFER) {
+      require(amount == 0 && toProgram == int2bytes(0, 32) && energy == 0 && t == 0, "unused fields empty");
+      require(size(key) == 32 && size(program) == 32, "key and program are 32 bytes");
+      require(checkSigFromStack(signature(card), key, Auth.cardDigest(worldId + program)), "receiver's payout card");
+      require(this.tunnel(0), "hero continues");
+      params = key + program;
+      sheet = h.mine + key + program + right(h.sheet, 50);
+      state = bumped(h.state);
+    } else {
+      require(key + program + card == "", "unused fields empty");
+      if (code == TRAIN) {
+        require(amount == 0 && toProgram == int2bytes(0, 32), "unused fields empty");
+        require(energy >= 1, "energy at least 1");
+        current(t);
+        params = unsigned(energy, 2);
+        require(this.tunnel(0), "hero continues");
+        int ea = charged(h.state, t, energy);
+        state = left(h.state, 8) + raised(h.state, energy) + unsigned(ea, 4) + right(h.state, 95);
+      } else {
+        require(energy == 0 && t == 0, "unused fields empty");
+        if (code == WITHDRAW) {
+          // Two outputs, then the extension and the anchor.
+          require(tx.numOutputs == 4, "two outputs");
+          require(amount >= CARRIER, "at least the carrier");
+          int rest = tx.inputs[0].value - amount;
+          require(rest >= CARRIER, "purse holds the amount");
+          params = int2bytes(amount, 8) + toProgram;
+          require(this.tunnel(0, {script: true, value: false, assets: true}), "hero continues");
+          require(tx.outputs[0].value == rest, "hero keeps the rest");
+          let pay = tx.outputs[1].script;
+          require(pay.version == 1 && pay.program == toProgram && tx.outputs[1].value == amount, "amount to the program");
+        } else {
+          require(amount == 0 && toProgram == int2bytes(0, 32), "unused fields empty");
+          if (code == DEPOSIT) {
+            require(tx.numOutputs == 3, "one output");
+            int funded = tx.inputs[1].value;
+            int total = tx.inputs[0].value + funded;
+            require(total <= CARRIER + PURSE_CAP, "within the purse cap");
+            params = int2bytes(funded, 8);
+            require(this.tunnel(0, {script: true, value: false, assets: true}), "hero continues");
+            require(tx.outputs[0].value == total, "purse takes the deposit");
+          } else {
+            require(code == BUMP, "an action with a branch");
+            require(this.tunnel(0), "hero continues");
+            state = bumped(h.state);
+          }
+        }
+      }
+    }
+    bytes32 digest = Auth.actionDigest(worldId + int2bytes(code, 1) + h.mine + substr(h.state, 21, 4) + params + unsigned(notAfter, 5));
+    if (code == TRANSFER) {
+      require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner signed the transfer");
+    } else {
+      require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner signed");
+    }
+    pinned(sheet, state);
+  }
+
+  const int BREED = 19;
+  const int STUD = 20;
+
+  private function parent(int i, int slot, int t) Rec {
+    Rec h = hero(i, slot);
+    require(substr(h.state, 31, 1) == 0x00, "hero idle");
+    require(bytes2uint(substr(h.state, 16, 4)) <= t, "fertile");
+    require(bytes2uint(substr(h.state, 20, 1)) >= 1, "breeds left");
+    return h;
+  }
+
+  private function generation(bytes sheet) int {
+    return bytes2uint(substr(sheet, 120, 2));
+  }
+
+  private function bred(bytes sheet, bytes state, int t, bytes seq) bytes {
+    int cooldown = Genetics.cooldownOf(bytes2uint(substr(sheet, 102, 1)), generation(sheet));
+    return left(state, 16) + unsigned(t + cooldown, 4) + unsigned(bytes2uint(substr(state, 20, 1)) - 1, 1) + seq + right(state, 86);
+  }
+
+  // The egg's c units and one SEQ unit are the only deltas; every other group is balanced.
+  private function bredGroups(int c) {
+    require(tx.assetGroups.lookup(heroAsset).delta == c, "egg minted");
+    require(tx.assetGroups.lookup(seqAsset).delta == 0 - 1, "one counter burned");
+    int n = tx.assetGroups.length;
+    require(n <= 16, "at most 16 asset groups");
+    int moved = 0;
+    for (k) in 0..16 {
+      if (k < n) {
+        if (tx.assetGroups[k].delta != 0) {
+          moved = moved + 1;
+        }
+      }
+    }
+    require(moved == 2, "nothing else made or destroyed");
+  }
+
+  @allow(unsigned-spend-path, "both owners' consents are checked from the stack")
+  @allow(output-script-unchecked, "output 0 is tunnelled; the lane pins output 4's script")
+  function breed(int slot, int sireSlot, int c, int t, int round, int fee, int studFee, int notAfter, bytes sig, int expiry, bytes studSig) {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs.length == 3 && this.activeInputIndex == 0, "breed: three inputs, dam leads");
+    require(checkTime(t), "t not in the future");
+    require(!checkTime(t + ENTRY_SLACK), "t not stale");
+    require(!checkTime(notAfter), "breeding not expired");
+    require(fee >= CARRIER, "fee at least a carrier");
+    require(studFee == 0 || studFee >= CARRIER, "stud fee nothing or at least a carrier");
+    require(fee + studFee + CARRIER <= tx.inputs[0].value - CARRIER, "purse pays the breeding");
+    Rec d = parent(0, slot, t);
+    Rec s = parent(1, sireSlot, t);
+    require(d.mine != s.mine, "distinct heroes");
+    bytes seq = substr(d.state, 21, 4);
+    bytes32 digest = Auth.actionDigest(worldId + int2bytes(BREED, 1) + d.mine + seq + s.mine + sha256(s.sheet) + int2bytes(round, 8) + int2bytes(fee, 8) + int2bytes(studFee, 8) + unsigned(notAfter, 5));
+    require(checkSigFromStack(signature(sig), substr(d.sheet, 8, 32), digest), "dam's owner signed the breeding");
+    bytes sireKey = substr(s.sheet, 8, 32);
+    if (sireKey == substr(d.sheet, 8, 32)) {
+      require(studFee == 0, "no stud fee between one owner's heroes");
+    } else {
+      require(!checkTime(expiry), "stud offer not expired");
+      bytes32 offer = Auth.actionDigest(worldId + int2bytes(STUD, 1) + s.mine + substr(s.state, 25, 2) + int2bytes(studFee, 8) + unsigned(expiry, 5));
+      require(checkSigFromStack(signature(studSig), sireKey, offer), "sire's owner offered the stud");
+    }
+    require(this.tunnel(0, {script: true, value: false, assets: true}), "dam continues");
+    require(tx.outputs[0].value == tx.inputs[0].value - fee - studFee - CARRIER, "dam pays the breeding");
+    require(tx.outputs[4].value == fee, "breeding fee");
+    if (studFee > 0) {
+      let stud = tx.outputs[5].script;
+      require(stud.version == 1 && stud.program == substr(s.sheet, 40, 32) && tx.outputs[5].value == studFee, "stud fee to the sire's owner");
+    }
+    require(c >= BASE, "egg serial");
+    require(tx.outputs[2].assets.lookup(heroAsset) == c, "egg holds its serial");
+    bredGroups(c);
+    bytes egg = int2bytes(c, 8);
+    int g = Genetics.childGeneration(generation(d.sheet), generation(s.sheet));
+    require(tx.packet(72) == d.sheet + s.sheet + egg + substr(d.sheet, 8, 64) + int2bytes(0, 32) + s.mine + d.mine + unsigned(g, 2), "sheets pinned");
+    bytes egged = egg + int2bytes(0, 23) + 0x01 + int2bytes(round, 8) + int2bytes(0, 71);
+    require(tx.packet(73) == bred(d.sheet, d.state, t, next(seq, 4)) + bred(s.sheet, s.state, t, substr(s.state, 21, 4)) + egged, "states pinned");
+    bool kin = Genetics.kinOf(bytes2uint(d.mine), bytes2uint(substr(d.sheet, 104, 8)), bytes2uint(substr(d.sheet, 112, 8)),
+      bytes2uint(s.mine), bytes2uint(substr(s.sheet, 104, 8)), bytes2uint(substr(s.sheet, 112, 8)));
+    require(tx.packet(74) == egg + 0x00 + int2bytes(int(kin), 1) + substr(s.sheet, 72, 32) + substr(d.sheet, 72, 32) + int2bytes(0, 22), "roll pinned");
+  }
+
+  @allow(unsigned-spend-path, "follows a lead that carries both owners' consents")
+  function mate() {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(this.activeInputIndex == 1 && tx.inputs.length == 3, "mate: second of three inputs");
+    require(tx.inputs[0].arkadeScriptHash == breedHash, "lead runs breed");
+    require(tx.inputs[0].packet.has(73), "lead has a creating transaction");
+    bytes mine = mineOf(1);
+    bytes sheets = tx.packet(72);
+    require(left(pos(tx.packet(73), 111, 3, 1), 8) == mine && left(pos(sheets, 122, 3, 1), 8) == mine, "records with my serial");
+    require(this.tunnel(1), "hero continues");
+    bredGroups(bytes2uint(left(pos(sheets, 122, 3, 2), 8)));
+  }
+
+  @allow(unsigned-spend-path, "a bred egg hatches by the round it was pinned to")
+  function hatchBred(int slot, bytes sig) {
+    require(tx.inputs.length == 1, "one input");
+    require(!tx.proof.has("type"), "not in a proof");
+    Rec h = hero(0, slot);
+    require(substr(h.state, 31, 1) == 0x01, "an egg");
+    int g = generation(h.sheet);
+    require(g >= 1, "bred");
+    require(tx.inputs[0].packet.has(74), "a roll record");
+    bytes r = one(tx.inputs[0].packet(74), 96, h.mine);
+    require(substr(r, 8, 1) == 0x00, "roll at stage 0");
+    Drand.verify(beacon, bytes2uint(substr(h.state, 32, 8)), sig);
+    bytes32 genome = Genetics.mix(sha256(sig + h.mine), bytes32(substr(r, 10, 32)), bytes32(substr(r, 42, 32)), g, substr(r, 9, 1) == 0x01);
+    require(this.tunnel(0), "hero continues");
+    require(tx.packet(72) == left(h.sheet, 72) + genome + right(h.sheet, 18), "sheet");
+    int breeds = Genetics.breedsOf(bytes2uint(substr(genome, 2 * Genetics.VITALITY, 1)), g);
+    require(tx.packet(73) == left(h.state, 20) + int2bytes(breeds, 1) + substr(h.state, 21, 10) + 0x00 + right(h.state, 79), "state");
+    require(!tx.packet.has(74), "no roll");
+    balanced();
+  }
+
+  @allow(unsigned-spend-path, "the owner's signature is checked from the stack")
+  function attest(int slot, bytes32 readerHash, int readerIndex, int notAfter, bytes sig) {
+    require(!tx.proof.has("type"), "not in a proof");
+    int me = this.activeInputIndex;
+    require(readerIndex != me, "reader is another input");
+    require(tx.inputs[readerIndex].arkadeScriptHash == readerHash, "reader runs the signed script");
+    Rec h = signedAt(me, slot, ATTEST, readerHash, notAfter, sig);
+    require(this.tunnel(me), "hero continues");
+    pinned(h.sheet, h.state);
+  }
+
+  // No balanced(): a migration shares this transaction with the new world's mint.
+  @allow(unsigned-spend-path, "the owner's signature is checked from the stack")
+  function retire(int slot, bytes32 destination, bytes32 payout, int notAfter, bytes sig) {
+    require(!tx.proof.has("type"), "not in a proof");
+    int me = this.activeInputIndex;
+    Rec h = signedAt(me, slot, RETIRE, destination + payout, notAfter, sig);
+    require(tx.inputs[me].assets.length == 1, "bag empty");
+    require(tx.assetGroups.lookup(heroAsset).delta == 0 - bytes2uint(h.mine), "its HERO burned");
+    require(!tx.packet.has(72) || find(tx.packet(72), 122, h.mine) == "", "no sheet with my serial");
+    require(!tx.packet.has(73) || find(tx.packet(73), 111, h.mine) == "", "no state with my serial");
+    require(!tx.packet.has(74) || find(tx.packet(74), 96, h.mine) == "", "no roll with my serial");
+    let pay = tx.outputs[me].script;
+    require(pay.version == 1 && pay.program == payout && tx.outputs[me].value == tx.inputs[me].value, "whole value to the payout");
+    if (destination != int2bytes(0, 32)) {
+      int n = tx.inputs.length;
+      bool found = false;
+      // Stops at the destination: arkadeScriptHash fails the spend on an input without Arkade Script.
+      for (k) in 0..16 {
+        if (k < n && !found) {
+          found = tx.inputs[k].arkadeScriptHash == destination;
+        }
+      }
+      require(found, "destination input");
+    }
+  }
+
+  function renew(signature sig) {
+    requireRenewal(renewWindow);
+    int me = this.activeInputIndex;
+    bytes mine = mineOf(me);
+    bytes sheet = one(tx.inputs[me].packet(72), 122, mine);
+    bytes state = one(tx.inputs[me].packet(73), 111, mine);
+    require(checkSig(sig, substr(sheet, 8, 32)), "owner");
+    require(substr(state, 31, 1) != 0x02, "not in a session");
+    require(one(tx.packet(72), 122, mine) == sheet, "sheet kept");
+    require(substr(tx.packet(72), (me - 1) * 122, 122) == sheet, "sheet at my output's position");
+    require(one(tx.packet(73), 111, mine) == state, "state kept");
+    require(substr(tx.packet(73), (me - 1) * 111, 111) == state, "state at my output's position");
+    bytes rollIn = "";
+    if (tx.inputs[me].packet.has(74)) {
+      rollIn = find(tx.inputs[me].packet(74), 96, mine);
+    }
+    bytes rollOut = "";
+    if (tx.packet.has(74)) {
+      rollOut = find(tx.packet(74), 96, mine);
+    }
+    require(rollIn == rollOut, "roll kept");
+  }
+
+  @allow(unsigned-spend-path, "only answers get-pending-tx")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending only");
+  }
+
+  function tag(bytes32 pre, signature sig) tapscript {
+    require(sha256(pre) == serial);
+    require(older(operatorExitDelay));
+    require(checkSig(sig, operator));
+  }
+}
