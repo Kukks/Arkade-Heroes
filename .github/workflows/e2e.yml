@@ -31,6 +31,10 @@ env:
   ARKD_PUBLIC_UNILATERAL_EXIT_DELAY: '1024'
   ARKD_BOARDING_EXIT_DELAY: '172032'
   ARKD_CHECKPOINT_EXIT_DELAY: '1024'
+  FULCRUM_TCP_PORT: '20001'
+  FULCRUM_WS_PORT: '20003'
+  NBXPLORER_PORT: '22838'
+  POSTGRES_PORT: '29372'
 
 jobs:
   operator:
@@ -63,11 +67,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Start the regtest operator
         run: |
+          sysctl net.ipv4.ip_local_port_range
           node regtest/regtest.mjs start
           docker stop lnd arkade-wallet arkade-explorer
       - name: Show the operator's configuration
         run: |
-          docker ps -a --no-trunc --format '{{.Names}}  {{.Image}}  {{.Status}}'
+          docker ps -a --no-trunc --format '{{.Names}}  {{.Image}}  {{.Status}}  {{.Ports}}'
           docker inspect arkd --format '{{json .Config.Env}}' | jq -r '.[]' | grep -E '^ARK'
           docker logs bitcoin-miner
           echo "tip height: $(curl -sf http://localhost:3000/api/blocks/tip/height)"
