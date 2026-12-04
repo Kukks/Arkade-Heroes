@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { ELEMENTS, expressed, tierOf } from "../../engine/genome.ts";
 import { rarity, traits } from "../../engine/traits.ts";
+import type { Next } from "../modules.ts";
 import { Creature } from "../render/Creature.tsx";
 import "./HeroCard.css";
 
@@ -35,12 +36,14 @@ interface HeroCardProps {
   reveal?: boolean;
   onOpen?: () => void;
   problem?: string | undefined;
+  /** the one next thing the roster says about this hero */
+  next?: Next | undefined;
 }
 
 export const Problem = ({ text }: { text: string }) =>
   <p className="status-line" role="status"><span className="dot bad" />{text}. Trying again.</p>;
 
-export function HeroCard({ serial, generation, genome, round, reveal = false, onOpen, problem }: HeroCardProps) {
+export function HeroCard({ serial, generation, genome, round, reveal = false, onOpen, problem, next }: HeroCardProps) {
   const [stage, setStage] = useState<"sealed" | "opening" | "open">(reveal ? "sealed" : "open");
   const hatched = genome !== null;
   useEffect(() => {
@@ -97,6 +100,7 @@ export function HeroCard({ serial, generation, genome, round, reveal = false, on
             ))}
           </span>
         )}
+        {next && <span className="hero-next status-line" data-testid="next"><span className={`dot ${next.tone}`} />{next.text}</span>}
       </span>
     </>
   );

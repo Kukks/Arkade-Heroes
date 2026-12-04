@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { isAbsolute, join, relative } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { hex } from "@scure/base";
@@ -8,16 +9,20 @@ import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Grace, every, pending } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
-import { hatch, nextRound, summon } from "../world/actions.ts";
+import { hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
 import { audit } from "../world/audit.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, heroCoins, laneCoin, readHero, type Coin, type Hero } from "../world/ledger.ts";
 import { parseManifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
-import { spend } from "../world/tx.ts";
+import { coinLists, look, nextStep, withBeacon, withPartner, type Seen, type Step } from "../world/sessions.ts";
+import { renewInBatch, spend } from "../world/tx.ts";
 import { openWorld } from "../world/world.ts";
 import { api } from "./api.ts";
+import { openBoards } from "./boards.ts";
+import { openGraves } from "./graves.ts";
 import { openOffers } from "./offers.ts";
+import { dueRenewals, publisherSigner, renewal, type Due } from "./renewals.ts";
 
 export interface Config {
   readonly manifest: string;
@@ -25,8 +30,13 @@ export interface Config {
   readonly port: number;
   readonly tickMs: number;
   readonly web?: string | undefined;
+  /** The publisher's secret key in hex; without it the world's coins are not renewed. */
+  readonly publisherKey?: string | undefined;
 }
 
+const NOT_RENEWED = "no publisher key: the world's lane, stock and pool coins are not being renewed";
+const RENEW_RETRY_MS = 60_000;
+const RENEWED_MS = 3_600_000;
 const AUDIT_RETRY_MS = 3_000;
 const RELAY_LOG_MS = 10 * 60_000;
 // ponytail: five seconds gives the page a poll, and a slower page can still submit against the same inputs.
@@ -39,9 +49,17 @@ const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
 export async function start(config: Config): Promise<{ url: string; stop: () => Promise<void> }> {
   const web = config.web ? realpathSync.native(config.web) : undefined;
   const manifest = parseManifest(JSON.parse(readFileSync(config.manifest, "utf8")));
+  const sign = config.publisherKey === undefined ? undefined : publisherSigner(config.publisherKey, manifest.publisher);
+  const warnings = sign ? [] : [NOT_RENEWED];
+  const renewRetry = new Grace(0, RENEW_RETRY_MS);
+  const renewedAt = new Map<string, number>();
+  let renewals: Promise<void> | undefined, stopping = false;
   const url = manifest.operator;
   const world = await openWorld(manifest, { operator: new RestArkProvider(url), indexer: new RestIndexerProvider(url) });
   const offers = openOffers(config.db);
+  const db = new DatabaseSync(config.db, { timeout: 5_000 });
+  const boards = openBoards(db, world);
+  const graves = openGraves(db);
   const grace = new Grace();
   const offerGrace = new Grace(PAGE_GRACE_MS);
 
@@ -73,6 +91,13 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (complete) completeAt = Date.now();
   }
 
+  // ponytail: never pruned, one entry per offer or lane coin ever skipped; prune to live coins if it grows.
+  const skipped = new Set<string>();
+  const skip = (c: Coin, line: Record<string, unknown>) => {
+    if (!skipped.has(outpoint(c))) log({ step: "summon", ...line, expiresAt: c.expiresAt ?? null });
+    skipped.add(outpoint(c));
+  };
+
   async function summonOffers() {
     const registered = offers.all();
     if (!registered.length) return;
@@ -80,12 +105,21 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     const coins = (await coinsAt(url, [...byScript.keys()], true)).filter((c) => byScript.has(c.script));
     offers.sweep(coins.map((c) => c.script));
     const due = new Set(offerGrace.due(coins.map(outpoint)));
+    const now = Math.floor(Date.now() / 1000);
     // ponytail: a coin's value alone picks its lane, so lanes of one price take coins in manifest order; give each lane its own address if they must not.
     for (const l of manifest.lanes) {
       for (const offer of coins.filter((c) => BigInt(c.value) === l.price + CARRIER && due.has(outpoint(c)))) {
+        if (offerNearFloor(offer, now)) {
+          skip(offer, { lane: l.id, offer: outpoint(offer), skipped: "offer too near expiry" });
+          continue;
+        }
         const r = byScript.get(offer.script)!;
         const lane = await laneCoin(world, l.id).catch(() => undefined);
         if (!lane) break;
+        if (laneNearFloor(lane, now)) {
+          skip(lane, { lane: l.id, laneCoin: outpoint(lane), skipped: "lane too near expiry" });
+          break;
+        }
         try {
           const owner = { key: hex.decode(r.key), program: hex.decode(r.program), card: hex.decode(r.card) };
           const s = summon(world, { lane, offer, owner, round: nextRound(Math.floor(Date.now() / 1000)) });
@@ -124,6 +158,39 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     }
   }
 
+  // Keyed by the step and its heroes' coins, so the grace runs from when this server first finds the step possible.
+  const keepGrace = new Grace(PAGE_GRACE_MS);
+
+  async function keepSessions() {
+    const now = Date.now() / 1000;
+    const coins = coinLists(world);
+    const found: { key: string; seen: Seen; step: Step }[] = [];
+    const done = new Set<bigint>();
+    for (const h of bySerial.values()) {
+      if (h.state.mode !== Mode.SESSION || done.has(h.serial)) continue;
+      try {
+        const heroes = await withPartner(world, h, (s) => bySerial.get(s));
+        for (const x of heroes) done.add(x.serial);
+        const seen = await look(world, heroes, now, coins);
+        const step = nextStep(world, seen, now);
+        if (step) found.push({ key: [step.fn, ...heroes.map((x) => outpoint(x.coin))].join(" "), seen, step });
+      } catch (e) {
+        log({ step: "keep", serial: h.serial, error: msg(e) });
+      }
+    }
+    const due = new Set(keepGrace.due(found.map((f) => f.key)));
+    for (const { key, seen, step } of found.filter((f) => due.has(f.key))) {
+      const serials = seen.heroes.map((x) => x.serial);
+      try {
+        const r = await withBeacon(world, seen, step, now);
+        for (const s of r.spends()) log({ step: "keep", fn: r.fn, serials, arkTxid: (await spend(world, s.legs, s.spec)).arkTxid });
+      } catch (e) {
+        keepGrace.refused(key);
+        log({ step: "keep", fn: step.fn, serials, refused: msg(e) });
+      }
+    }
+  }
+
   async function readiness() {
     if (laneSpendsPending) laneSpendsPending = (await pending(url, { assetId: world.assets.heroCtrl })).length > 0;
     if (!laneSpendsPending && !audited && Date.now() >= nextAudit) {
@@ -139,6 +206,33 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     }
   }
 
+  async function renewOne(d: Due) {
+    const at = outpoint(d.coin);
+    const done = (o: Record<string, unknown>) => log({ step: "renew", kind: d.kind, coin: at, ...o });
+    await renewInBatch(world, renewal(world, d, sign!).legs).then((b) => {
+      if (b.commitmentTxid) renewedAt.set(b.commitmentTxid, Date.now());
+      done(b.commitmentTxid ? { commitment: b.commitmentTxid } : { refused: b.error });
+    }, (e: unknown) => done({ refused: msg(e) }));
+    // A renewed coin can stay listed a moment, so it waits out the retry like a refused one.
+    renewRetry.refused(at);
+  }
+
+  /** Starts a round renewing each due coin in a batch of its own, one after another, and does not wait for it; each settles in a log line by outpoint. */
+  async function renewCoins() {
+    if (!sign || renewals) return;
+    const t = Date.now();
+    for (const [id, at] of renewedAt) if (t - at >= RENEWED_MS) renewedAt.delete(id);
+    const scripts = [...manifest.lanes.map((l) => l.script), hex.encode(world.wilds.pkScript), hex.encode(world.duel.pkScript)];
+    // ponytail: a coin from a batch this keeper made within the hour is skipped, so a world whose windows outlast a coin's life renews hourly, not every batch; the record is lost on restart.
+    const due = dueRenewals(world, await coinsAt(url, scripts, true), Math.floor(t / 1000), new Set(renewedAt.keys()));
+    const open = new Set(renewRetry.due(due.map((d) => outpoint(d.coin))));
+    const round = due.filter((d) => open.has(outpoint(d.coin)));
+    // One at a time: five intents from one keeper in one batch timed out its tree signing on the regtest operator.
+    if (!round.length) return;
+    renewals = (async () => { for (const d of round) if (!stopping) await renewOne(d); })()
+      .catch((e: unknown) => log({ step: "renew", error: msg(e) })).finally(() => { renewals = undefined; });
+  }
+
   const phase = (step: string, run: () => Promise<void>) => run().catch((e: unknown) => log({ step, error: msg(e) }));
 
   async function tick() {
@@ -146,17 +240,20 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     await phase("finish", async () => { for (const f of await finishPending(world, grace)) log({ step: "finish", ...f }); });
     await phase("readiness", readiness);
     await phase("scan", scan);
+    if (complete) await phase("boards", async () => { boards.prune(bySerial, BigInt(Math.floor(Date.now() / 1000))); graves.note(new Set(bySerial.keys())); });
     const isReady = blockers().length === 0;
     if (isReady !== ready) log({ step: isReady ? "ready" : "not ready", blockers: blockers() });
     ready = isReady;
     if (!audited) return;
     await phase("summon", summonOffers);
     await phase("hatch", hatchEggs);
+    await phase("keep", keepSessions);
+    await phase("renew", renewCoins);
     // A view this tick's scan completed ages from the tick's end, so its own summons and hatches do not make it stale.
     if (completeAt !== lastComplete) completeAt = Date.now();
   }
 
-  const app = api(world, offers, { blockers, heroes: () => bySerial, stale });
+  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings }, boards, graves);
   if (web) {
     const files = serveStatic({ root: web });
     const dotSegment = /(?:^|[/\\])\./;
@@ -179,14 +276,18 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   await new Promise<void>((resolve, reject) => server.once("listening", resolve).once("error", reject));
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
   log({ step: "listening", url: base, world: manifest.genesis });
+  if (!sign) log({ step: "renew", warning: NOT_RENEWED });
   const stopLoop = every(config.tickMs, tick, (e) => log({ step: "tick", error: msg(e) }));
 
   return {
     url: base,
     async stop() {
+      stopping = true;
       await stopLoop();
+      await renewals;
       await new Promise<void>((resolve) => server.close(() => resolve()));
       offers.close();
+      db.close();
     },
   };
 }

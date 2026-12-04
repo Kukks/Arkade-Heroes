@@ -1,0 +1,9 @@
+.purse .form { max-width: 26rem; }
+.purse .held { color: var(--accent); }
+.funds h3 { font-size: .95rem; margin: 1.3rem 0 .3rem; }
+.funds ul { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .5rem; }
+.funds li {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem;
+    padding: .55rem .75rem; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--bg);
+}
+.funds li b { margin-right: auto; }

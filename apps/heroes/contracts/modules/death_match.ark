@@ -1,0 +1,240 @@
+pragma arkade ^0.2.0;
+
+import "../../../../packages/beacon/contracts/drand.ark";
+import "../lib/fight.ark";
+import "../lib/genetics.ark";
+
+struct Rec {
+  bytes mine;
+  bytes sheet;
+  bytes state;
+}
+
+struct Pair {
+  Rec one;
+  Rec two;
+}
+
+// A Duel whose owners both signed death: rolls as in the Duel, and the loser of a decided fight is buried.
+contract DeathMatch(AssetId heroAsset, G2Point beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int poolWindow, pubkey publisher) {
+  const int BASE = 4294967296;
+  const int LEAD = 42;
+  const int MIN_LENGTH = 3600;
+  const int ROUND_CAP = 20;
+  const int RUN_ROUNDS = 4;
+  const int ABSORB_CHANCE = 64;
+  const int BAG_KINDS = 6;
+
+  private function at(bytes p, int len, int k, bytes mine) bytes {
+    require(k >= 0 && k * len + len <= size(p), "slot in range");
+    bytes r = substr(p, k * len, len);
+    require(left(r, 8) == mine, "slot holds my record");
+    return r;
+  }
+
+  private function hero(int i, int slot) Rec {
+    int n = tx.inputs[i].assets.lookup(heroAsset);
+    require(n >= BASE, "a hero");
+    bytes mine = int2bytes(n, 8);
+    return Rec { mine: mine, sheet: at(tx.inputs[i].packet(72), 122, slot, mine), state: at(tx.inputs[i].packet(73), 111, slot, mine) };
+  }
+
+  private function heroes(int slot1, int slot2) Pair {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(this.activeInputIndex == 0, "match coin leads");
+    require(tx.inputs.length == 3, "three inputs");
+    require(this.tunnel(0), "match coin continues");
+    Rec one = hero(1, slot1);
+    Rec two = hero(2, slot2);
+    bytes program = tx.input.current.script.program;
+    require(substr(one.state, 31, 1) == 0x02 && substr(two.state, 31, 1) == 0x02, "both in a session");
+    require(substr(one.state, 40, 32) == program && substr(two.state, 40, 32) == program, "a session of this module");
+    require(substr(one.state, 72, 12) == substr(two.state, 72, 12), "one session");
+    require(substr(one.state, 100, 1) == 0x01 && substr(two.state, 100, 1) == 0x01, "death signed");
+    require(bytes2uint(substr(one.state, 105, 4)) + renewWindow <= this.expiry, "session ends before the renewal window");
+    return Pair { one: one, two: two };
+  }
+
+  private function rollOf(int i, int slot, Rec h) bytes {
+    return at(tx.inputs[i].packet(74), 96, slot, h.mine);
+  }
+
+  private function cleared(bytes st) bytes {
+    return left(st, 31) + 0x00 + substr(st, 32, 8) + int2bytes(0, 71);
+  }
+
+  private function paid(Pair p, bool oneLoses) {
+    Rec winner = p.one;
+    Rec lost = p.two;
+    int loser = 2;
+    if (oneLoses) {
+      winner = p.two;
+      lost = p.one;
+      loser = 1;
+    }
+    int floor = bytes2uint(substr(lost.state, 92, 8));
+    int stake = tx.inputs[loser].value - floor;
+    require(!tx.packet.has(74), "settled, no roll");
+    require(tx.outputs[loser].value == floor, "loser at its floor");
+    require(tx.outputs[3 - loser].value == tx.inputs[3 - loser].value, "winner keeps its value");
+    require(tx.outputs[3].value == stake, "stake paid to the winner");
+    if (stake > 0) {
+      let pay = tx.outputs[3].script;
+      require(pay.version == 1 && pay.program == substr(winner.sheet, 40, 32) && tx.outputs[3].assets.length == 0, "stake paid to the winner");
+    }
+  }
+
+  private function kept(Pair p) {
+    require(tx.outputs[1].value == tx.inputs[1].value && tx.outputs[2].value == tx.inputs[2].value, "values kept");
+    require(tx.packet(72) == p.one.sheet + p.two.sheet && tx.packet(73) == p.one.state + p.two.state, "records kept");
+  }
+
+  private function blockOf(Rec h) bytes {
+    return Fight.block(bytes32(substr(h.sheet, 72, 32)), Fight.levelOf(bytes2uint(substr(h.state, 8, 4))));
+  }
+
+  private function inBand(bytes challengerRoll, bytes acceptorBlock) bool {
+    int low = bytes2uint(substr(challengerRoll, 10, 4));
+    int high = bytes2uint(substr(challengerRoll, 14, 4));
+    require(substr(challengerRoll, 18, 24) == int2bytes(0, 24) && low <= high, "band well-formed");
+    int rating = 0;
+    for (k) in 0..7 {
+      rating = rating + bytes2uint(substr(acceptorBlock, 2 * k, 2));
+    }
+    return low <= rating && rating <= high;
+  }
+
+  @allow(unsigned-spend-path, "decided at entry: the acceptor's rating is outside the challenger's band")
+  function forfeit(int slot1, int slot2) {
+    Pair p = heroes(slot1, slot2);
+    bytes r1 = rollOf(1, slot1, p.one);
+    bytes r2 = rollOf(2, slot2, p.two);
+    require(substr(r1, 8, 1) == 0x00 && substr(r2, 8, 1) == 0x00, "rolls at entry");
+    bool oneLeads = substr(p.one.state, 72, 8) == p.one.mine;
+    bytes challengerRoll = r2;
+    Rec acceptor = p.one;
+    if (oneLeads) {
+      challengerRoll = r1;
+      acceptor = p.two;
+    }
+    require(!inBand(challengerRoll, blockOf(acceptor)), "acceptor outside the band");
+    paid(p, !oneLeads);
+    require(tx.packet(72) == p.one.sheet + p.two.sheet, "sheets kept");
+    require(tx.packet(73) == cleared(p.one.state) + cleared(p.two.state), "states cleared");
+  }
+
+  // The kernel's obeyDeath pays at most six bag kinds, so a hero it could not bury never fights.
+  @allow(unsigned-spend-path, "anyone reveals the beacon round fixed at entry")
+  function reveal(int slot1, int slot2, bytes sig) {
+    Pair p = heroes(slot1, slot2);
+    require(tx.inputs[1].assets.length <= BAG_KINDS + 1 && tx.inputs[2].assets.length <= BAG_KINDS + 1, "at most six bag kinds each");
+    bytes r1 = rollOf(1, slot1, p.one);
+    bytes r2 = rollOf(2, slot2, p.two);
+    require(substr(r1, 8, 1) == 0x00 && substr(r2, 8, 1) == 0x00, "rolls at entry");
+    bool oneLeads = substr(p.one.state, 72, 8) == p.one.mine;
+    Rec c = p.two;
+    Rec a = p.one;
+    bytes challengerRoll = r2;
+    if (oneLeads) {
+      c = p.one;
+      a = p.two;
+      challengerRoll = r1;
+    }
+    bytes ba = blockOf(c);
+    bytes bb = blockOf(a);
+    require(inBand(challengerRoll, bb), "acceptor inside the band");
+    int start = bytes2uint(substr(p.one.state, 101, 4));
+    require(bytes2uint(substr(p.one.state, 105, 4)) - start >= MIN_LENGTH, "session long enough");
+    Drand.verify(beacon, (start + LEAD - beaconGenesis + beaconPeriod - 1) / beaconPeriod + 1, sig);
+    bytes tail = 0x00 + sha256(sig + substr(p.one.state, 72, 12));
+    bytes m = Fight.matchup(ba, bb);
+    bytes rc = c.mine + 0x0100 + ba + left(ba, 2) + 0x000000 + tail + left(m, 3) + int2bytes(0, 20);
+    bytes ra = a.mine + 0x0101 + bb + left(bb, 2) + 0x000000 + tail + right(m, 3) + int2bytes(0, 20);
+    bytes out = ra + rc;
+    if (oneLeads) {
+      out = rc + ra;
+    }
+    require(tx.packet(74) == out, "stage-one records");
+    kept(p);
+  }
+
+  // Never settles: at any records exactly one of run and bury holds.
+  @allow(unsigned-spend-path, "anyone runs the fight the beacon fixed")
+  function run(int slot1, int slot2) {
+    Pair p = heroes(slot1, slot2);
+    bytes r1 = rollOf(1, slot1, p.one);
+    bytes r2 = rollOf(2, slot2, p.two);
+    bytes stage = substr(r1, 8, 1);
+    require(stage != 0x00, "a fight under way");
+    require(substr(r2, 8, 1) == stage && substr(r2, 40, 33) == substr(r1, 40, 33), "records agree");
+    bool oneLeads = substr(p.one.state, 72, 8) == p.one.mine;
+    bytes rc = r2;
+    bytes ra = r1;
+    if (oneLeads) {
+      rc = r1;
+      ra = r2;
+    }
+    bytes a = substr(rc, 10, 25);
+    bytes b = substr(ra, 10, 25);
+    bytes state = substr(rc, 35, 5) + substr(ra, 35, 5);
+    bytes odds = substr(rc, 73, 3) + substr(ra, 73, 3);
+    bytes32 seed = bytes32(substr(r1, 41, 32));
+    int n = bytes2uint(substr(r1, 40, 1));
+    require(n < ROUND_CAP && bytes2uint(left(state, 2)) > 0 && bytes2uint(substr(state, 5, 2)) > 0, "fight not decided");
+    for (k) in 0..RUN_ROUNDS {
+      state = Fight.roundWithMatchup(seed, n + k, a, b, state, odds);
+    }
+    n = n + RUN_ROUNDS;
+    bytes next = int2bytes(bytes2uint(stage) + 1, 1);
+    bytes tail = int2bytes(n, 1) + seed;
+    bytes nc = left(rc, 8) + next + substr(rc, 9, 26) + left(state, 5) + tail + right(rc, 23);
+    bytes na = left(ra, 8) + next + substr(ra, 9, 26) + right(state, 5) + tail + right(ra, 23);
+    bytes out = na + nc;
+    if (oneLeads) {
+      out = nc + na;
+    }
+    require(tx.packet(74) == out, "next records");
+    kept(p);
+  }
+
+  // The kernel only bounds an absorbed genome; this pins it, since anyone builds the burial.
+  @allow(unsigned-spend-path, "anyone buries the loser of a decided fight")
+  function bury(int slot1, int slot2) {
+    Pair p = heroes(slot1, slot2);
+    bytes r1 = rollOf(1, slot1, p.one);
+    bytes r2 = rollOf(2, slot2, p.two);
+    bytes stage = substr(r1, 8, 1);
+    require(stage != 0x00, "a fight under way");
+    require(substr(r2, 8, 1) == stage && substr(r2, 40, 33) == substr(r1, 40, 33), "records agree");
+    bool oneLeads = substr(p.one.state, 72, 8) == p.one.mine;
+    bytes rc = r2;
+    bytes ra = r1;
+    if (oneLeads) {
+      rc = r1;
+      ra = r2;
+    }
+    bytes d = Fight.decision(substr(rc, 10, 25), substr(ra, 10, 25), substr(rc, 35, 5) + substr(ra, 35, 5));
+    require(left(d, 1) == 0x01 || bytes2uint(substr(r1, 40, 1)) >= ROUND_CAP, "fight decided");
+    bool oneLoses = (right(d, 1) == 0x01) == oneLeads;
+    paid(p, oneLoses);
+    Rec winner = p.one;
+    Rec lost = p.two;
+    if (oneLoses) {
+      winner = p.two;
+      lost = p.one;
+    }
+    bytes32 g = Genetics.absorb(bytes32(substr(r1, 41, 32)), bytes32(substr(winner.sheet, 72, 32)), bytes32(substr(lost.sheet, 72, 32)), ABSORB_CHANCE);
+    require(tx.packet(72) == left(winner.sheet, 72) + g + right(winner.sheet, 18), "winner's sheet, absorbed");
+    require(tx.packet(73) == cleared(winner.state), "winner's state cleared");
+  }
+
+  function renew(signature sig) {
+    requireRenewal(poolWindow);
+    require(checkSig(sig, publisher), "publisher");
+  }
+
+  @allow(unsigned-spend-path, "only answers get-pending-tx")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending only");
+  }
+}

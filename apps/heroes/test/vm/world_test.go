@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"os"
 	"strconv"
@@ -273,9 +274,20 @@ func (w *world) lane(t *testing.T, laneID, supply int64) *vmtest.Instance {
 	values["beaconPeriod"] = vmtest.ScriptInt(t, w.f.Beacon.Period)
 	values["breedHash"] = arkade.ArkadeScriptHash(w.heroTree(t, base).Scripts["breed"])
 	values["breedPrice"] = vmtest.ScriptInt(t, breedPrice)
+	maps.Copy(values, w.offerPieces(t))
 	inst := vmtest.Tree(t, w.laneArt, values, w.server, w.emu.PubKey())
 	w.lanes[key] = inst
 	return inst
+}
+
+// offerPieces is Offer.summon either side of the funder's key and program.
+func (w *world) offerPieces(t *testing.T) map[string][]byte {
+	script := w.offer.Scripts["summon"]
+	key, program := bytes.Index(script, w.buyer.pub), bytes.Index(script, w.buyer.program)
+	if bytes.Count(script, w.buyer.pub) != 1 || bytes.Count(script, w.buyer.program) != 1 || key < 0 || program < key+32 {
+		t.Fatal("Offer.summon must hold the funder's key, then the program, once each")
+	}
+	return map[string][]byte{"offerPre": script[:key], "offerMid": script[key+32 : program], "offerSuf": script[program+32:]}
 }
 
 func (w *world) due(round int64) int64 { return w.f.Beacon.Genesis + (round-1)*w.f.Beacon.Period }

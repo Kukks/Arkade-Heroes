@@ -7,6 +7,7 @@ import fixture from "../../test/vm/testdata/kernel.json" with { type: "json" };
 import death from "../../test/vm/testdata/death.json" with { type: "json" };
 import { absorb, absorbBounded } from "../engine/breed.ts";
 import attestRetire from "../../test/vm/testdata/attest-retire.json" with { type: "json" };
+import bag from "../../test/vm/testdata/bag.json" with { type: "json" };
 import { COMMON, gen0Genome, hatchSeed } from "../engine/genome.ts";
 import * as K from "./kernel.ts";
 
@@ -161,4 +162,34 @@ test("attesting advances seq and nothing else, and only from idle", () => {
   assert.equal(hex.encode(encode(State, next)), attestRetire.attest.state);
   assert.deepEqual(Object.keys(next).filter((k) => String(idle[k]) !== String(next[k])), ["seq"]);
   for (const mode of [Mode.EGG, Mode.SESSION]) assert.throws(() => K.attested({ ...idle, mode }), /hero idle/);
+});
+
+test("the stash and unstash digests agree with the VM fixture and their signed field layout", () => {
+  const asset = { txid: hex.decode(bag.asset.txid), gidx: BigInt(bag.asset.gidx) };
+  const target = { ...at, notAfter: BigInt(bag.notAfter), asset }, toProgram = hex.decode(bag.unstash.toProgram);
+  const named = (amount: bigint) => [asset.txid, le(asset.gidx, 2), le(amount, 8)];
+  const fund = { txid: hex.decode(bag.fund.txid), vout: BigInt(bag.fund.vout) }, outpoint = [fund.txid, le(fund.vout, 4)];
+  const [stashAmount, unstashAmount] = [BigInt(bag.stash.amount), BigInt(bag.unstash.amount)];
+  const stash = K.stashDigest({ ...target, amount: stashAmount, fund });
+  const unstash = K.unstashDigest({ ...target, amount: unstashAmount, toProgram });
+  assert.equal(target.notAfter, at.notAfter);
+  assert.equal(hex.encode(stash), bag.stash.digest);
+  assert.deepEqual(stash, layout(6n, ...named(stashAmount), ...outpoint));
+  assert.equal(hex.encode(unstash), bag.unstash.digest);
+  assert.deepEqual(unstash, layout(7n, ...named(unstashAmount), toProgram));
+  assert.deepEqual(toProgram, hex.decode(fixture.keys.receiver.program));
+  assert.deepEqual(K.stashDigest({ ...target, amount: (1n << 64n) - 1n, fund }), layout(6n, ...named((1n << 64n) - 1n), ...outpoint));
+  assert.throws(() => K.stashDigest({ ...target, amount: 1n << 64n, fund }), /overflows 8 bytes/);
+  assert.throws(() => K.stashDigest({ ...target, amount: 1n, fund: { ...fund, txid: fund.txid.subarray(1) } }), /expected 32 bytes/);
+  assert.throws(() => K.unstashDigest({ ...target, asset: { ...asset, gidx: 1n << 16n }, amount: 1n, toProgram }), /overflows 2 bytes/);
+  assert.throws(() => K.unstashDigest({ ...target, amount: 1n, toProgram: toProgram.subarray(1) }), /expected 32 bytes/);
+});
+
+test("stashing and unstashing move only seq, and only on an idle hero", () => {
+  for (const [build, step] of [[K.stashed, bag.stash], [K.unstashed, bag.unstash]] as const) {
+    assert.deepEqual(build(idle), { ...idle, seq: (idle.seq as bigint) + 1n });
+    assert.equal(hex.encode(encode(State, build(idle))), step.state);
+    for (const mode of [Mode.EGG, Mode.SESSION]) assert.throws(() => build({ ...idle, mode }), /hero idle/);
+    assert.throws(() => build({ ...idle, seq: (1n << 32n) - 1n }), /overflows 4 bytes/);
+  }
 });

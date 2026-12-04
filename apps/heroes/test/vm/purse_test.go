@@ -24,8 +24,14 @@ const purseCap = 1_000_000
 
 type signedStep struct{ Digest, Sig, State string }
 
+type outpointFixture struct {
+	Txid string
+	Vout int64
+}
+
 type purseFixture struct {
 	NotAfter int64
+	Fund     outpointFixture
 	Withdraw struct {
 		signedStep
 		Amount    int64
@@ -234,6 +240,40 @@ func (w *world) fundIn(t *testing.T, key []byte, value, slot int64) vmtest.Input
 		Witness: fundArt.Witness(t, "deposit", map[string][]byte{"slot": vmtest.ScriptInt(t, slot)})}
 }
 
+// fundOutpoint is what tx.inputs[1].outpoint reads in c's spend: the txid in internal byte order, then the vout.
+func (w *world) fundOutpoint(t *testing.T, c heroCase) []byte {
+	ptx, vin := w.buildHero(t, c)
+	op := ptx.UnsignedTx.TxIn[vin+1].PreviousOutPoint
+	return cat(op.Hash[:], le(int64(op.Index), 4))
+}
+
+func atSecondOutput(t *testing.T, c *heroCase) {
+	in := &c.extra[0]
+	prev := vmtest.CreatingTx(t, otherScript, 1000, 5)
+	prev.TxOut = slices.Insert(prev.TxOut, 1, wire.NewTxOut(in.Value, in.Instance.PkScript))
+	in.Prev, in.Vout = prev, 1
+}
+
+// depositStart is the owner's deposit of their Fund coin, signed for the coin's outpoint, which it also returns.
+func (w *world) depositStart(t *testing.T, p *purseFixture) (func() heroCase, []byte) {
+	serial := num(t, w.f.Hero.Serial)
+	base := w.purseStart(t, actWitness(t, 3, map[string][]byte{"notAfter": vmtest.ScriptInt(t, p.NotAfter)}),
+		[]vmtest.Output{w.heroOutput(t, serial, heroValue+p.Deposit.Amount)}, p.Deposit.State)
+	unsigned := func() heroCase {
+		c := base()
+		c.extra = []vmtest.Input{w.fundIn(t, w.owner.pub, p.Deposit.Amount, 0)}
+		return c
+	}
+	fund := w.fundOutpoint(t, unsigned())
+	seq := unhex(t, w.f.Hero.Idle.State)[21:25]
+	sig := vmtest.SignBIP340(t, w.owner.priv, purseDigest(w.worldID, 3, serial, seq, cat(le(p.Deposit.Amount, 8), fund), p.NotAfter))
+	return func() heroCase {
+		c := unsigned()
+		c.witness["sig"] = sig
+		return c
+	}, fund
+}
+
 func (w *world) purseStart(t *testing.T, witness map[string][]byte, outs []vmtest.Output, state string) func() heroCase {
 	serial := num(t, w.f.Hero.Serial)
 	sheet0, state0 := unhex(t, w.f.Hero.Idle.Sheet), unhex(t, w.f.Hero.Idle.State)
@@ -319,20 +359,16 @@ func TestHeroDeposit(t *testing.T) {
 	w, p := loadPurse(t)
 	serial := num(t, w.f.Hero.Serial)
 	state0 := unhex(t, w.f.Hero.Idle.State)
-	digestFor := func(worldID []byte, s int64, seq []byte, a int64) []byte {
-		return purseDigest(worldID, 3, s, seq, le(a, 8), p.NotAfter)
+	start, fund := w.depositStart(t, p)
+	digestFor := func(worldID []byte, s int64, seq []byte, a int64, outpoint []byte) []byte {
+		return purseDigest(worldID, 3, s, seq, cat(le(a, 8), outpoint), p.NotAfter)
 	}
-	base := w.purseStart(t, actWitness(t, 3, map[string][]byte{
-		"notAfter": vmtest.ScriptInt(t, p.NotAfter), "sig": unhex(t, p.Deposit.Sig),
-	}), []vmtest.Output{w.heroOutput(t, serial, heroValue+p.Deposit.Amount)}, p.Deposit.State)
-	start := func() heroCase {
-		c := base()
-		c.extra = []vmtest.Input{w.fundIn(t, w.owner.pub, p.Deposit.Amount, 0)}
-		return c
+	sign := func(c *heroCase, a int64, outpoint []byte) {
+		c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], a, outpoint))
 	}
 	amount := func(c *heroCase, a int64) {
 		c.extra[0].Value, c.outs[0].Value = a, heroValue+a
-		c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], a))
+		sign(c, a, w.fundOutpoint(t, *c))
 	}
 	stranger := func(c *heroCase) {
 		s := serial + 99
@@ -341,16 +377,14 @@ func TestHeroDeposit(t *testing.T) {
 		c.serial, c.tree, c.assets = s, s, w.heroCoin(s)
 		c.sheets, c.states, c.outSheets, c.outStates = [][]byte{sh}, [][]byte{st}, [][]byte{sh}, [][]byte{advanced(st)}
 		c.outs[0] = w.heroOutput(t, s, heroValue+p.Deposit.Amount)
-		c.witness["sig"] = vmtest.SignBIP340(t, w.stranger.priv, digestFor(w.worldID, s, st[21:25], p.Deposit.Amount))
+		c.witness["sig"] = vmtest.SignBIP340(t, w.stranger.priv, digestFor(w.worldID, s, st[21:25], p.Deposit.Amount, fund))
 	}
 	room := int64(carrier + purseCap - heroValue)
 	other := sheet(serial+99, w.stranger.pub, w.stranger.program, make([]byte, 32), 0, 0, 0)
 	bag := vmtest.Asset{ID: w.bag, Amount: 10}
 	rows := []purseRow{
-		{"D1", "fixture's deposit of the owner's Fund coin", nil, "", "", nil},
-		{"D2", "the owner's signature for another amount", func(c *heroCase) {
-			c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], p.Deposit.Amount+1))
-		}, "owner signed", "", nil},
+		{"D1", "the owner's deposit of their Fund coin, signed for its outpoint", nil, "", "", nil},
+		{"D2", "the owner's signature for another amount", func(c *heroCase) { sign(c, p.Deposit.Amount+1, fund) }, "owner signed", "", nil},
 		{"D3", "one sat over the purse cap", func(c *heroCase) { amount(c, room+1) }, "within the purse cap", "", nil},
 		{"D4", "exactly at the purse cap", func(c *heroCase) { amount(c, room) }, "", "", nil},
 		{"D5", "the hero output one sat short of the sum", func(c *heroCase) { c.outs[0].Value-- }, "purse takes the deposit", "into the hero whole", nil},
@@ -369,18 +403,29 @@ func TestHeroDeposit(t *testing.T) {
 			c.extra[0] = w.fundIn(t, w.owner.pub, p.Deposit.Amount, 1)
 		}, "", "bytes sheet = substr(", nil},
 		{"D13", "an asset issued onto the hero", func(c *heroCase) { c.groups = asset.Packet{issue(0, 5)} }, "hero continues", "", []string{"source assets"}},
-		{"D14", "the Fund coin's asset burned", func(c *heroCase) { c.extra[0].Assets = []vmtest.Asset{bag} }, "nothing made or destroyed", "", nil},
+		{"D14", "the Fund coin's asset burned", func(c *heroCase) { c.extra[0].Assets = []vmtest.Asset{bag} }, "nothing made or destroyed", "every unit onto the hero", nil},
 		{"D15", "the Fund coin's asset carried onto the hero", func(c *heroCase) {
 			c.extra[0].Assets, c.outs[0].Assets = []vmtest.Asset{bag}, w.heroCoin(serial, bag)
 		}, "hero continues", "", []string{"source assets"}},
-		{"D16", "seventeen asset groups", func(c *heroCase) { c.extra[0].Assets = w.bags(16) }, "at most 16 asset groups", "", nil},
+		{"D16", "seventeen asset groups", func(c *heroCase) { c.extra[0].Assets = w.bags(16) }, "at most 16 asset groups", "at most one asset", nil},
 		{"D17", "seq not advanced", func(c *heroCase) { c.outStates[0] = state0 }, "state", "", nil},
 		{"D18", "the owner's signature for this deposit under train's code", func(c *heroCase) {
-			c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, purseDigest(w.worldID, 4, serial, state0[21:25], le(p.Deposit.Amount, 8), p.NotAfter))
+			c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, purseDigest(w.worldID, 4, serial, state0[21:25], cat(le(p.Deposit.Amount, 8), fund), p.NotAfter))
+		}, "owner signed", "", nil},
+		{"D19", "the owner's signature for another Fund coin of the same amount", func(c *heroCase) {
+			c.extra[0].Prev = vmtest.CreatingTx(t, c.extra[0].Instance.PkScript, p.Deposit.Amount, 9)
+		}, "owner signed", "", nil},
+		{"D20", "a Fund coin at output 1 of its transaction, signed for that outpoint", func(c *heroCase) {
+			atSecondOutput(t, c)
+			sign(c, p.Deposit.Amount, w.fundOutpoint(t, *c))
+		}, "", "", nil},
+		{"D21", "a Fund coin at output 1 of its transaction, signed for output 0", func(c *heroCase) {
+			atSecondOutput(t, c)
+			sign(c, p.Deposit.Amount, patch(w.fundOutpoint(t, *c), 32, 0))
 		}, "owner signed", "", nil},
 	}
 	rows = append(rows, w.ownerRows(t, "D", serial, func(worldID []byte, s int64, seq []byte) []byte {
-		return digestFor(worldID, s, seq, p.Deposit.Amount)
+		return digestFor(worldID, s, seq, p.Deposit.Amount, fund)
 	}, clockAt)...)
 	rows = append(rows, unused("D-unused", "key", "program", "card", "amount", "toProgram", "energy", "t")...)
 	w.runPurse(t, start, append(rows, fields("D-field", "seq")...))
@@ -509,7 +554,7 @@ func TestHeroBump(t *testing.T) {
 			c.outs[0].Value += 1000
 		}, "one input", "", nil},
 		{"B12", "code 0, signed by the owner", signedAs(0), "an action with a branch", "", nil},
-		{"B13", "code 6, reserved, signed by the owner", signedAs(6), "an action with a branch", "", nil},
+		{"B13", "code 8, attest's, signed by the owner", signedAs(8), "an action with a branch", "", nil},
 		{"B14", "code 255, signed by the owner", signedAs(255), "an action with a branch", "", nil},
 		{"B15", "code 5 in a non-minimal push", func(c *heroCase) { c.witness["code"] = []byte{5, 0} }, "if (code == TRANSFER)", "", nil},
 	}
@@ -605,7 +650,7 @@ func TestPurseFixtureAgreement(t *testing.T) {
 		digest, state []byte
 	}{
 		{"withdraw", p.Withdraw.signedStep, purseDigest(w.worldID, 2, serial, seq, cat(le(p.Withdraw.Amount, 8), w.receiver.program), p.NotAfter), advanced(idle)},
-		{"deposit", p.Deposit.signedStep, purseDigest(w.worldID, 3, serial, seq, le(p.Deposit.Amount, 8), p.NotAfter), advanced(idle)},
+		{"deposit", p.Deposit.signedStep, purseDigest(w.worldID, 3, serial, seq, cat(le(p.Deposit.Amount, 8), unhex(t, p.Fund.Txid), le(p.Fund.Vout, 4)), p.NotAfter), advanced(idle)},
 		{"train", p.Train.signedStep, purseDigest(w.worldID, 4, serial, seq, le(p.Train.Energy, 2), p.NotAfter), trainedState(idle, p.Train.T, p.Train.Energy)},
 		{"bump", p.Bump, purseDigest(w.worldID, 5, serial, seq, nil, p.NotAfter), advanced(patch(idle, 25, le(int64(binary.LittleEndian.Uint16(idle[25:27]))+1, 2)...))},
 	} {

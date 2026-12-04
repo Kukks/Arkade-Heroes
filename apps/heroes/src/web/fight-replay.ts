@@ -14,7 +14,23 @@ export interface Corner {
   readonly wild?: { readonly element: number; readonly depth: number; readonly roll: number };
 }
 
-export interface Line { readonly text: string; readonly hp: readonly [number, number] }
+export type Kind = "hit" | "crit" | "dodge" | "stunned" | "burn";
+
+/** How long each event holds the stage at normal speed, in ms; a knock-out or a decision follows the last line. */
+export const PACE: Readonly<Record<Kind | "ko" | "decision", number>> = {
+  ko: 1500, decision: 1400, crit: 1000, hit: 760, burn: 720, stunned: 700, dodge: 640,
+};
+
+interface Beat {
+  readonly kind: Kind;
+  /** The side that acts, or that burns. */
+  readonly who: Side;
+  readonly art?: string | undefined;
+  readonly dmg?: number | undefined;
+  readonly heal?: number | undefined;
+}
+
+export interface Line extends Beat { readonly text: string; readonly hp: readonly [number, number] }
 
 export interface Round {
   readonly round: number;
@@ -24,7 +40,13 @@ export interface Round {
   readonly rolls: Uint8Array;
 }
 
-export interface FightReplay { readonly corners: readonly [Corner, Corner]; readonly rounds: readonly Round[]; readonly verdict: string }
+export interface FightReplay {
+  readonly corners: readonly [Corner, Corner];
+  readonly rounds: readonly Round[];
+  readonly verdict: string;
+  readonly over: boolean;
+  readonly winner: Side;
+}
 
 const other = (s: Side): Side => (s === 0 ? 1 : 0);
 
@@ -44,15 +66,15 @@ function corners({ seed, a, b }: FightLink): [Corner, Corner] {
 /** The round's events in words; `hp` is carried from line to line and ends at the round's hit points. */
 function lines(entry: FightRound, names: readonly [string, string], hp: [number, number]): Line[] {
   const out: Line[] = [];
-  const say = (text: string) => out.push({ text, hp: [hp[0], hp[1]] });
+  const say = (text: string, beat: Beat) => out.push({ text, hp: [hp[0], hp[1]], ...beat });
   for (const e of entry.events) {
     const me = names[e.who], foe = other(e.who);
     if (e.stunned) {
-      say(`${me} is stunned and loses this turn.`);
+      say(`${me} is stunned and loses this turn.`, { kind: "stunned", who: e.who });
       continue;
     }
     if (e.dodged) {
-      say(`${me} uses ${e.art}, and ${names[foe]} dodges.`);
+      say(`${me} uses ${e.art}, and ${names[foe]} dodges.`, { kind: "dodge", who: e.who, art: e.art });
       continue;
     }
     hp[foe] = Math.max(0, hp[foe] - e.dmg!);
@@ -65,13 +87,14 @@ function lines(entry: FightRound, names: readonly [string, string], hp: [number,
     if (e.shield) words.push(`${me} raises a shield.`);
     if (e.burn) words.push(`${names[foe]} is set burning for ${K.BURN_ROUNDS} rounds.`);
     if (e.stun) words.push(`${names[foe]} is stunned and will lose its next turn.`);
-    say(words.join(" "));
+    say(words.join(" "), { kind: e.crit ? "crit" : "hit", who: e.who, art: e.art, dmg: e.dmg, heal: e.heal });
   }
   for (const side of [0, 1] as const) {
     const lost = entry.burned[side];
     if (lost === null) continue;
     hp[side] -= lost;
-    say(lost ? `${names[side]} burns for ${lost} and has ${hp[side]} left.` : `${names[side]} burns, but burning never takes the last hit point.`);
+    say(lost ? `${names[side]} burns for ${lost} and has ${hp[side]} left.` : `${names[side]} burns, but burning never takes the last hit point.`,
+      { kind: "burn", who: side, dmg: lost });
   }
   return out;
 }
@@ -100,5 +123,12 @@ export function replay(link: FightLink): FightReplay {
     state = fight(link.seed, a, b, 1, state, entry.round).state;
     return { round: entry.round, first: entry.events[0]!.who, lines: lines(entry, names, hp), state, rolls: entry.rolls };
   });
-  return { corners: cs, rounds, verdict: verdict(names, [a.hp, b.hp], result) };
+  return { corners: cs, rounds, verdict: verdict(names, [a.hp, b.hp], result), over: result.over, winner: result.winner };
+}
+
+/** "You won" or "You lost" when the viewer's wallet holds exactly one side; otherwise the winner's name. */
+export function outcome(r: FightReplay, mine: readonly [boolean, boolean]) {
+  if (mine[0] === mine[1]) return { you: null, headline: `${r.corners[r.winner].name} wins`, line: r.verdict };
+  const you = mine[r.winner] ? "won" : "lost";
+  return { you, headline: `You ${you}`, line: `You ${you}. ${r.verdict}` };
 }

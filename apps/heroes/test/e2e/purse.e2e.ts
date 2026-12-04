@@ -3,21 +3,21 @@ import { writeFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { join } from "node:path";
 import { schnorr } from "@noble/curves/secp256k1.js";
-import { hex } from "@scure/base";
-import { ArkAddress } from "@arkade-os/sdk";
+import { base64, hex } from "@scure/base";
+import { ArkAddress, Transaction } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import * as A from "../../src/world/actions.ts";
 import { p2tr } from "../../src/world/address.ts";
 import { signCard, type Destination } from "../../src/world/card.ts";
 import { bindVault, issueGenesis, issueTrophy, planManifest } from "../../src/world/genesis.ts";
 import * as K from "../../src/world/kernel.ts";
-import { coin, coinAt, laneCoin, readHero, type Hero } from "../../src/world/ledger.ts";
+import { coin, coinAt, laneCoin, readHero, type Coin, type Hero } from "../../src/world/ledger.ts";
 import { serializeManifest } from "../../src/world/manifest.ts";
-import { spend } from "../../src/world/tx.ts";
+import { build, spend } from "../../src/world/tx.ts";
 import { MAX_HUNT } from "../../src/world/wilds.ts";
 import { openWorld, type World } from "../../src/world/world.ts";
 import { keySigner, providers } from "../../tools/regtest.ts";
-import { compile, refused, type Compiled } from "./lib/ark.ts";
+import { compile, refused, weighed, type Compiled } from "./lib/ark.ts";
 import { evidenceDir, fundedWallet, runId, sleep, stack, waitFor, type FundedWallet } from "./lib/env.ts";
 
 const RENEW_WINDOW = 43_200;
@@ -25,6 +25,7 @@ const PRICE = 10_000n;
 const FIRST = 600_000n;
 const WITHDRAWN = 100_000n;
 const ENERGY = 3n;
+const TWIN = 1_000n;
 const url = stack.arkdUrl;
 const now = () => BigInt(Math.floor(Date.now() / 1000));
 const evidence = new Map<string, unknown>();
@@ -52,6 +53,7 @@ test("a hero's purse through the operator: deposit, cap, cancel, withdraw, train
   const manifest = await planManifest(deps, url, genesis, pub, [plan], RENEW_WINDOW, { trophy, stockWindow: RENEW_WINDOW + 2 * MAX_HUNT });
   world = await openWorld(manifest, deps);
   writeFileSync(join(evidenceDir, `purse-world-${runId}.json`), serializeManifest(manifest));
+  record("operator", { maxTxWeight: (await world.operator.getInfo()).maxTxWeight });
   heroArt = compile("hero");
   const bind = bindVault(world, await coin(url, genesis, 0), world.lane(0n).pkScript, keySigner(publisher.privateKey));
   await spend(world, bind.legs, bind.spec);
@@ -70,20 +72,27 @@ test("a hero's purse through the operator: deposit, cap, cancel, withdraw, train
     return c;
   };
 
+  const depositing = (h: Hero, fund: Coin, signedFor = fund) =>
+    A.deposit(world, h, { fund, notAfter, sig: sign(K.depositDigest({ ...target(h), amount: BigInt(fund.value), fund: A.fundOutpoint(world, h, signedFor) })) });
   const funding = A.purseFunding(world, hero, FIRST);
   const first = await fundCoin(funding.address, funding.amount);
   let before = hero;
-  hero = (await operate("deposit", A.deposit(world, hero, { fund: first, notAfter, sig: sign(K.depositDigest({ ...target(hero), amount: FIRST })) }))).hero;
+  const firstDeposit = depositing(hero, first);
+  const input1 = Transaction.fromPSBT(base64.decode((await build(world, firstDeposit.legs, firstDeposit.spec)).arkTx)).getInput(1);
+  assert.deepEqual(A.fundOutpoint(world, hero, first), { txid: input1.txid!.slice().reverse(), vout: BigInt(input1.index!) });
+  hero = (await operate("deposit", firstDeposit)).hero;
   assert.equal(BigInt(hero.coin.value), BigInt(before.coin.value) + FIRST);
   assert.equal(hero.coin.script, before.coin.script);
   assert.deepEqual(hero.sheet, before.sheet);
   assert.deepEqual(hero.state, { ...before.state, seq: (before.state.seq as bigint) + 1n });
 
+  const [signedFor, sentWith] = [await fundCoin(world.fund(ownerKey).address, TWIN), await fundCoin(world.fund(ownerKey).address, TWIN)];
+  await expectRefused("a deposit signed for another Fund coin of the same amount", depositing(hero, sentWith, signedFor), "owner signed");
+
   const over = K.CARRIER + K.PURSE_CAP - BigInt(hero.coin.value) + 1n;
   assert.throws(() => A.purseFunding(world, hero, over), /within the purse cap/);
   const second = await fundCoin(world.fund(ownerKey).address, over);
-  await expectRefused("deposit one sat over the cap",
-    A.deposit(world, hero, { fund: second, notAfter, sig: sign(K.depositDigest({ ...target(hero), amount: over })) }), "within the purse cap");
+  await expectRefused("deposit one sat over the cap", depositing(hero, second), "within the purse cap");
 
   const cancel = A.cancelFund(world, second, ownerKey, program, keySigner(owner));
   const cancelled = await spend(world, cancel.legs, cancel.spec);
@@ -134,9 +143,9 @@ async function hatchedHero(owner: Destination, wallet: FundedWallet): Promise<He
 }
 
 async function operate(name: string, s: A.Spend) {
-  const { arkTxid } = await spend(world, s.legs, s.spec);
+  const { arkTxid, finalArkTx } = await spend(world, s.legs, s.spec);
   const hero = await readHero(world, await coin(url, arkTxid, 0));
-  record(name, { arkTxid, inputs: s.legs.map((l) => l.coin), value: hero.coin.value, state: hero.state });
+  record(name, { arkTxid, inputs: s.legs.map((l) => l.coin), value: hero.coin.value, state: hero.state, size: weighed(finalArkTx) });
   return { arkTxid, hero };
 }
 

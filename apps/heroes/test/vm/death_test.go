@@ -114,6 +114,7 @@ func TestHeroDeath(t *testing.T) {
 	program := module.PkScript[2:]
 	pa := patch(unhex(t, f.Pair.OrderState), 40, program...)
 	pb := patch(unhex(t, f.Pair.AcceptState), 40, program...)
+	cleared := unhex(t, f.Pair.OrderCleared)
 	solo := patch(unhex(t, f.Entry.State), 40, program...)
 	deadline, floor := f.T+f.Terms.Length, heroValue-f.Terms.Stake
 	lead := vmtest.Input{Instance: module, Function: "step", Value: laneValue}
@@ -127,7 +128,7 @@ func TestHeroDeath(t *testing.T) {
 			},
 			focus:  1,
 			outs:   []vmtest.Output{leadingOut, w.heroOutput(t, a, heroValue), {Script: p2tr(w.receiver.program), Value: heroValue}},
-			sheets: [][]byte{absorbed}, states: [][]byte{pa},
+			sheets: [][]byte{absorbed}, states: [][]byte{cleared},
 			clock: f.T,
 		}
 	}
@@ -193,14 +194,11 @@ func TestHeroDeath(t *testing.T) {
 
 	t.Run("accepted", func(t *testing.T) {
 		w.runDeath(t, pair, []deathRow{
-			{"D1", "dying hero at input 2 paid its input value, survivor absorbs and stays in the session", nil, "", nil},
+			{"D1", "dying hero at input 2 paid its input value, survivor absorbs and its session is cleared", nil, "", nil},
 			{"D2", "survivor absorbs nothing", func(c *deathCase) { c.sheets = [][]byte{sa} }, "", nil},
 			{"D3", "dying hero at input 1", dyingFirst, "", nil},
 			{"D4", "dying hero's bag asset paid out with it", withBag, "", nil},
 			{"D5", "payout at the floor", withValue(2, floor), "", nil},
-			{"D6", "survivor's session cleared in the same step", func(c *deathCase) {
-				c.states = [][]byte{unhex(t, f.Pair.OrderCleared)}
-			}, "", nil},
 			{"D7", "survivor writes its stage-one roll", func(c *deathCase) { c.rolls = [][]byte{stepRoll(a)} }, "", nil},
 			{"D8", "six bag kinds paid out", bags(6), "", nil},
 			{"D9", "survivor continues at its floor", withValue(1, floor), "", nil},
@@ -336,9 +334,10 @@ func TestHeroDeath(t *testing.T) {
 			{"B19", "inside a proof", func(c *deathCase) { c.proof, c.message = true, register }, "not in a proof", nil},
 			{"B20", "deadline reached", func(c *deathCase) { c.clock = deadline }, "deadline not passed", nil},
 			{"B21", "state awards more experience", func(c *deathCase) {
-				xp := binary.LittleEndian.Uint32(pa[8:12])
-				c.states = [][]byte{patch(pa, 8, le(int64(xp)+1, 4)...)}
-			}, "state identical or cleared", nil},
+				xp := binary.LittleEndian.Uint32(cleared[8:12])
+				c.states = [][]byte{patch(cleared, 8, le(int64(xp)+1, 4)...)}
+			}, "state cleared", nil},
+			{"B37", "survivor's state kept, its session left open", func(c *deathCase) { c.states = [][]byte{pa} }, "state cleared", nil},
 			{"B22", "continuation rerouted", func(c *deathCase) { c.outs[1].Script = otherScript }, "hero continues", []string{"source script"}},
 			{"B23", "continuation one sat below the floor", withValue(1, floor-1), "value not below floor", nil},
 			{"B24", "continuation one sat above the input value", withValue(1, heroValue+1), "value not above input", nil},

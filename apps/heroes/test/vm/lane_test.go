@@ -92,7 +92,7 @@ func (w *world) runSummon(t *testing.T, start func() summonCase, rows []summonRo
 				r.mutate(&c)
 			}
 			ptx, laneVin, offerVin := w.buildSummon(t, c)
-			w.check(t, r.id, ptx, c.clock, 0, c.message,
+			w.check(t, r.id, ptx, c.clock, c.clock+86_016, c.message,
 				verdict{c.lane, "summon", laneVin, r.lane, nil}, verdict{w.offer, "summon", offerVin, r.offer, nil})
 		})
 	}
@@ -201,11 +201,11 @@ func TestSummon(t *testing.T) {
 		{"O2a", "sheet names another key with that key's card", func(c *summonCase) {
 			c.witness["ownerKey"], c.witness["card"] = w.stranger.pub, w.card(t, w.stranger, w.buyer.program)
 			c.sheets[0] = patch(c.sheets[0], 8, w.stranger.pub...)
-		}, "", "owned by the funder"},
+		}, "the funder's offer runs summon", "owned by the funder"},
 		{"O2b", "sheet names another program with its card", func(c *summonCase) {
 			c.witness["ownerProgram"], c.witness["card"] = w.stranger.program, w.card(t, w.buyer, w.stranger.program)
 			c.sheets[0] = patch(c.sheets[0], 40, w.stranger.program...)
-		}, "", "owned by the funder"},
+		}, "the funder's offer runs summon", "owned by the funder"},
 		{"O3", "offer holds a surplus paid to a fourth output", func(c *summonCase) {
 			c.offerValue += 500
 			c.outs = append(c.outs, vmtest.Output{Script: otherScript, Value: 500})
@@ -342,7 +342,7 @@ func TestOfferWithoutLane(t *testing.T) {
 	})
 	// Minting HERO takes the control asset, which only a lane holds.
 	t.Run("O8 behind any input, with its egg minted", func(t *testing.T) {
-		w.check(t, "O8", build(false), now, 0, "", verdict{w.offer, "summon", 1, "", nil})
+		w.check(t, "O8", build(false), now, now+86_016, "", verdict{w.offer, "summon", 1, "", nil})
 	})
 }
 

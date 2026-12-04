@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { hex } from "@scure/base";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
 import { Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
-import { HUNT_LEAD, MAX_DEPTH, huntRound, huntTerms, resolveHunt } from "./wilds.ts";
+import type { Hero } from "./ledger.ts";
+import { HUNT_LEAD, MAX_ASSET_GROUPS, MAX_DEPTH, huntRound, huntTerms, resolveHunt, usableStock, type Stock } from "./wilds.ts";
+import type { World } from "./world.ts";
 
 const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/wilds.json", import.meta.url), "utf8"));
 
@@ -30,4 +32,19 @@ test("hunt terms hold an element below 8 and a depth up to MAX_DEPTH, the rest z
   assert.deepEqual(huntTerms(7, MAX_DEPTH), Uint8Array.of(7, MAX_DEPTH, ...new Uint8Array(30)));
   assert.throws(() => huntTerms(8, 0), RangeError);
   assert.throws(() => huntTerms(0, MAX_DEPTH + 1), RangeError);
+});
+
+test("the stock coin taken keeps the hunt within the hero's asset groups and is the longest-lived of those", () => {
+  const world = { manifest: { renewWindow: 43_200 } } as unknown as World;
+  const deadline = 1_850_003_600n;
+  const enough = Number(deadline) + 43_200;
+  const hero = { state: { sessionExpiry: deadline }, coin: { assets: [{ assetId: "e0", amount: "1" }] } } as unknown as Pick<Hero, "state" | "coin">;
+  const stock = (vout: number, expiresAt: number, foreign: number): Stock => ({
+    txid: "00".repeat(32), vout, value: 3_000, script: "", isSpent: false, arkTxId: "", expiresAt, commitmentTxids: [], trophy: 24n,
+    assets: [{ assetId: "t0", amount: "24" }, ...Array.from({ length: foreign }, (_, i) => ({ assetId: `f${i}`, amount: "1" }))],
+  });
+  const clean = stock(0, enough, 0), later = stock(1, enough + 60, 0);
+  assert.equal(usableStock(world, [stock(2, enough + 60, 15), clean], hero, true, 3n)?.vout, 0);
+  assert.equal(usableStock(world, [stock(3, enough + 60, MAX_ASSET_GROUPS - 2), clean], hero, true, 3n)?.vout, 3);
+  for (const coins of [[clean, later], [later, clean]]) assert.equal(usableStock(world, coins, hero, true, 3n)?.vout, 1);
 });

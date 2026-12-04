@@ -10,10 +10,12 @@ import * as K from "../../src/world/kernel.ts";
 import { writeFightFixture } from "./fight-fixture.ts";
 import { writeGeneticsFixture } from "./genetics-fixture.ts";
 import { writePurseFixture } from "./purse-fixture.ts";
+import { writeBagFixture } from "./bag-fixture.ts";
 import { writeWildsFixture } from "./wilds-fixture.ts";
 import { writeDeathFixture } from "./death-fixture.ts";
 import { writeBreedingFixture } from "./breeding-fixture.ts";
 import { writeDuelFixture } from "./duel-fixture.ts";
+import { writeDeathMatchFixture } from "./death-match-fixture.ts";
 import { writeAttestRetireFixture } from "./attest-retire-fixture.ts";
 
 const out = new URL("./testdata/kernel.json", import.meta.url);
@@ -130,7 +132,7 @@ const fixture = {
   summon: {
     laneId: lane.laneId.toString(), seqSupply: lane.seqSupply.toString(), seqNow: lane.seqNow.toString(),
     gen0Now: lane.gen0Now.toString(), price: lane.price.toString(), carrier: K.CARRIER.toString(),
-    leadMin: K.LEAD_MIN, leadMax: K.LEAD_MAX, round: lane.round.toString(), serial: summoned.toString(),
+    leadMin: K.LEAD_MIN, leadMax: K.LEAD_MAX, laneFloor: K.LANE_FLOOR, offerFloor: K.OFFER_FLOOR, round: lane.round.toString(), serial: summoned.toString(),
     card: hex(card(who.buyer)),
     egg: rec(K.eggSheet(summoned, who.buyer.pub, who.buyer.program), K.eggState(summoned, lane.round)),
   },
@@ -151,13 +153,14 @@ if (process.argv.includes("--check")) {
 
 writeFightFixture(process.argv.includes("--check"));
 writeGeneticsFixture(process.argv.includes("--check"));
-writePurseFixture(process.argv.includes("--check"), {
-  worldId, serial, ownerPriv: who.owner.priv, toProgram: who.receiver.program, idle: idleState, t, notAfter,
-});
+const purseBase = { worldId, serial, ownerPriv: who.owner.priv, toProgram: who.receiver.program, idle: idleState, t, notAfter, fund: { txid: sha("vm-fixture/fund"), vout: 1n } };
+writePurseFixture(process.argv.includes("--check"), purseBase);
+writeBagFixture(process.argv.includes("--check"), purseBase);
 writeWildsFixture(process.argv.includes("--check"));
 writeDeathFixture(process.argv.includes("--check"), idleSheet, acceptingSheet);
 writeBreedingFixture(process.argv.includes("--check"));
 writeDuelFixture(process.argv.includes("--check"));
+writeDeathMatchFixture(process.argv.includes("--check"));
 writeAttestRetireFixture(process.argv.includes("--check"), {
   worldId, serial, ownerPriv: who.owner.priv, payout: who.owner.program, idle: idleState, notAfter,
 });

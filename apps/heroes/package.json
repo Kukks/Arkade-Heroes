@@ -16,6 +16,7 @@
     "test:web": "tsx test/web/walkthrough.ts",
     "test:web:spend": "tsx test/web/spend.ts",
     "test:web:replay": "tsx test/web/replay.ts",
+    "test:web:act": "tsx test/web/acts/run.ts",
     "genesis": "tsx tools/genesis.ts",
     "balance": "tsx tools/balance.ts",
     "lineage": "tsx tools/lineage.ts",

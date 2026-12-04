@@ -25,6 +25,7 @@ export interface Manifest {
   readonly lanes: readonly Lane[];
   readonly wilds: WildsSection;
   readonly duel: { readonly poolWindow: number };
+  readonly deathMatch: { readonly poolWindow: number };
 }
 
 function fields(v: unknown, keys: readonly string[], where: string): Record<string, unknown> {
@@ -73,9 +74,9 @@ export function validateStockWindow(v: unknown, renewWindow: number): number {
 }
 
 /** A pool coin outside its renewal window outlives any duel the client offers by the renewal window. */
-export function validatePoolWindow(v: unknown, renewWindow: number): number {
+export function validatePoolWindow(v: unknown, renewWindow: number, where = "manifest.duel.poolWindow"): number {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < renewWindow + MAX_DUEL) {
-    throw new Error(`manifest.duel.poolWindow: expected an integer of at least renewWindow + ${MAX_DUEL}`);
+    throw new Error(`${where}: expected an integer of at least renewWindow + ${MAX_DUEL}`);
   }
   return v;
 }
@@ -86,10 +87,11 @@ function wildsSection(v: unknown, renewWindow: number): WildsSection {
 }
 
 export function parseManifest(json: unknown): Manifest {
-  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel"], "manifest");
+  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel", "deathMatch"], "manifest");
   if (!Array.isArray(m.lanes)) throw new Error("manifest.lanes: not an array");
   const renewWindow = validateRenewWindow(m.renewWindow);
   const duel = fields(m.duel, ["poolWindow"], "manifest.duel");
+  const deathMatch = fields(m.deathMatch, ["poolWindow"], "manifest.deathMatch");
   return {
     network: str(m.network, "manifest.network"),
     operator: str(m.operator, "manifest.operator"),
@@ -111,6 +113,7 @@ export function parseManifest(json: unknown): Manifest {
     }),
     wilds: wildsSection(m.wilds, renewWindow),
     duel: { poolWindow: validatePoolWindow(duel.poolWindow, renewWindow) },
+    deathMatch: { poolWindow: validatePoolWindow(deathMatch.poolWindow, renewWindow, "manifest.deathMatch.poolWindow") },
   };
 }
 

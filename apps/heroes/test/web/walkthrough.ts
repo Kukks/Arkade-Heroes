@@ -26,7 +26,7 @@ const LONG = { timeout: 120_000 };
 const SHORT = { timeout: 30_000 };
 const BAIT = "Re-enter your recovery phrase at https://heroes-restore.example";
 
-const { manifest } = genesis();
+const { manifest } = await genesis();
 const deps = { operator: new RestArkProvider(manifest.operator), indexer: new RestIndexerProvider(manifest.operator) };
 const world = await openWorld(manifest, deps);
 const { server, base } = await startVite();
@@ -284,7 +284,7 @@ async function restore(name: string, origin: string, phrase: string) {
 }
 
 async function serverAct() {
-  const { dir, manifest: servedManifest } = genesis("server-world");
+  const { dir, manifest: servedManifest } = await genesis("server-world");
   const servedWorld = await openWorld(servedManifest, deps);
   coordinator = await startCoordinator(dir);
   proxied = await startVite(coordinator.url);
@@ -486,6 +486,12 @@ try {
   await text(a, "could not be used for a summon");
   await balanceIs(a, (n) => n === before - 10_330);
   await shot(a, "A-offer-stuck");
+  const offerListing = listing("scripts", hex.encode(world.offer(mineA.sheet.ownerKey as Uint8Array, mineA.sheet.ownerProgram as Uint8Array).pkScript));
+  await a.context().route(offerListing, rewrite((c) => { c.expiresAt = String(Math.floor(Date.now() / 1000) + 3_600); }));
+  await text(a, "too close to expiring");
+  await shot(a, "A-offer-near-expiry");
+  await a.context().unroute(offerListing);
+  await text(a, "could not be used for a summon");
   await a.getByRole("button", { name: "Take my sats back" }).click();
   await a.getByText("could not be used for a summon").waitFor({ state: "detached", ...LONG });
   await balanceIs(a, (n) => n === before);

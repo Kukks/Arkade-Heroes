@@ -28,9 +28,12 @@ export const log = (s: string) => {
   appendFileSync(logFile, s + "\n");
 };
 
-export function genesis(name = "world"): { dir: string; manifest: Manifest } {
+export async function genesis(name = "world"): Promise<{ dir: string; manifest: Manifest }> {
   const dir = join(evidence, name);
-  execFileSync(process.execPath, ["--import", "tsx", "tools/genesis.ts", "--stack", stackFile, "--out", dir], { cwd: appDir, stdio: "inherit" });
+  await new Promise<void>((resolve, reject) =>
+    spawn(process.execPath, ["--import", "tsx", "tools/genesis.ts", "--stack", stackFile, "--out", dir], { cwd: appDir, stdio: "inherit" })
+      .on("error", reject)
+      .on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`genesis exited with ${code}`)))));
   return { dir, manifest: parseManifest(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"))) };
 }
 
@@ -82,9 +85,17 @@ const sameDocument = (from: string, to: string) => {
 
 export interface Watch { readonly problems: string[]; readonly origins: Map<string, number> }
 
+/** The Lightning stack's solver and lnurl server, by URL and by the lnurl domain a page asks for, when a run has one. */
+function lightningOrigins(): string[] {
+  const file = process.env.HEROES_E2E_LN_STACK;
+  if (!file) return [];
+  const ln = JSON.parse(readFileSync(file, "utf8")) as { solver: { url: string }; lnurl: { baseUrl: string; domain: string } };
+  return [ln.solver.url, ln.lnurl.baseUrl, `https://${ln.lnurl.domain}`, `http://${ln.lnurl.domain}`];
+}
+
 /** Collects every console line, page error, failed request and origin of a page; anything unexpected is a problem. */
 export function watch(page: Page, name: string, base: string): Watch {
-  const allowed = new Set([new URL(base).origin, new URL(stack.arkdUrl).origin, new URL(stack.esploraUrl).origin, ...EVMNET_RELAYS.map((r) => new URL(r).origin)]);
+  const allowed = new Set([base, stack.arkdUrl, stack.esploraUrl, ...EVMNET_RELAYS, ...lightningOrigins()].map((u) => new URL(u).origin));
   const w: Watch = { problems: [], origins: new Map() };
   const problem = (s: string) => {
     w.problems.push(s);

@@ -22,17 +22,19 @@ const layout = (code: bigint, ...params: Uint8Array[]) =>
 
 test("each purse digest agrees with the VM fixture and its signed field layout", () => {
   const { withdraw: w, deposit: d, train: r } = purse;
-  const toProgram = hex.decode(w.toProgram);
+  const toProgram = hex.decode(w.toProgram), fund = { txid: hex.decode(purse.fund.txid), vout: BigInt(purse.fund.vout) };
   assert.deepEqual(toProgram, hex.decode(kernel.keys.receiver.program));
   for (const [name, actual, expected] of [
     ["withdraw", K.withdrawDigest({ ...target, amount: BigInt(w.amount), toProgram }), layout(2n, le(BigInt(w.amount), 8), toProgram)],
-    ["deposit", K.depositDigest({ ...target, amount: BigInt(d.amount) }), layout(3n, le(BigInt(d.amount), 8))],
+    ["deposit", K.depositDigest({ ...target, amount: BigInt(d.amount), fund }), layout(3n, le(BigInt(d.amount), 8), fund.txid, le(fund.vout, 4))],
     ["train", K.trainDigest({ ...target, energy: BigInt(r.energy) }), layout(4n, le(BigInt(r.energy), 2))],
     ["bump", K.bumpDigest(target), layout(5n)],
   ] as const) {
     assert.equal(hex.encode(actual), purse[name].digest, name);
     assert.deepEqual(actual, expected, name);
   }
+  assert.throws(() => K.depositDigest({ ...target, amount: 1n, fund: { ...fund, txid: fund.txid.subarray(1) } }), /expected 32 bytes/);
+  assert.throws(() => K.depositDigest({ ...target, amount: 1n, fund: { ...fund, vout: 1n << 32n } }), /overflows 4 bytes/);
 });
 
 test("each purse builder moves only its own fields and agrees with the VM fixture", () => {

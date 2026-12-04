@@ -1,8 +1,9 @@
 import { hex } from "@scure/base";
+import { ROUND_CAP } from "../engine/duel.ts";
 import { K, levelOf } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
 
-export const MAX_ROUNDS = 12;
+export const MAX_ROUNDS = ROUND_CAP;
 export const MAX_DEPTH = 40;
 export const PRACTICE_ROUNDS = 4;
 

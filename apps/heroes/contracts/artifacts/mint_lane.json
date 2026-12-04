@@ -73,6 +73,18 @@
     {
       "name": "breedPrice",
       "type": "int"
+    },
+    {
+      "name": "offerPre",
+      "type": "bytes"
+    },
+    {
+      "name": "offerMid",
+      "type": "bytes"
+    },
+    {
+      "name": "offerSuf",
+      "type": "bytes"
     }
   ],
   "functions": [
@@ -127,6 +139,12 @@
           "0x74797065",
           "OP_INSPECTINTENTMESSAGE",
           "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_PUSHEXPIRY",
+          "3600",
+          "OP_SUB",
+          "OP_CHECKTIME",
           "OP_NOT",
           "OP_VERIFY",
           "<beaconGenesis>",
@@ -423,12 +441,33 @@
           "OP_0",
           "OP_ENDIF",
           "OP_VERIFY",
-          "18",
-          "OP_ROLL",
+          "<offerPre>",
           "17",
           "OP_PICK",
+          "OP_CAT",
+          "<offerMid>",
+          "OP_CAT",
+          "18",
+          "OP_PICK",
+          "OP_CAT",
+          "<offerSuf>",
+          "OP_CAT",
+          "1",
+          "OP_INSPECTINPUTARKADESCRIPTHASH",
+          "0x41726b53637269707448617368",
+          "OP_8",
+          "OP_ROLL",
+          "OP_0",
+          "OP_4",
+          "OP_ROLL",
+          "OP_MERKLEBRANCHROOT",
+          "OP_EQUALVERIFY",
+          "17",
+          "OP_ROLL",
+          "OP_16",
+          "OP_PICK",
           "<worldId>",
-          "20",
+          "19",
           "OP_PICK",
           "OP_CAT",
           "0x61726b6164652d6865726f6573",
@@ -445,10 +484,10 @@
           "OP_VERIFY",
           "OP_2",
           "OP_PICK",
-          "18",
+          "17",
           "OP_ROLL",
           "OP_CAT",
-          "18",
+          "17",
           "OP_ROLL",
           "OP_CAT",
           "0x0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
@@ -466,7 +505,7 @@
           "OP_CAT",
           "0x01",
           "OP_CAT",
-          "OP_15",
+          "OP_14",
           "OP_ROLL",
           "8",
           "OP_NUM2BIN",
@@ -485,7 +524,7 @@
           "OP_2DROP",
           "OP_2DROP",
           "OP_2DROP",
-          "OP_2DROP",
+          "OP_DROP",
           "OP_1"
         ]
       },
@@ -542,6 +581,12 @@
           "0x74797065",
           "OP_INSPECTINTENTMESSAGE",
           "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_PUSHEXPIRY",
+          "3600",
+          "OP_SUB",
+          "OP_CHECKTIME",
           "OP_NOT",
           "OP_VERIFY",
           "0",
@@ -1317,11 +1362,11 @@
       ]
     }
   ],
-  "codeHash": "sha256:8095ad13c1f67198bb17137ec3e4de7e1cbdfcb59189d52272981fd0a4abed62",
+  "codeHash": "sha256:9892333e903d896c9857a7d0ea839036b23ed46a81c93bf3392b572f17865383",
   "source": {
     "entry": "apps/heroes/contracts/kernel/mint_lane.ark",
     "files": {
-      "apps/heroes/contracts/kernel/mint_lane.ark": "pragma arkade ^0.2.0;\n\nimport \"../../../../packages/signed-actions/contracts/auth.ark\";\n\n// A lane holds one HERO_CTRL unit and its SEQ and GEN0 counters. `heroKey`, `heroSiblings`,\n// `heroLeafPre` and `heroLeafSuf` are the Hero script's taproot internal key, the tag leaf's\n// merkle path, and that leaf's bytes either side of its 32-byte serial.\ncontract MintLane(\n  AssetId heroAsset, AssetId heroCtrl, AssetId seqAsset, AssetId gen0Asset,\n  bytes32 worldId, int laneId, int seqSupply,\n  bytes32 treasury, int price, pubkey publisher,\n  int beaconGenesis, int beaconPeriod,\n  bytes32 heroKey, bytes heroSiblings, bytes heroLeafPre, bytes heroLeafSuf,\n  bytes32 breedHash, int breedPrice\n) {\n  const int BASE = 4294967296;\n  const int CARRIER = 330;\n  const int LEAD_MIN = 12;\n  const int LEAD_MAX = 60;\n  const int BREEDS = 7;\n\n  private function window(int round) {\n    int due = beaconGenesis + (round - 1) * beaconPeriod;\n    require(!checkTime(due - LEAD_MIN), \"round too near\");\n    require(checkTime(due - LEAD_MAX), \"round too far\");\n  }\n\n  private function serialOf(int seqNow) int {\n    require(seqNow <= seqSupply, \"counter within supply\");\n    return BASE + laneId * 4294967296 + seqSupply - seqNow;\n  }\n\n  private function egg(int o, int serial, bytes qPar) {\n    let egg = tx.outputs[o].script;\n    require(egg.version == 1, \"taproot\");\n    bytes32 root = merkleRoot(\"TapLeaf\", \"TapBranch\", heroSiblings, heroLeafPre + int2bytes(serial, 32) + heroLeafSuf);\n    bytes32 tweak = merkleRoot(\"TapTweak\", \"TapBranch\", \"\", heroKey + root);\n    require(size(qPar) == 1, \"parity hint is one byte\");\n    require(tweakVerify(heroKey, tweak, qPar + egg.program), \"the address of this serial\");\n    require(tx.outputs[o].value == CARRIER, \"carrier only\");\n    require(tx.outputs[o].assets.length == 1 && tx.outputs[o].assets.lookup(heroAsset) == serial, \"its serial and nothing else\");\n  }\n\n  private function counters() {\n    require(tx.assetGroups.lookup(heroCtrl).delta == 0, \"control kept\");\n    require(tx.assetGroups.lookup(seqAsset).delta == 0 - 1, \"one counter burned\");\n  }\n\n  private function continues(int i, int o, int seqNow, int gen0Left) {\n    require(tx.outputs[o].script == tx.input.current.script && tx.outputs[o].value == tx.input.current.value, \"lane continues\");\n    require(tx.outputs[o].assets.lookup(heroCtrl) == tx.inputs[i].assets.lookup(heroCtrl), \"control stays\");\n    require(tx.outputs[o].assets.tryLookup(seqAsset).amount == seqNow - 1, \"counter stays\");\n    require(tx.outputs[o].assets.tryLookup(gen0Asset).amount == gen0Left, \"first-generation supply stays\");\n  }\n\n  private function pays(int o, int amount) {\n    let pay = tx.outputs[o].script;\n    require(pay.version == 1 && pay.program == treasury && tx.outputs[o].value == amount, \"price to the treasury\");\n  }\n\n  @allow(unsigned-spend-path, \"the offer coin beside it consents by its own script\")\n  function summon(int round, bytes qPar, bytes ownerKey, bytes ownerProgram, bytes card) {\n    require(tx.inputs.length == 2 && this.activeInputIndex == 0, \"lane leads one offer\");\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n\n    window(round);\n\n    int seqNow = tx.inputs[0].assets.lookup(seqAsset);\n    int gen0Now = tx.inputs[0].assets.lookup(gen0Asset);\n    int serial = serialOf(seqNow);\n    bytes mine = int2bytes(serial, 8);\n\n    egg(0, serial, qPar);\n\n    require(tx.assetGroups.length == 4, \"the lane's four assets only\");\n    let minted = tx.assetGroups.lookup(heroAsset);\n    require(minted.sumInputs == 0 && minted.sumOutputs == serial, \"minted whole\");\n    counters();\n    require(tx.assetGroups.lookup(gen0Asset).delta == 0 - 1, \"one first-generation unit burned\");\n\n    continues(0, 1, seqNow, gen0Now - 1);\n    pays(2, price);\n\n    require(size(ownerKey) == 32 && size(ownerProgram) == 32, \"key and program are 32 bytes\");\n    require(checkSigFromStack(signature(card), ownerKey, Auth.cardDigest(worldId + ownerProgram)), \"owner's payout card\");\n    require(tx.packet(72) == mine + ownerKey + ownerProgram + int2bytes(0, 50), \"egg sheet\");\n    require(tx.packet(73) == mine + int2bytes(0, 12) + int2bytes(BREEDS, 1) + int2bytes(0, 10) + 0x01 + int2bytes(round, 8) + int2bytes(0, 71), \"egg state\");\n    require(!tx.packet.has(74), \"no roll\");\n  }\n\n  // The egg's round is the one `breed` pinned into its state, the third record of packet 73.\n  @allow(unsigned-spend-path, \"the parents before it consent by their own scripts\")\n  function spawn(bytes qPar) {\n    require(tx.inputs.length == 3 && this.activeInputIndex == 2, \"lane follows two parents\");\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(tx.inputs[0].arkadeScriptHash == breedHash, \"lead runs breed\");\n\n    window(bytes2uint(substr(tx.packet(73), 2 * 111 + 32, 8)));\n\n    int seqNow = tx.inputs[2].assets.lookup(seqAsset);\n    int gen0Now = tx.inputs[2].assets.tryLookup(gen0Asset).amount;\n    int serial = serialOf(seqNow);\n\n    egg(2, serial, qPar);\n\n    require(tx.assetGroups.lookup(heroAsset).delta == serial, \"minted by the serial\");\n    counters();\n    if (tx.assetGroups.has(gen0Asset)) {\n      require(tx.assetGroups.lookup(gen0Asset).delta == 0, \"first-generation supply kept\");\n    }\n    int n = tx.assetGroups.length;\n    require(n <= 16, \"at most 16 asset groups\");\n    int moved = 0;\n    for (k) in 0..16 {\n      if (k < n) {\n        if (tx.assetGroups[k].delta != 0) {\n          moved = moved + 1;\n        }\n      }\n    }\n    require(moved == 2, \"nothing else made or destroyed\");\n\n    continues(2, 3, seqNow, gen0Now);\n    pays(4, breedPrice);\n  }\n\n  function renew(signature sig) {\n    requireRenewal();\n    require(checkSig(sig, publisher), \"publisher\");\n    int n = tx.assetGroups.length;\n    require(n <= 4, \"at most four asset groups\");\n    for (k) in 0..4 {\n      if (k < n) {\n        require(tx.assetGroups[k].delta == 0, \"nothing made or destroyed\");\n      }\n    }\n  }\n\n  @allow(unsigned-spend-path, \"only answers get-pending-tx\")\n  function pending() {\n    require(tx.proof.field(\"type\") == \"get-pending-tx\", \"pending only\");\n  }\n}\n",
+      "apps/heroes/contracts/kernel/mint_lane.ark": "pragma arkade ^0.2.0;\n\nimport \"../../../../packages/signed-actions/contracts/auth.ark\";\n\n// A lane holds one HERO_CTRL unit and its SEQ and GEN0 counters. `heroKey`, `heroSiblings`,\n// `heroLeafPre` and `heroLeafSuf` are the Hero script's taproot internal key, the tag leaf's\n// merkle path, and that leaf's bytes either side of its 32-byte serial. `offerPre`, `offerMid`\n// and `offerSuf` are Offer.summon's script either side of the funder's key and program.\ncontract MintLane(\n  AssetId heroAsset, AssetId heroCtrl, AssetId seqAsset, AssetId gen0Asset,\n  bytes32 worldId, int laneId, int seqSupply,\n  bytes32 treasury, int price, pubkey publisher,\n  int beaconGenesis, int beaconPeriod,\n  bytes32 heroKey, bytes heroSiblings, bytes heroLeafPre, bytes heroLeafSuf,\n  bytes32 breedHash, int breedPrice,\n  bytes offerPre, bytes offerMid, bytes offerSuf\n) {\n  const int BASE = 4294967296;\n  const int CARRIER = 330;\n  const int LEAD_MIN = 12;\n  const int LEAD_MAX = 60;\n  const int BREEDS = 7;\n  const int LANE_FLOOR = 3600;\n\n  private function window(int round) {\n    int due = beaconGenesis + (round - 1) * beaconPeriod;\n    require(!checkTime(due - LEAD_MIN), \"round too near\");\n    require(checkTime(due - LEAD_MAX), \"round too far\");\n  }\n\n  private function serialOf(int seqNow) int {\n    require(seqNow <= seqSupply, \"counter within supply\");\n    return BASE + laneId * 4294967296 + seqSupply - seqNow;\n  }\n\n  private function egg(int o, int serial, bytes qPar) {\n    let egg = tx.outputs[o].script;\n    require(egg.version == 1, \"taproot\");\n    bytes32 root = merkleRoot(\"TapLeaf\", \"TapBranch\", heroSiblings, heroLeafPre + int2bytes(serial, 32) + heroLeafSuf);\n    bytes32 tweak = merkleRoot(\"TapTweak\", \"TapBranch\", \"\", heroKey + root);\n    require(size(qPar) == 1, \"parity hint is one byte\");\n    require(tweakVerify(heroKey, tweak, qPar + egg.program), \"the address of this serial\");\n    require(tx.outputs[o].value == CARRIER, \"carrier only\");\n    require(tx.outputs[o].assets.length == 1 && tx.outputs[o].assets.lookup(heroAsset) == serial, \"its serial and nothing else\");\n  }\n\n  private function counters() {\n    require(tx.assetGroups.lookup(heroCtrl).delta == 0, \"control kept\");\n    require(tx.assetGroups.lookup(seqAsset).delta == 0 - 1, \"one counter burned\");\n  }\n\n  private function continues(int i, int o, int seqNow, int gen0Left) {\n    require(tx.outputs[o].script == tx.input.current.script && tx.outputs[o].value == tx.input.current.value, \"lane continues\");\n    require(tx.outputs[o].assets.lookup(heroCtrl) == tx.inputs[i].assets.lookup(heroCtrl), \"control stays\");\n    require(tx.outputs[o].assets.tryLookup(seqAsset).amount == seqNow - 1, \"counter stays\");\n    require(tx.outputs[o].assets.tryLookup(gen0Asset).amount == gen0Left, \"first-generation supply stays\");\n  }\n\n  private function pays(int o, int amount) {\n    let pay = tx.outputs[o].script;\n    require(pay.version == 1 && pay.program == treasury && tx.outputs[o].value == amount, \"price to the treasury\");\n  }\n\n  @allow(unsigned-spend-path, \"the offer coin beside it consents by its own script\")\n  function summon(int round, bytes qPar, bytes ownerKey, bytes ownerProgram, bytes card) {\n    require(tx.inputs.length == 2 && this.activeInputIndex == 0, \"lane leads one offer\");\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(!checkTime(this.expiry - LANE_FLOOR), \"lane too near expiry\");\n\n    window(round);\n\n    int seqNow = tx.inputs[0].assets.lookup(seqAsset);\n    int gen0Now = tx.inputs[0].assets.lookup(gen0Asset);\n    int serial = serialOf(seqNow);\n    bytes mine = int2bytes(serial, 8);\n\n    egg(0, serial, qPar);\n\n    require(tx.assetGroups.length == 4, \"the lane's four assets only\");\n    let minted = tx.assetGroups.lookup(heroAsset);\n    require(minted.sumInputs == 0 && minted.sumOutputs == serial, \"minted whole\");\n    counters();\n    require(tx.assetGroups.lookup(gen0Asset).delta == 0 - 1, \"one first-generation unit burned\");\n\n    continues(0, 1, seqNow, gen0Now - 1);\n    pays(2, price);\n\n    require(size(ownerKey) == 32 && size(ownerProgram) == 32, \"key and program are 32 bytes\");\n    bytes offerScript = offerPre + ownerKey + offerMid + ownerProgram + offerSuf;\n    require(tx.inputs[1].arkadeScriptHash == merkleRoot(\"ArkScriptHash\", \"TapBranch\", \"\", offerScript), \"the funder's offer runs summon\");\n    require(checkSigFromStack(signature(card), ownerKey, Auth.cardDigest(worldId + ownerProgram)), \"owner's payout card\");\n    require(tx.packet(72) == mine + ownerKey + ownerProgram + int2bytes(0, 50), \"egg sheet\");\n    require(tx.packet(73) == mine + int2bytes(0, 12) + int2bytes(BREEDS, 1) + int2bytes(0, 10) + 0x01 + int2bytes(round, 8) + int2bytes(0, 71), \"egg state\");\n    require(!tx.packet.has(74), \"no roll\");\n  }\n\n  // The egg's round is the one `breed` pinned into its state, the third record of packet 73.\n  @allow(unsigned-spend-path, \"the parents before it consent by their own scripts\")\n  function spawn(bytes qPar) {\n    require(tx.inputs.length == 3 && this.activeInputIndex == 2, \"lane follows two parents\");\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(!checkTime(this.expiry - LANE_FLOOR), \"lane too near expiry\");\n    require(tx.inputs[0].arkadeScriptHash == breedHash, \"lead runs breed\");\n\n    window(bytes2uint(substr(tx.packet(73), 2 * 111 + 32, 8)));\n\n    int seqNow = tx.inputs[2].assets.lookup(seqAsset);\n    int gen0Now = tx.inputs[2].assets.tryLookup(gen0Asset).amount;\n    int serial = serialOf(seqNow);\n\n    egg(2, serial, qPar);\n\n    require(tx.assetGroups.lookup(heroAsset).delta == serial, \"minted by the serial\");\n    counters();\n    if (tx.assetGroups.has(gen0Asset)) {\n      require(tx.assetGroups.lookup(gen0Asset).delta == 0, \"first-generation supply kept\");\n    }\n    int n = tx.assetGroups.length;\n    require(n <= 16, \"at most 16 asset groups\");\n    int moved = 0;\n    for (k) in 0..16 {\n      if (k < n) {\n        if (tx.assetGroups[k].delta != 0) {\n          moved = moved + 1;\n        }\n      }\n    }\n    require(moved == 2, \"nothing else made or destroyed\");\n\n    continues(2, 3, seqNow, gen0Now);\n    pays(4, breedPrice);\n  }\n\n  function renew(signature sig) {\n    requireRenewal();\n    require(checkSig(sig, publisher), \"publisher\");\n    int n = tx.assetGroups.length;\n    require(n <= 4, \"at most four asset groups\");\n    for (k) in 0..4 {\n      if (k < n) {\n        require(tx.assetGroups[k].delta == 0, \"nothing made or destroyed\");\n      }\n    }\n  }\n\n  @allow(unsigned-spend-path, \"only answers get-pending-tx\")\n  function pending() {\n    require(tx.proof.field(\"type\") == \"get-pending-tx\", \"pending only\");\n  }\n}\n",
       "packages/signed-actions/contracts/auth.ark": "pragma arkade ^0.2.0;\n\n// In-script counterpart of @arkade/signed-actions. A digest is\n// sha256( \"arkade-heroes\" | kind | body ): kind 0 an action, 1 a login, 2 a payout card.\n// The caller assembles `body`; verify with `checkSigFromStack(sig, key, Auth.actionDigest(body))`.\nlibrary Auth {\n  function actionDigest(bytes body) bytes32 {\n    return sha256(cat(\"arkade-heroes\", cat(int2bytes(0, 1), body)));\n  }\n  function loginDigest(bytes body) bytes32 {\n    return sha256(cat(\"arkade-heroes\", cat(int2bytes(1, 1), body)));\n  }\n  function cardDigest(bytes body) bytes32 {\n    return sha256(cat(\"arkade-heroes\", cat(int2bytes(2, 1), body)));\n  }\n}\n"
     }
   },
@@ -1332,5 +1377,5 @@
       "optimize": true
     }
   },
-  "fingerprint": "sha256:df35778396bac778c6412e04c65d24b161aed32adc1b78b8de3b21a74527a19f"
+  "fingerprint": "sha256:2ff18553b9fe0086abc016749b757565e05756b03352067701f5f04571e7152b"
 }

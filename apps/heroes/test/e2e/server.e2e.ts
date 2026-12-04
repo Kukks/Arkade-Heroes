@@ -128,7 +128,7 @@ after(async () => {
 });
 
 test("setup: a fresh world, a funded payer, a server that becomes ready", async () => {
-  const publisher = await fundedWallet(20_000);
+  const publisher = await fundedWallet(30_000);
   payer = await fundedWallet(80_000);
   const manifest = await createWorld(providers(stack), {
     operator: url, wallet: publisher, renewWindow: 43_200,

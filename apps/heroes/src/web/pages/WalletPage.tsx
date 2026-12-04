@@ -1,10 +1,20 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, lazy, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { hex } from "@scure/base";
 import { ArkAddress, ArkNote } from "@arkade-os/sdk";
-import { encodeDestination } from "../../world/card.ts";
+import { p2tr } from "../../world/address.ts";
+import { encodeDestination, type Destination } from "../../world/card.ts";
+import { handleMethod, publishHandle, resolveHandle } from "../../world/handles.ts";
+import { coinsAt } from "../../world/ledger.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
+import { addressOf, assetLabel, assetTotals, isHandle, keyTail, lookupError, pinCheck, pinKey, pinnedSolver, pins } from "../wallet.ts";
+import "../ui/SignSheet.css";
 
-function Copy({ text, label }: { text: string; label: string }) {
+const DIRECTORY: string | undefined = import.meta.env.VITE_LNURL;
+const SOLVER = pinnedSolver(import.meta.env);
+const Lightning = lazy(() => import("../panels/Lightning.tsx"));
+
+export function Copy({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState<string | null>(null);
   const copy = () => navigator.clipboard.writeText(text).then(() => "Copied", () => "Select and copy").then((s) => {
     setDone(s);
@@ -18,19 +28,23 @@ function Copy({ text, label }: { text: string; label: string }) {
   );
 }
 
+type Said = { readonly ok?: string | undefined; readonly error?: string | undefined; readonly wait?: string | undefined };
+
 /** Runs one wallet action at a time and reports its outcome in words. */
-function useAction(failed: string) {
-  const [state, setState] = useState<{ busy: boolean; ok?: string; error?: string }>({ busy: false });
-  const run = async (fn: () => Promise<string>) => {
+export function useAction(failed: string) {
+  const [state, setState] = useState<Said & { readonly busy: boolean }>({ busy: false });
+  const run = async (fn: () => Promise<string | Said>) => {
     setState({ busy: true });
     try {
-      setState({ busy: false, ok: await fn() });
+      const r = await fn();
+      setState({ busy: false, ...(typeof r === "string" ? { ok: r } : r) });
     } catch (e) {
       setState({ busy: false, error: plain(failed, e) });
     }
   };
-  const refuse = (error: string) => setState({ busy: false, error });
-  return [state, run, refuse] as const;
+  const say = (s: Said) => setState({ busy: false, ...s });
+  const refuse = (error: string) => say({ error });
+  return [state, run, refuse, say] as const;
 }
 
 const parses = (fn: () => unknown) => {
@@ -42,11 +56,133 @@ const parses = (fn: () => unknown) => {
   }
 };
 
-function Outcome({ ok, error }: { ok?: string | undefined; error?: string | undefined }) {
+export function Outcome({ ok, error, wait }: Said) {
   if (error) return <p className="status-line" role="alert"><span className="dot bad" />{error}</p>;
+  if (wait) return <p className="status-line" role="status"><span className="dot wait" />{wait}</p>;
   if (ok) return <p className="status-line" role="status"><span className="dot ok" />{ok}</p>;
   return null;
 }
+
+interface PaySheetProps {
+  readonly title: string;
+  readonly lines: readonly ReactNode[];
+  readonly action: string;
+  readonly doing: string;
+  readonly failed: string;
+  readonly children?: ReactNode;
+  readonly onConfirm: () => Promise<void>;
+  readonly onCancel: () => void;
+}
+
+/** SignSheet's twin for spends the SDK signs with the wallet's key: there is no kernel digest, only what leaves the wallet. */
+export function PaySheet({ title, lines, action, doing, failed, children, onConfirm, onCancel }: PaySheetProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const d = ref.current!;
+    if (!d.open) d.showModal();
+    return () => d.close();
+  }, []);
+
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (e) {
+      setError(plain(failed, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby={id} onCancel={(e) => { e.preventDefault(); if (!busy) onCancel(); }}>
+      <h2 id={id}>{title}</h2>
+      <ul className="allows">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      {children}
+      {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
+      <div className="btn-row">
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void confirm()}>{busy ? doing : action}</button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+    </dialog>
+  );
+}
+
+function Assets() {
+  const game = useGame();
+  const { balance } = useSnapshot(game);
+  const [assets, setAssets] = useState<Map<string, bigint> | string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void coinsAt(game.world.manifest.operator, [hex.encode(p2tr(game.player.program))], true).then(
+      (coins) => { if (live) setAssets(assetTotals(coins)); },
+      (e: unknown) => { if (live) setAssets(plain("Could not read your assets", e)); });
+    return () => { live = false; };
+  }, [game, balance]);
+
+  return (
+    <section className="card">
+      <h2 className="hud">Assets</h2>
+      {assets === null ? <p className="muted">…</p>
+        : typeof assets === "string" ? <Outcome error={assets} />
+        : assets.size === 0 ? <p className="muted">No assets yet.</p>
+        : (
+          <div className="kv" data-testid="assets">
+            {[...assets].map(([id, n]) => <div key={id}><span>{assetLabel(game.world, id)}</span><b className="mono">{n.toLocaleString("en-US")}</b></div>)}
+          </div>
+        )}
+    </section>
+  );
+}
+
+function Handle({ directory }: { directory: string }) {
+  const game = useGame();
+  const stored = `heroes.handle.${handleMethod(game.world.worldId)}.${directory}`;
+  const [handle, setHandle] = useState(() => localStorage.getItem(stored));
+  const [name, setName] = useState("");
+  const [claim, runClaim] = useAction("The handle was not claimed");
+
+  const onClaim = (e: FormEvent) => {
+    e.preventDefault();
+    void runClaim(async () => {
+      const h = await publishHandle({ baseUrl: directory }, game.player.wallet, game.world, name.trim().toLowerCase(), game.dest);
+      localStorage.setItem(stored, h);
+      setHandle(h);
+      return "Claimed. Anyone can send you sats and heroes at this handle.";
+    });
+  };
+
+  return (
+    <section className="card">
+      <h2 className="hud">Your handle</h2>
+      {handle ? (
+        <>
+          <div className="addr-box"><span className="addr mono" data-testid="handle">{handle}</span><Copy text={handle} label="Copy handle" /></div>
+          <p className="muted">
+            Your key ends <b className="mono" data-testid="key-tail">{keyTail(game.player.key)}</b>. Someone sending to your handle for the first time is asked to check this with you.
+          </p>
+        </>
+      ) : (
+        <form className="form" onSubmit={onClaim}>
+          <p className="muted">A short name others can send sats and heroes to, instead of an address or a hero code.</p>
+          <label className="field"><span>Name</span>
+            <input className="wallet-input" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="btn-row"><button type="submit" className="btn" disabled={claim.busy || !name.trim()}>{claim.busy ? "Claiming…" : "Claim handle"}</button></div>
+        </form>
+      )}
+      <Outcome {...claim} />
+    </section>
+  );
+}
+
+interface HandleSend { readonly handle: string; readonly destination: Destination; readonly line: string; readonly address: string; readonly sats: number }
 
 export function WalletPage() {
   const game = useGame();
@@ -55,9 +191,10 @@ export function WalletPage() {
   const [note, setNote] = useState("");
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
+  const [toHandle, setToHandle] = useState<HandleSend | null>(null);
   const [phraseShown, setPhraseShown] = useState(false);
   const [redeem, runRedeem, refuseRedeem] = useAction("The note was not redeemed");
-  const [send, runSend, refuseSend] = useAction("The sats were not sent");
+  const [send, runSend, refuseSend, saySend] = useAction("The sats were not sent");
   const [recover, runRecover] = useAction("The sats were not recovered");
   const code = encodeDestination(game.dest);
   const mainnet = game.world.manifest.network === "bitcoin";
@@ -76,15 +213,32 @@ export function WalletPage() {
   const onSend = (e: FormEvent) => {
     e.preventDefault();
     const sats = Number(amount);
-    if (!parses(() => ArkAddress.decode(to.trim()))) return refuseSend("This is not an Arkade address.");
+    const handle = isHandle(to);
+    if (!handle && !parses(() => ArkAddress.decode(to.trim()))) return refuseSend("This is not an Arkade address.");
     if (!Number.isInteger(sats) || sats <= 0) return refuseSend("Enter a whole number of sats.");
     if (snap.balance !== null && sats > snap.balance) return refuseSend("Your balance does not cover it.");
     void runSend(async () => {
-      const txid = await game.send(to, sats);
-      setTo("");
-      setAmount("");
-      return `Sent. Transaction ${txid.slice(0, 12)}…`;
+      if (!handle) {
+        const txid = await game.send(to, sats);
+        setTo("");
+        setAmount("");
+        return `Sent. Transaction ${txid.slice(0, 12)}…`;
+      }
+      const r = await resolveHandle(game.world, to, pins).catch((err: unknown) => lookupError(to.trim(), err));
+      if (typeof r === "string") return { error: r };
+      const pin = pinCheck(r);
+      if ("blocked" in pin) return { error: pin.blocked };
+      setToHandle({ handle: r.handle, destination: r.destination, line: pin.line, address: addressOf(game.world, r.destination.program), sats });
+      return {};
     });
+  };
+  const sendToHandle = async (s: HandleSend) => {
+    pinKey(s);
+    const txid = await game.send(s.address, s.sats);
+    setToHandle(null);
+    setTo("");
+    setAmount("");
+    saySend({ ok: `Sent ${sats(s.sats)} to ${s.handle}. Transaction ${txid.slice(0, 12)}…` });
   };
 
   return (
@@ -105,7 +259,7 @@ export function WalletPage() {
           )}
           <Outcome ok={recover.ok} error={recover.error} />
           <h2 className="hud">Your Arkade address</h2>
-          <div className="addr-box"><span className="addr mono">{address || "…"}</span>{address && <Copy text={address} label="Copy address" />}</div>
+          <div className="addr-box"><span className="addr mono" data-testid="address">{address || "…"}</span>{address && <Copy text={address} label="Copy address" />}</div>
         </section>
 
         <section className="card">
@@ -113,6 +267,9 @@ export function WalletPage() {
           <p className="muted">Give this code to someone who wants to send you a hero.</p>
           <div className="addr-box"><span className="addr mono" data-testid="hero-code">{code}</span><Copy text={code} label="Copy hero code" /></div>
         </section>
+
+        {DIRECTORY && <Handle directory={DIRECTORY} />}
+        <Assets />
 
         {!mainnet && (
           <section className="card">
@@ -130,16 +287,20 @@ export function WalletPage() {
         <section className="card">
           <h2 className="hud">Send sats</h2>
           <form className="form" onSubmit={onSend}>
-            <label className="field"><span>Arkade address</span>
+            <label className="field"><span>Arkade address or handle</span>
               <input className="wallet-input" autoComplete="off" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value)} />
             </label>
             <label className="field"><span>Amount in sats</span>
               <input className="wallet-input" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
-            <div className="btn-row"><button type="submit" className="btn" disabled={send.busy || !to.trim() || !amount}>{send.busy ? "Sending…" : "Send"}</button></div>
+            <div className="btn-row">
+              <button type="submit" className="btn" disabled={send.busy || !to.trim() || !amount}>{send.busy ? (isHandle(to) ? "Looking up…" : "Sending…") : "Send"}</button>
+            </div>
             <Outcome ok={send.ok} error={send.error} />
           </form>
         </section>
+
+        {SOLVER && <Suspense fallback={null}><Lightning solver={SOLVER} /></Suspense>}
 
         <section className="card">
           <h2 className="hud">Recovery phrase</h2>
@@ -151,6 +312,12 @@ export function WalletPage() {
           </div>
         </section>
       </div>
+      {toHandle && (
+        <PaySheet title={`Send ${sats(toHandle.sats)} to ${toHandle.handle}`} action={`Send ${sats(toHandle.sats)}`} doing="Sending…" failed="The sats were not sent"
+          lines={[toHandle.line, "Once sent, you cannot undo it."]} onConfirm={() => sendToHandle(toHandle)} onCancel={() => setToHandle(null)}>
+          <p className="digest mono" data-testid="sheet-address">To {toHandle.address}</p>
+        </PaySheet>
+      )}
     </>
   );
 }

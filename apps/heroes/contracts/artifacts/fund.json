@@ -101,6 +101,45 @@
           "OP_ELSE",
           "OP_0",
           "OP_ENDIF",
+          "OP_VERIFY",
+          "1",
+          "OP_INSPECTINASSETCOUNT",
+          "OP_DUP",
+          "1",
+          "OP_LESSTHANOREQUAL",
+          "OP_VERIFY",
+          "1",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "1",
+          "0",
+          "OP_INSPECTINASSETAT",
+          "OP_SWAP",
+          "OP_ROT",
+          "0",
+          "OP_OVER",
+          "OP_3",
+          "OP_PICK",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_SWAP",
+          "OP_DUP",
+          "OP_NIP",
+          "OP_NIP",
+          "0",
+          "OP_2OVER",
+          "OP_SWAP",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_SWAP",
+          "OP_DUP",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_4",
+          "OP_ROLL",
+          "OP_ADD",
+          "OP_NUMEQUALVERIFY",
+          "OP_2DROP",
+          "OP_ENDIF",
+          "OP_1",
           "OP_NIP"
         ]
       },
@@ -177,11 +216,11 @@
       ]
     }
   ],
-  "codeHash": "sha256:400a93d31588940b0b4e47bf8c68cbd5d3dbaeb197c1b13987c10c47f132c41c",
+  "codeHash": "sha256:07a781b47727a13bb9c052a3d30107590ce41a4242e2dbfcb949a871ad8f5e1c",
   "source": {
     "entry": "fund.ark",
     "files": {
-      "fund.ark": "pragma arkade ^0.2.0;\n\n// A funder's sats, spendable for one thing: the purse of a hero whose sheet names the funder's key.\ncontract Fund(AssetId heroAsset, pubkey ownerKey) {\n  const int BASE = 4294967296;\n\n  @allow(unsigned-spend-path, \"spent only into a hero the funder owns\")\n  function deposit(int slot) {\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(tx.inputs.length == 2 && this.activeInputIndex == 1, \"follows a hero\");\n    require(tx.numOutputs == 3, \"one output\");\n    int n = tx.inputs[0].assets.lookup(heroAsset);\n    require(n >= BASE, \"a hero\");\n    bytes sheet = substr(tx.inputs[0].packet(72), slot * 122, 122);\n    require(left(sheet, 8) == int2bytes(n, 8) && substr(sheet, 8, 32) == ownerKey, \"the funder's hero\");\n    require(tx.outputs[0].script == tx.inputs[0].script && tx.outputs[0].value == tx.inputs[0].value + tx.input.current.value, \"into the hero whole\");\n  }\n\n  function cancel(signature sig) {\n    require(checkSig(sig, ownerKey), \"owner\");\n  }\n\n  function exit(signature sig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(sig, ownerKey));\n  }\n}\n"
+      "fund.ark": "pragma arkade ^0.2.0;\n\n// A funder's sats, and the units of at most one asset, spendable only into a hero whose sheet names the funder's key.\ncontract Fund(AssetId heroAsset, pubkey ownerKey) {\n  const int BASE = 4294967296;\n\n  @allow(unsigned-spend-path, \"spent only into a hero the funder owns\")\n  function deposit(int slot) {\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(tx.inputs.length == 2 && this.activeInputIndex == 1, \"follows a hero\");\n    require(tx.numOutputs == 3, \"one output\");\n    int n = tx.inputs[0].assets.lookup(heroAsset);\n    require(n >= BASE, \"a hero\");\n    bytes sheet = substr(tx.inputs[0].packet(72), slot * 122, 122);\n    require(left(sheet, 8) == int2bytes(n, 8) && substr(sheet, 8, 32) == ownerKey, \"the funder's hero\");\n    require(tx.outputs[0].script == tx.inputs[0].script && tx.outputs[0].value == tx.inputs[0].value + tx.input.current.value, \"into the hero whole\");\n    int kinds = tx.inputs[1].assets.length;\n    require(kinds <= 1, \"at most one asset\");\n    if (kinds == 1) {\n      AssetEntry unit = tx.inputs[1].assets[0];\n      require(tx.outputs[0].assets.tryLookup(unit.assetId).amount == tx.inputs[0].assets.tryLookup(unit.assetId).amount + unit.amount, \"every unit onto the hero\");\n    }\n  }\n\n  function cancel(signature sig) {\n    require(checkSig(sig, ownerKey), \"owner\");\n  }\n\n  function exit(signature sig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(sig, ownerKey));\n  }\n}\n"
     }
   },
   "compiler": {
@@ -191,5 +230,5 @@
       "optimize": true
     }
   },
-  "fingerprint": "sha256:788fb3856be81b32589776630250c036d9e52e43efa9c5573a5c17db0cb8ddf6"
+  "fingerprint": "sha256:0092ebc38dc0b4dadcdf603fe41d4c6ea48b722012f7e435c3df54843c5a8977"
 }

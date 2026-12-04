@@ -5,13 +5,15 @@ import { hex } from "@scure/base";
 import { CSVMultisigTapscript, arkade } from "@arkade-os/sdk";
 import { Mode, Sheet, State, encode } from "@arkade/packet-state";
 import readerArtifact from "../../test/artifacts/reader.json" with { type: "json" };
-import { attest, attestHash, bump, deposit, dueForRenewal, moduleStep, retire, summon, train, transfer, withdraw, type Spend } from "./actions.ts";
+import {
+  attest, attestHash, bump, deposit, dueForRenewal, laneNearFloor, moduleStep, offerNearFloor, retire, stash, stashFunding, summon, train, transfer, unstash, withdraw, type Spend,
+} from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { planManifest } from "./genesis.ts";
-import { eggSheet, eggState, serialOf } from "./kernel.ts";
+import { CARRIER, LANE_FLOOR, OFFER_FLOOR, PURSE_CAP, cleared, eggSheet, eggState, serialOf } from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import type { Leg } from "./tx.ts";
-import { functionHash, openWorld, type Deps, type World } from "./world.ts";
+import { assetArg, assetIds, functionHash, openWorld, type Deps, type World } from "./world.ts";
 
 const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
 const deps: Deps = {
@@ -43,6 +45,13 @@ test("a coin whose expiry is unknown is due for renewal", () => {
   assert.equal(dueForRenewal({ manifest: { renewWindow: 43_200 } }, { expiresAt: undefined }, 1_800_000_000), true);
 });
 
+test("a summon skips an offer within OFFER_FLOOR plus a minute of expiry or of unknown expiry, and a lane within LANE_FLOOR plus a minute", () => {
+  const now = 1_800_000_000;
+  const at = (left?: number) => ({ expiresAt: left === undefined ? undefined : now + left });
+  assert.deepEqual([offerNearFloor(at(OFFER_FLOOR + 60), now), offerNearFloor(at(OFFER_FLOOR + 61), now), offerNearFloor(at(), now)], [true, false, true]);
+  assert.deepEqual([laneNearFloor(at(LANE_FLOOR + 60), now), laneNearFloor(at(LANE_FLOOR + 61), now), laneNearFloor(at(), now)], [true, false, false]);
+});
+
 test("a summon that takes a lane's last SEQ or GEN0 unit burns it, leaving that asset's output entry out", async () => {
   const world = await offlineWorld();
   const { heroCtrl, seq, gen0 } = world.assets;
@@ -60,7 +69,7 @@ test("a summon that takes a lane's last SEQ or GEN0 unit burns it, leaving that 
   assert.deepEqual(groups(1n, 5n).map((g) => g?.outputs), [[], [{ vout: 1, amount: 4n }]]);
 });
 
-test("a death step pays the dying hero to its owner without its HERO units and records only the survivor", () => {
+test("a death step pays the dying hero to its owner without its HERO units and records only the survivor, cleared unasked", () => {
   const [HERO, BAG] = ["aa".repeat(34), "bb".repeat(34)];
   const world = { assets: { hero: HERO }, hero: (serial: bigint) => ({ serial }), heroScript: () => Uint8Array.of(0x51) } as unknown as World;
   const coin: Coin = { txid: "00".repeat(32), vout: 0, value: 5_330, script: "", isSpent: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] };
@@ -80,7 +89,7 @@ test("a death step pays the dying hero to its owner without its HERO units and r
     { assetId: HERO, inputs: [{ vin: 1, amount: 11n }, { vin: 2, amount: 12n }], outputs: [{ vout: 1, amount: 11n }] },
     { assetId: BAG, inputs: [{ vin: 2, amount: 5n }], outputs: [{ vout: 2, amount: 5n }] },
   ]);
-  assert.deepEqual(spec.packets, { [Sheet.type]: encode(Sheet, sheet), [State.type]: encode(State, a.state), 80: extra });
+  assert.deepEqual(spec.packets, { [Sheet.type]: encode(Sheet, sheet), [State.type]: encode(State, cleared(a.state)), 80: extra });
   assert.throws(() => moduleStep(world, legs[0]!, spec, [{ hero: b, fn: "obeyDeath" }], [a.state]), /one roll per living hero/);
 });
 
@@ -107,7 +116,7 @@ test("a retire burns the hero's HERO and pays its whole value to one program; at
   const hero = { serial, slot: 0, coin: coin(world.heroScript(serial), 5_000, [[world.assets.hero, serial]]), sheet: eggSheet(serial, key, key), state };
 
   const r = retire(world, hero, { payout, ...signed });
-  assert.deepEqual(r.legs.map((l) => l.args), [[0n, new Uint8Array(32), payout, signed.notAfter, signed.sig]]);
+  assert.deepEqual(r.legs.map((l) => l.args), [[0n, new Uint8Array(32), 0n, payout, signed.notAfter, signed.sig]]);
   assert.deepEqual(r.spec, {
     outputs: [{ script: p2tr(payout), amount: 5_000n }],
     assets: [{ assetId: world.assets.hero, inputs: [{ vin: 0, amount: serial }], outputs: [] }],
@@ -137,4 +146,56 @@ test("a summon refuses a lane with no SEQ or no GEN0 left before it builds a spe
     const lane = coin(world.lane(0n).pkScript, 2_000, [[heroCtrl, 1n], held]);
     assert.throws(() => summon(world, { lane, offer, owner: { key, program: key, card: new Uint8Array(64) }, round: 1 }), new RegExp(`lane 0 is empty: no ${gone} left`));
   }
+});
+
+test("stash and unstash are act legs that reroute only the named kind, and refuse what the scripts refuse", async () => {
+  const world = await offlineWorld();
+  const serial = serialOf(0n, 1n);
+  const kinds = [...Object.values(assetIds("42".repeat(32))), ...Object.values(assetIds("43".repeat(32)))];
+  const [gem, other] = kinds as [string, string];
+  const hero = (value: number, bag: [string, bigint][]): Hero => ({
+    serial, slot: 0, coin: coin(world.heroScript(serial), value, [[world.assets.hero, serial], ...bag]),
+    sheet: eggSheet(serial, key, key), state: { ...eggState(serial, 0n), mode: Mode.IDLE },
+  });
+  const group = (s: Spend, id: string) => s.spec.assets?.find((g) => g.assetId === id);
+  const fund = (assets: [string, bigint][]) => coin(world.fund(key).pkScript, 330, assets);
+  const signed = { notAfter: 1n, sig: new Uint8Array(64) };
+  const none = new Uint8Array(0), zero32 = new Uint8Array(32);
+
+  const empty = hero(5_330, []);
+  assert.deepEqual(stashFunding(world, empty, gem, 10n), { address: world.fund(key).address, amount: CARRIER, assets: [{ assetId: gem, amount: 10n }] });
+  assert.throws(() => stashFunding(world, empty, world.assets.hero, 1n), /not the hero asset/);
+  assert.throws(() => stashFunding(world, empty, gem, 0n), /at least one unit/);
+  assert.throws(() => stashFunding(world, hero(Number(PURSE_CAP) + 1, []), gem, 1n), /within the purse cap/);
+  stashFunding(world, hero(Number(PURSE_CAP), []), gem, 1n);
+  const six = hero(5_330, kinds.slice(1, 7).map((id): [string, bigint] => [id, 1n]));
+  assert.throws(() => stashFunding(world, six, gem, 1n), /at most six kinds/);
+  stashFunding(world, six, kinds[1]!, 1n);
+
+  const into = stash(world, empty, { fund: fund([[gem, 10n]]), ...signed });
+  assert.deepEqual(into.legs.map((l) => [l.fn, l.args]), [["act", [6n, 0n, none, none, none, 0n, zero32, 0n, 0n, 1n, signed.sig]], ["deposit", [0n]]]);
+  assert.deepEqual(into.spec.outputs, [{ script: world.heroScript(serial), amount: 5_660n }]);
+  assert.deepEqual(into.spec.assets, [
+    { assetId: world.assets.hero, inputs: [{ vin: 0, amount: serial }], outputs: [{ vout: 0, amount: serial }] },
+    { assetId: gem, inputs: [{ vin: 1, amount: 10n }], outputs: [{ vout: 0, amount: 10n }] },
+  ]);
+  const topUp = stash(world, hero(5_330, [[gem, 5n], [other, 3n]]), { fund: fund([[gem, 10n]]), ...signed });
+  assert.deepEqual(group(topUp, gem), { assetId: gem, inputs: [{ vin: 0, amount: 5n }, { vin: 1, amount: 10n }], outputs: [{ vout: 0, amount: 15n }] });
+  assert.deepEqual(group(topUp, other), { assetId: other, inputs: [{ vin: 0, amount: 3n }], outputs: [{ vout: 0, amount: 3n }] });
+  assert.throws(() => stash(world, empty, { fund: fund([]), ...signed }), /one asset/);
+  assert.throws(() => stash(world, empty, { fund: fund([[gem, 1n], [other, 1n]]), ...signed }), /one asset/);
+
+  const full = hero(5_330, [[gem, 10n], [other, 3n]]);
+  const pay = { assetId: gem, amount: 4n, toProgram: key, ...signed };
+  const out = unstash(world, full, pay);
+  const { txid, gidx } = assetArg(gem);
+  assert.deepEqual(out.legs.map((l) => [l.fn, l.args]), [["act", [7n, 0n, txid, none, none, 4n, key, gidx, 0n, 1n, signed.sig]]]);
+  assert.deepEqual(out.spec.outputs, [{ script: world.heroScript(serial), amount: 5_000n }, { script: p2tr(key), amount: CARRIER }]);
+  assert.deepEqual(group(out, gem), { assetId: gem, inputs: [{ vin: 0, amount: 10n }], outputs: [{ vout: 0, amount: 6n }, { vout: 1, amount: 4n }] });
+  assert.deepEqual(group(out, other), { assetId: other, inputs: [{ vin: 0, amount: 3n }], outputs: [{ vout: 0, amount: 3n }] });
+  assert.deepEqual(group(unstash(world, full, { ...pay, amount: 10n }), gem)?.outputs, [{ vout: 1, amount: 10n }]);
+  assert.throws(() => unstash(world, full, { ...pay, assetId: world.assets.hero }), /not the hero asset/);
+  for (const amount of [0n, 11n]) assert.throws(() => unstash(world, full, { ...pay, amount }), /bag gives the units/);
+  assert.throws(() => unstash(world, hero(659, [[gem, 10n]]), pay), /purse pays the carrier/);
+  assert.equal(unstash(world, hero(660, [[gem, 10n]]), pay).spec.outputs[0]?.amount, CARRIER);
 });

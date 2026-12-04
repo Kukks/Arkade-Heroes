@@ -1,0 +1,16 @@
+.lead { max-width: 62ch; margin-top: -.6rem; }
+.modes {
+    list-style: none; margin: 0; padding: 0; max-width: 820px;
+    border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+    background: linear-gradient(180deg, var(--surface), var(--bg-2)); box-shadow: var(--shadow);
+}
+.modes li + li { border-top: 1px solid var(--line-soft); }
+.mode { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem 1rem; align-items: center; padding: .95rem 1.2rem; color: var(--text); }
+.mode:hover { background: var(--surface-2); text-decoration: none; }
+.mode:focus-visible { outline-offset: -2px; }
+.mode-name { font-weight: 600; font-size: 1.05rem; }
+.mode .chip { grid-row: 1 / span 2; grid-column: 2; }
+.mode-what { grid-column: 1; color: var(--muted); font-size: .88rem; max-width: 62ch; }
+/* A mode that can destroy a hero must not look like one that cannot. */
+.mode.permanent { box-shadow: inset 3px 0 0 var(--danger); }
+.mode.permanent .mode-name { color: var(--danger); }

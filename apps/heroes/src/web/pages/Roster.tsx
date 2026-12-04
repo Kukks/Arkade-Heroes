@@ -1,11 +1,13 @@
-import { isEgg, roundOf } from "../game.ts";
-import { go, sats, useGame, useSnapshot } from "../state.ts";
+import { roundOf } from "../game.ts";
+import { nextAction } from "../modules.ts";
+import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { HeroCard } from "../ui/HeroCard.tsx";
-import { EggClock, Offers, genomeOf } from "./Summon.tsx";
+import { Offers, genomeOf } from "./Summon.tsx";
 
 export function Roster() {
   const game = useGame();
   const snap = useSnapshot(game);
+  const now = useNow();
   const canPay = snap.balance !== null && snap.balance >= Number(game.cost);
 
   return (
@@ -33,8 +35,7 @@ export function Roster() {
             {snap.heroes.map((h) => (
               <div key={h.serial.toString()} className="roster-item">
                 <HeroCard serial={h.serial} generation={Number(h.sheet.generation)} genome={genomeOf(h)} round={roundOf(h)}
-                  onOpen={() => go(`/hero/${h.serial}`)} problem={isEgg(h) ? undefined : snap.problems.get(h.serial)} />
-                {isEgg(h) && <EggClock hero={h} />}
+                  onOpen={() => go(`/hero/${h.serial}`)} problem={snap.problems.get(h.serial)} next={nextAction(game.world, h, now)} />
               </div>
             ))}
           </div>

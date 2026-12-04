@@ -100,7 +100,7 @@ test("a hero dies in a pair session step and its partner absorbs its genome", as
   const absorbed = K.absorbed(sa.sheet, sb.sheet, hex.decode(death.seed), death.chance);
   const step = A.moduleStep(world, { coin: moduleCoin, contract: rigged, fn: "step" },
     { outputs: [{ script: rigged.pkScript, amount: BigInt(moduleCoin.value) + BigInt(sb.coin.value) - floor }] },
-    [{ hero: sb, fn: "obeyDeath", amount: floor }, { hero: sa, fn: "obeyAbsorb", sheet: absorbed, clear: true }]);
+    [{ hero: sb, fn: "obeyDeath", amount: floor }, { hero: sa, fn: "obeyAbsorb", sheet: absorbed }]);
   const kept = { ...step, spec: { ...step.spec, assets: step.spec.assets!.map((g) =>
     g.assetId === world.assets.hero ? { ...g, outputs: [...g.outputs, { vout: 0, amount: sb.serial }] } : g) } };
   await expectRefused("dying hero's units kept", kept, 1, "dying hero burned");

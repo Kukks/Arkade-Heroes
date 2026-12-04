@@ -22,6 +22,8 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
   const int DEPOSIT = 3;
   const int TRAIN = 4;
   const int BUMP = 5;
+  const int STASH = 6;
+  const int UNSTASH = 7;
   const int ATTEST = 8;
   const int RETIRE = 9;
   const int ENTER = 16;
@@ -369,8 +371,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     bytes sheet = pos(tx.packet(72), 122, 1, 0);
     require(left(sheet, 72) == left(h.sheet, 72) && right(sheet, 18) == right(h.sheet, 18), "sheet identical but the genome");
     require(Genetics.absorbBounded(bytes32(substr(h.sheet, 72, 32)), bytes32(substr(sheet, 72, 32)), bytes32(substr(p.sheet, 72, 32))), "genome within the absorb bound");
-    bytes ns = pos(tx.packet(73), 111, 1, 0);
-    require(ns == h.state || ns == cleared(h.state), "state identical or cleared");
+    require(pos(tx.packet(73), 111, 1, 0) == cleared(h.state), "state cleared");
     if (tx.packet.has(74)) {
       bytes r = pos(tx.packet(74), 96, 1, 0);
       require(left(r, 8) == h.mine, "roll at my position");
@@ -421,8 +422,11 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
       require(tx.inputs.length == 1, "one input");
     }
     require(!tx.proof.has("type"), "not in a proof");
-    if (code == DEPOSIT) {
+    bytes fundOutpoint = "";
+    if (code == DEPOSIT || code == STASH) {
       require(tx.inputs.length == 2 && this.activeInputIndex == 0, "two inputs, hero first");
+      let o = tx.inputs[1].outpoint;
+      fundOutpoint = o.txid + int2bytes(o.vout, 4);
     } else {
       require(tx.inputs.length == 1, "one input");
     }
@@ -440,6 +444,20 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
       params = key + program;
       sheet = h.mine + key + program + right(h.sheet, 50);
       state = bumped(h.state);
+    } else if (code == UNSTASH) {
+      // An unstash names its asset in key (the txid) and energy (the group index).
+      require(program + card == "" && t == 0, "unused fields empty");
+      require(tx.numOutputs == 4, "two outputs");
+      AssetId bagId = AssetId { txid: bytes32(key), gidx: energy };
+      require(bagId != heroAsset, "not the hero asset");
+      int purse = tx.inputs[0].value - CARRIER;
+      require(purse >= CARRIER, "purse pays the carrier");
+      params = key + unsigned(energy, 2) + unsigned(amount, 8) + toProgram;
+      require(this.tunnel(0, {script: true, value: false, assets: true}, [bagId]), "hero continues");
+      require(tx.outputs[0].value == purse, "hero keeps the rest");
+      require(tx.outputs[0].assets.tryLookup(bagId).amount == tx.inputs[0].assets.lookup(bagId) - amount, "bag gives the units");
+      let paid = tx.outputs[1].script;
+      require(paid.version == 1 && paid.program == toProgram && tx.outputs[1].value == CARRIER && tx.outputs[1].assets.lookup(bagId) == amount, "units to the program");
     } else {
       require(key + program + card == "", "unused fields empty");
       if (code == TRAIN) {
@@ -473,6 +491,20 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
             params = int2bytes(funded, 8);
             require(this.tunnel(0, {script: true, value: false, assets: true}), "hero continues");
             require(tx.outputs[0].value == total, "purse takes the deposit");
+          } else if (code == STASH) {
+            require(tx.numOutputs == 3, "one output");
+            require(tx.inputs[1].assets.length == 1, "the Fund coin holds one asset");
+            let unit = tx.inputs[1].assets[0];
+            AssetId id = unit.assetId;
+            require(id != heroAsset, "not the hero asset");
+            int sum = tx.inputs[0].value + tx.inputs[1].value;
+            require(sum <= CARRIER + PURSE_CAP, "within the purse cap");
+            // A packet's group index and amount are unsigned already: `unsigned` would add a require no spend can fail.
+            params = id.txid + left(int2bytes(id.gidx, 3), 2) + left(int2bytes(unit.amount, 9), 8);
+            require(this.tunnel(0, {script: true, value: false, assets: true}, [id]), "hero continues");
+            require(tx.outputs[0].value == sum, "purse takes the carrier");
+            require(tx.outputs[0].assets.lookup(id) == tx.inputs[0].assets.tryLookup(id).amount + unit.amount, "bag takes the units");
+            require(tx.outputs[0].assets.length <= 1 + BAG_KINDS, "at most six kinds in the bag");
           } else {
             require(code == BUMP, "an action with a branch");
             require(this.tunnel(0), "hero continues");
@@ -481,7 +513,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
         }
       }
     }
-    bytes32 digest = Auth.actionDigest(worldId + int2bytes(code, 1) + h.mine + substr(h.state, 21, 4) + params + unsigned(notAfter, 5));
+    bytes32 digest = Auth.actionDigest(worldId + int2bytes(code, 1) + h.mine + substr(h.state, 21, 4) + params + fundOutpoint + unsigned(notAfter, 5));
     if (code == TRANSFER) {
       require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner signed the transfer");
     } else {
@@ -619,7 +651,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
 
   // No balanced(): a migration shares this transaction with the new world's mint.
   @allow(unsigned-spend-path, "the owner's signature is checked from the stack")
-  function retire(int slot, bytes32 destination, bytes32 payout, int notAfter, bytes sig) {
+  function retire(int slot, bytes32 destination, int destinationIndex, bytes32 payout, int notAfter, bytes sig) {
     require(!tx.proof.has("type"), "not in a proof");
     int me = this.activeInputIndex;
     Rec h = signedAt(me, slot, RETIRE, destination + payout, notAfter, sig);
@@ -631,15 +663,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     let pay = tx.outputs[me].script;
     require(pay.version == 1 && pay.program == payout && tx.outputs[me].value == tx.inputs[me].value, "whole value to the payout");
     if (destination != int2bytes(0, 32)) {
-      int n = tx.inputs.length;
-      bool found = false;
-      // Stops at the destination: arkadeScriptHash fails the spend on an input without Arkade Script.
-      for (k) in 0..16 {
-        if (k < n && !found) {
-          found = tx.inputs[k].arkadeScriptHash == destination;
-        }
-      }
-      require(found, "destination input");
+      require(tx.inputs[destinationIndex].arkadeScriptHash == destination, "destination input");
     }
   }
 

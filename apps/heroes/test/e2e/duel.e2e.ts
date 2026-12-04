@@ -49,7 +49,7 @@ after(() => {
 
 test("duels through the operator", async () => {
   const deps = providers(stack);
-  const publisher = await fundedWallet(20_000);
+  const publisher = await fundedWallet(30_000);
   const pub = schnorr.getPublicKey(publisher.privateKey);
   const owners = [key(), key()];
   const manifest = await createWorld(deps, {

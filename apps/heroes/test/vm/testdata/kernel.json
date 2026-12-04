@@ -131,6 +131,8 @@
     "carrier": "330",
     "leadMin": 12,
     "leadMax": 60,
+    "laneFloor": 3600,
+    "offerFloor": 7200,
     "round": "30000000",
     "serial": "17179869194",
     "card": "83525b0a21271590c053ba06a2dd32073eba9ed098c7ba421de3ebfe695cfeb9a017a931be9fe1f2a9a5eff480e70f2271eb4fc96dc6d08d8b4703de6ed1eb73",

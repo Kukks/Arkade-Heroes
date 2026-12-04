@@ -1,23 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Mode, Roll, encode } from "@arkade/packet-state";
 import { bandOf, rating, resolveDuel } from "../engine/duel.ts";
 import { block, levelOf } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import { p2tr } from "./address.ts";
-import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, concede, duelTerms, forfeit, orderDuel, ran, revealed, usableDuelCoin, type Pair } from "./duel.ts";
+import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, concede, duelTerms, forfeit, orderDuel, ran, revealed, usableDuelCoin, type DuelOrder, type Pair } from "./duel.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import { parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
 import { MAX_HUNT } from "./wilds.ts";
 import type { World } from "./world.ts";
 
-const world = { worldId: new Uint8Array(32).fill(1), duel: { pkScript: new Uint8Array(34).fill(2) }, manifest: { renewWindow: 43_200 } } as unknown as World;
+const world = {
+  worldId: new Uint8Array(32).fill(1), duel: { pkScript: new Uint8Array(34).fill(2) }, deathMatch: { pkScript: new Uint8Array(34).fill(4) }, manifest: { renewWindow: 43_200 },
+} as unknown as World;
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [], ...over,
 });
 const sid = K.sessionId(K.serialOf(0n, 1n), 4n);
+const ownerPriv = (minted: bigint) => sha256(Uint8Array.of(0x6b, Number(minted)));
+const signer = (minted: bigint) => async (d: Uint8Array) => schnorr.sign(d, ownerPriv(minted));
 
 function hero(minted: bigint, genome: number, xp: bigint, slot: number, stake = 0n, value = 330n): Hero {
   const serial = K.serialOf(0n, minted);
@@ -27,8 +32,9 @@ function hero(minted: bigint, genome: number, xp: bigint, slot: number, stake = 
     module: world.duel.pkScript.slice(2), stake, death: 0n, energy: 0n, length: 3_600n, terms,
     t: 1_850_000_000n, value, seq: 1n, sessionNonce: 4n, sessionId: sid, partner: K.serialOf(0n, 3n - minted),
   });
-  return { serial, slot, coin: coin({ value: Number(value) }), sheet: { ...K.eggSheet(serial, new Uint8Array(32), new Uint8Array(32).fill(Number(minted))), genome: gen0Genome(sha256(Uint8Array.of(genome))) }, state };
+  return { serial, slot, coin: coin({ value: Number(value) }), sheet: { ...K.eggSheet(serial, schnorr.getPublicKey(ownerPriv(minted)), new Uint8Array(32).fill(Number(minted))), genome: gen0Genome(sha256(Uint8Array.of(genome))) }, state };
 }
+const idle = (h: Hero): Hero => ({ ...h, state: K.cleared(h.state) });
 
 test("running a revealed duel reaches the engine's winner in one step per RUN_ROUNDS rounds, in either input order", () => {
   for (let g = 0; g < 12; g++) {
@@ -85,28 +91,81 @@ test("an order refuses a stake below the dust limit and a length outside the off
 });
 
 test("an acceptance refuses an acceptor outside the challenger's band", async () => {
-  const orderer = hero(1n, 0, 0n, 0), acceptor = hero(2n, 1, 0n, 1);
+  const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1);
   const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(0n)));
   const sign = async () => new Uint8Array(64);
   const accept = async (low: number, high: number) =>
-    acceptDuel(world, await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low, high, expiry: 1n }, sign), orderer, acceptor, 1n, sign);
+    acceptDuel(world, await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low, high, expiry: 1n }, signer(1n)), orderer, acceptor, 1n, sign, 0n);
   await assert.rejects(accept(r + 1, r + 1), /outside the challenger's band/);
   await assert.rejects(accept(0, r - 1), /outside the challenger's band/);
   assert.deepEqual((await accept(r, r)).acceptTerms, new Uint8Array(32));
 });
 
-test("a usable pool coin outlives the session by the renewal window and carries no asset", () => {
+test("an acceptance signs the digest of the terms it checked, and only for an order its orderer signed over them", async () => {
+  const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1);
+  const shown = await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
+  const hidden = K.orderDigest({
+    ...shown.terms, module: new Uint8Array(32).fill(7), stake: 1_000n, death: 1n,
+    worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: shown.nonce, expiry: shown.expiry,
+  });
+  const accept = (o: DuelOrder) => acceptDuel(world, o, orderer, acceptor, 9n, signer(2n), 0n);
+  await assert.rejects(accept({ ...shown, digest: hidden, orderSig: await signer(1n)(hidden) }), /the orderer's owner did not sign this order/);
+  await assert.rejects(accept({ ...shown, orderSig: await signer(2n)(shown.digest) }), /the orderer's owner did not sign this order/);
+  const a = await accept({ ...shown, digest: hidden });
+  const over = (orderDigest: Uint8Array) => K.acceptDigest({
+    worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest, acceptTerms: a.acceptTerms,
+    ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter: 9n,
+  });
+  assert.equal(schnorr.verify(a.acceptSig, over(shown.digest), acceptor.sheet.ownerKey as Uint8Array), true);
+  assert.equal(schnorr.verify(a.acceptSig, over(hidden), acceptor.sheet.ownerKey as Uint8Array), false);
+});
+
+test("an acceptance refuses a signed order whose terms orderDuel would not build: entry energy, death, another module, a dust stake, a length out of range", async () => {
+  const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1);
+  const base = (await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n))).terms;
+  const accept = async (change: Partial<K.SessionTerms>) => {
+    const terms = { ...base, ...change };
+    const digest = K.orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: 5n, expiry: 9n });
+    return acceptDuel(world, { terms, nonce: 5n, expiry: 9n, digest, orderSig: await signer(1n)(digest) }, orderer, acceptor, 9n, signer(2n), 0n);
+  };
+  const refused: [Partial<K.SessionTerms>, RegExp][] = [
+    [{ energy: 1n }, /spends no energy/],
+    [{ death: 1n }, /not a duel of this world/],
+    [{ module: new Uint8Array(32).fill(7) }, /not a duel of this world/],
+    [{ module: world.deathMatch.pkScript.slice(2), death: 1n }, /not a duel of this world/],
+    [{ stake: 1n }, /stake is neither 0 nor at least the carrier/],
+    [{ stake: K.CARRIER - 1n }, /stake is neither 0 nor at least the carrier/],
+    [{ length: BigInt(MIN_LENGTH - 1) }, /session length is outside the module's range/],
+    [{ length: BigInt(MAX_DUEL + 1) }, /session length is outside the module's range/],
+  ];
+  for (const [change, why] of refused) await assert.rejects(accept(change), why, String(Object.entries(change)));
+  assert.deepEqual((await accept({ stake: K.CARRIER, length: BigInt(MAX_DUEL) })).acceptTerms, new Uint8Array(32));
+});
+
+test("an acceptance refuses what checkOrder refuses: an orderer not idle, a nonce other than its next, an order at its expiry", async () => {
+  const busy = hero(1n, 0, 0n, 0), orderer = idle(busy), acceptor = hero(2n, 1, 0n, 1);
+  const order = await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
+  const accept = (o: Hero, now: bigint) => acceptDuel(world, order, o, acceptor, 9n, signer(2n), now);
+  await assert.rejects(accept(busy, 0n), /the orderer is not idle/);
+  await assert.rejects(accept({ ...orderer, state: { ...orderer.state, sessionNonce: 5n } }, 0n), /nonce is not the orderer's next session nonce/);
+  await assert.rejects(accept(orderer, 9n), /the order expired/);
+  assert.deepEqual((await accept(orderer, 8n)).acceptTerms, new Uint8Array(32));
+});
+
+test("a usable pool coin outlives the session by the renewal window and carries no asset; the longest-lived one is taken", () => {
   const deadline = 1_850_003_600n;
   const enough = Number(deadline) + 43_200;
   const coins = [coin({ vout: 0, expiresAt: enough - 1 }), coin({ vout: 1, expiresAt: enough, assets: [{ assetId: "aa", amount: "1" }] }), coin({ vout: 2, expiresAt: enough })];
   assert.equal(usableDuelCoin(world, coins, deadline)?.vout, 2);
   assert.equal(usableDuelCoin(world, coins.slice(0, 2), deadline), undefined);
   assert.equal(usableDuelCoin(world, [coin({ vout: 3, expiresAt: undefined })], deadline), undefined);
+  const later = coin({ vout: 4, expiresAt: enough + 60 });
+  for (const order of [[...coins, later], [later, ...coins]]) assert.equal(usableDuelCoin(world, order, deadline)?.vout, 4);
 });
 
 test("the manifest requires a duel pool window covering the renewal window and the longest duel", () => {
   const m: Manifest = { network: "regtest", operator: "o", signer: "02" + "e3".repeat(32), genesis: "41".repeat(32), publisher: "aa".repeat(32), renewWindow: 100, lanes: [],
-    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 100 + 2 * MAX_HUNT }, duel: { poolWindow: 100 + MAX_DUEL } };
+    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 100 + 2 * MAX_HUNT }, duel: { poolWindow: 100 + MAX_DUEL }, deathMatch: { poolWindow: 100 + MAX_DUEL } };
   const json = JSON.parse(serializeManifest(m));
   assert.deepEqual(parseManifest(json), m);
   assert.throws(() => parseManifest({ ...json, duel: { poolWindow: 99 + MAX_DUEL } }), /manifest.duel.poolWindow/);

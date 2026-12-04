@@ -1,4 +1,6 @@
 import { hex } from "@scure/base";
+import { schnorr } from "@noble/curves/secp256k1.js";
+import { concatBytes } from "@noble/hashes/utils.js";
 import { arkade, asset, getNetwork, networks, type ArkProvider, type IndexerProvider, type NetworkName } from "@arkade-os/sdk";
 import { EVMNET, publicKeyFields } from "@arkade/beacon";
 import heroArtifact from "../../contracts/artifacts/hero.json" with { type: "json" };
@@ -8,6 +10,7 @@ import vaultArtifact from "../../contracts/artifacts/genesis_vault.json" with { 
 import fundArtifact from "../../contracts/artifacts/fund.json" with { type: "json" };
 import wildsArtifact from "../../contracts/artifacts/wilds.json" with { type: "json" };
 import duelArtifact from "../../contracts/artifacts/duel.json" with { type: "json" };
+import deathMatchArtifact from "../../contracts/artifacts/death_match.json" with { type: "json" };
 import { heroConstants, heroOutput, serialBytes, type LaneConstants } from "./address.ts";
 import { serialOf } from "./kernel.ts";
 import { validateRenewWindow, validateStockWindow, type Manifest } from "./manifest.ts";
@@ -39,6 +42,7 @@ export interface World {
   readonly vault: Contract;
   readonly wilds: Contract;
   readonly duel: Contract;
+  readonly deathMatch: Contract;
   readonly heroConstants: LaneConstants;
   readonly client: arkade.Arkade;
   readonly operator: ArkProvider;
@@ -57,11 +61,35 @@ export function functionHash(c: Contract, fn: string): Uint8Array {
   return arkade.arkadeScriptHash(script);
 }
 
+type OfferPieces = Record<"offerPre" | "offerMid" | "offerSuf", Uint8Array>;
+
+const offerHash = (p: OfferPieces, key: Uint8Array, program: Uint8Array) =>
+  arkade.arkadeScriptHash(concatBytes(p.offerPre, key, p.offerMid, program, p.offerSuf));
+
+/** Offer.summon either side of its owner's key and program, as MintLane splices them; they must rebuild three owners' hashes. */
+function offerPieces(offerAt: (key: Uint8Array, program: Uint8Array) => Contract): OfferPieces {
+  const owners = [1, 3, 5].map((n) => [schnorr.getPublicKey(new Uint8Array(32).fill(n)), schnorr.getPublicKey(new Uint8Array(32).fill(n + 1))] as const);
+  const [key, program] = owners[0]!;
+  const script = hex.encode(offerAt(key, program).vtxoScript.functionByName("summon")?.arkadeScript ?? new Uint8Array());
+  const once = (b: Uint8Array) => {
+    const i = script.indexOf(hex.encode(b));
+    return i % 2 === 0 && script.lastIndexOf(hex.encode(b)) === i ? i : -1;
+  };
+  const i = once(key), j = once(program);
+  if (i < 0 || j < i + 64) throw new Error("Offer.summon must hold its owner's key, then program, once each");
+  const pieces = { offerPre: hex.decode(script.slice(0, i)), offerMid: hex.decode(script.slice(i + 64, j)), offerSuf: hex.decode(script.slice(j + 64)) };
+  for (const [k, q] of owners) {
+    if (hex.encode(functionHash(offerAt(k, q), "summon")) !== hex.encode(offerHash(pieces, k, q))) throw new Error("Offer.summon's pieces depend on the owner");
+  }
+  return pieces;
+}
+
 const COMMITTED: Programs = { hero: program(heroArtifact), lane: program(laneArtifact), offer: program(offerArtifact), vault: program(vaultArtifact) };
 const WILDS = program(wildsArtifact);
 export const programsOf = (deps: Deps): Programs => deps.programs ?? COMMITTED;
 const FUND = program(fundArtifact);
 const DUEL = program(duelArtifact);
+const DEATH_MATCH = program(deathMatchArtifact);
 
 /** With a network, addresses are built for it, and an operator that names another is refused. */
 export async function connect(deps: Deps, network?: string) {
@@ -126,12 +154,20 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
     return c;
   };
 
+  const offerAt = (ownerKey: Uint8Array, ownerProgram: Uint8Array) => client.contract(p.offer, { heroAsset, ownerKey, ownerProgram });
+  const pieces = offerPieces(offerAt);
+  const offer = (ownerKey: Uint8Array, ownerProgram: Uint8Array) => {
+    const c = offerAt(ownerKey, ownerProgram);
+    if (hex.encode(functionHash(c, "summon")) !== hex.encode(offerHash(pieces, ownerKey, ownerProgram))) throw new Error("Offer summon hash differs from the lane's pieces");
+    return c;
+  };
+
   const publisher = hex.decode(manifest.publisher);
   const lanes = new Map(manifest.lanes.map((l) => [l.id, client.contract(p.lane, {
     heroAsset, heroCtrl: assetArg(assets.heroCtrl), seqAsset, gen0Asset: assetArg(assets.gen0),
     worldId, laneId: l.id, seqSupply: l.seqSupply, treasury: hex.decode(l.treasury), price: l.price, publisher,
     beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), ...constants,
-    breedHash, breedPrice: l.breedPrice,
+    breedHash, breedPrice: l.breedPrice, ...pieces,
   })]));
   const lane = (id: bigint) => {
     const c = lanes.get(id);
@@ -144,13 +180,16 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
   });
 
   return {
-    manifest, worldId, assets, hero, heroScript, lane, wilds,
-    offer: (ownerKey, ownerProgram) => client.contract(p.offer, { heroAsset, ownerKey, ownerProgram }),
+    manifest, worldId, assets, hero, heroScript, lane, wilds, offer,
     fund: (ownerKey) => client.contract(FUND, { heroAsset, ownerKey }),
     vault: client.contract(p.vault, { publisherKey: publisher }),
     duel: client.contract(DUEL, {
       heroAsset, worldId, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
       renewWindow, poolWindow: BigInt(manifest.duel.poolWindow), publisher,
+    }),
+    deathMatch: client.contract(DEATH_MATCH, {
+      heroAsset, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
+      renewWindow, poolWindow: BigInt(manifest.deathMatch.poolWindow), publisher,
     }),
     heroConstants: constants, client, operator: deps.operator, indexer: deps.indexer,
   };

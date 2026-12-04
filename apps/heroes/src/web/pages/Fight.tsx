@@ -1,16 +1,25 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { hex } from "@scure/base";
 import { F, K, PATTERNS, block, critOf, dodgeOf, ringPct, type Art, type FighterState, type Side } from "../../engine/fight.ts";
 import { COMMON, ELEMENTS } from "../../engine/genome.ts";
-import { fightPath, parseFightLink, type FightLink } from "../fight-link.ts";
-import { replay, type Corner, type FightReplay, type Round } from "../fight-replay.ts";
+import type { Hero } from "../../world/ledger.ts";
+import { fightPath, parseFightLink, type FightLink, type HeroSide, type WildSide } from "../fight-link.ts";
+import { PACE, outcome, replay, type Corner, type FightReplay, type Kind, type Line, type Round } from "../fight-replay.ts";
 import { Creature } from "../render/Creature.tsx";
-import { tierName } from "../ui/HeroCard.tsx";
+import { GameContext } from "../state.ts";
+import { serialLabel, tierName } from "../ui/HeroCard.tsx";
+import { genomeOf } from "./Summon.tsx";
 import "./Fight.css";
 
 const SIDES = ["A", "B"] as const;
-const SPEEDS = [["Slow", 1600], ["Normal", 900], ["Fast", 400]] as const;
+const SPEEDS = [["Slow", 2], ["Normal", 1], ["Fast", 0.5]] as const;
 const ROLLS = ["dodge", "variance", "crit", "stun"] as const;
+// The stage is blank this long between two events, so the next event's animations start over.
+const GAP = 120;
+const CALLOUTS: Partial<Record<Kind, string>> = { crit: "Critical hit", dodge: "Dodged", stunned: "Stunned", burn: "Burn" };
+const NO_HEROES: readonly Hero[] = [];
+const unwatched = () => () => {};
+const foe = (s: Side): Side => (s === 0 ? 1 : 0);
 
 export function Fight({ route }: { route: string }) {
   const link = useMemo(() => parseFightLink(route), [route]);
@@ -26,33 +35,74 @@ export function Fight({ route }: { route: string }) {
   return <Replay link={link} />;
 }
 
+/** The serial of the viewer's hatched hero that fights as `side`; a link names its fighters by genome only. */
+function ownerOf(heroes: readonly Hero[], side: HeroSide | WildSide): bigint | undefined {
+  if (!("genome" in side)) return undefined;
+  const want = hex.encode(side.genome);
+  return heroes.find((h) => {
+    const g = genomeOf(h);
+    return g !== null && hex.encode(g) === want;
+  })?.serial;
+}
+
+/** The heroes the open wallet holds, or none while no wallet is open. */
+function useHeroes(): readonly Hero[] {
+  const game = useContext(GameContext);
+  return useSyncExternalStore(game ? game.subscribe : unwatched, () => game?.snapshot.heroes ?? NO_HEROES);
+}
+
 function Replay({ link }: { link: FightLink }) {
   const r = useMemo(() => replay(link), [link]);
-  const end = r.rounds.length;
-  const [pos, setPos] = useState(() => (matchMedia("(prefers-reduced-motion: reduce)").matches ? end : 0));
+  const heroes = useHeroes();
+  const ownerA = useMemo(() => ownerOf(heroes, link.a), [heroes, link]);
+  const ownerB = useMemo(() => ownerOf(heroes, link.b), [heroes, link]);
+  const out = outcome(r, [ownerA !== undefined, ownerB !== undefined]);
+  const { lines, ends } = useMemo(() => {
+    let n = 0;
+    return { lines: r.rounds.flatMap((round) => round.lines), ends: r.rounds.map((round) => (n += round.lines.length)) };
+  }, [r]);
+  // Frames: 0 is the start, frame n shows lines 1..n, then the K.O. or the decision, then the end.
+  const total = lines.length, closing = total + 1, end = total + 2;
+  const [still] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [frame, setFrame] = useState(still ? end : 0);
+  const [staged, setStaged] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
 
   useEffect(() => {
     if (!playing) return;
-    if (pos >= end) {
+    if (frame === end) {
       setPlaying(false);
       return;
     }
-    const t = setTimeout(() => setPos(pos + 1), SPEEDS[speed]![1]);
+    const pace = frame === 0 ? 0 : frame <= total ? PACE[lines[frame - 1]!.kind] : PACE[r.over ? "ko" : "decision"];
+    const t = staged
+      ? setTimeout(() => setStaged(false), pace * SPEEDS[speed]![1])
+      : setTimeout(() => {
+        setFrame(frame + 1);
+        setStaged(true);
+      }, frame === 0 ? 0 : GAP);
     return () => clearTimeout(t);
-  }, [playing, pos, end, speed]);
+  }, [playing, staged, frame, speed, end, total, lines, r]);
 
-  const to = (p: number) => {
+  const stops = [0, ...ends.slice(0, -1), end];
+  const to = (f: number) => {
     setPlaying(false);
-    setPos(p);
+    setStaged(false);
+    setFrame(f);
   };
   const play = () => {
     if (playing) return setPlaying(false);
-    if (pos === end) setPos(0);
+    if (frame === end) to(0);
     setPlaying(true);
   };
-  const now = pos ? r.rounds[pos - 1]!.state : null;
+  const shown = Math.min(frame, total);
+  const touched = shown && ends.findIndex((n) => n >= shown) + 1;
+  const done = ends.filter((n) => n <= shown).length;
+  const now = done ? r.rounds[done - 1]!.state : null;
+  const hp = shown ? lines[shown - 1]!.hp : [r.corners[0].block.hp, r.corners[1].block.hp] as const;
+  const beat = staged && !still && frame >= 1 && frame <= total ? lines[frame - 1] : undefined;
+  const fallen = r.over && frame >= closing ? foe(r.winner) : undefined;
   const names = [r.corners[0].name, r.corners[1].name] as const;
 
   return (
@@ -62,16 +112,31 @@ function Replay({ link }: { link: FightLink }) {
         <span className="chip">up to {link.rounds} rounds</span>
       </header>
       <section className="card" aria-label="The fight">
-        <div className="corners">
-          {r.corners.map((c, s) => <CornerView key={s} c={c} side={s as Side} now={now ? now[s]! : null} />)}
+        <div className="ring">
+          {r.corners.map((c, s) => (
+            <Frame key={s} c={c} side={s as Side} beat={beat} at={frame} fallen={fallen === s} won={frame === end && r.winner === s} />
+          ))}
+          <div className="callouts" aria-hidden="true">
+            {beat && <span key={frame} className={`callout ${beat.kind}`} data-testid="callout">{CALLOUTS[beat.kind] ?? beat.art}</span>}
+            {staged && !still && frame === closing && !r.over && <span className="callout" data-testid="callout">Decision</span>}
+            {frame === end && <span className={`callout headline ${out.you ?? ""}`} data-testid="headline">{out.headline}</span>}
+          </div>
+          {beat?.kind === "crit" && <i key={frame} className="shock" aria-hidden="true" />}
         </div>
-        <p className="hud round-at">{pos ? `Round ${pos} of ${end}` : "Before round 1"}</p>
+        <div className="corners">
+          {r.corners.map((c, s) => (
+            <CornerView key={s} c={c} side={s as Side} hp={hp[s]!} now={now ? now[s]! : null} serial={s ? ownerB : ownerA} />
+          ))}
+        </div>
+        <p className="hud round-at">
+          {frame === end ? `Finished after round ${r.rounds.length}` : touched ? `Round ${touched} of ${r.rounds.length}` : "Before round 1"}
+        </p>
         <div className="btn-row">
-          <Control off={pos === 0} onClick={() => to(0)}>Restart</Control>
-          <Control off={pos === 0} onClick={() => to(pos - 1)}>Step back</Control>
+          <Control off={frame === 0} onClick={() => to(0)}>Restart</Control>
+          <Control off={frame === 0} onClick={() => to(stops.findLast((f) => f < frame) ?? 0)}>Step back</Control>
           <button type="button" className="btn primary" onClick={play}>{playing ? "Pause" : "Play"}</button>
-          <Control off={pos === end} onClick={() => to(pos + 1)}>Step forward</Control>
-          <Control off={pos === end} onClick={() => to(end)}>Jump to the end</Control>
+          <Control off={frame === end} onClick={() => to(stops.find((f) => f > frame) ?? end)}>Step forward</Control>
+          <Control off={frame === end} onClick={() => to(end)}>Jump to the end</Control>
         </div>
         <div className="btn-row" role="group" aria-labelledby="speed-label">
           <span id="speed-label" className="hud">Speed</span>
@@ -81,14 +146,14 @@ function Replay({ link }: { link: FightLink }) {
         </div>
         <div className="fight-log" role="log" aria-live="polite" aria-label="Round log">
           <ol>
-            {r.rounds.slice(0, pos).map((round) => (
+            {r.rounds.slice(0, touched).map((round, j) => (
               <li key={round.round} data-testid="log-round">
                 <h3 className="hud">Round {round.round + 1} · {names[round.first]} acts first</h3>
-                <ul>{round.lines.map((line, i) => <li key={i}>{line.text}</li>)}</ul>
+                <ul>{round.lines.slice(0, shown - (j ? ends[j - 1]! : 0)).map((line, i) => <li key={i}>{line.text}</li>)}</ul>
               </li>
             ))}
           </ol>
-          {pos === end && <p className="status-line fight-verdict" data-testid="fight-verdict"><span className="dot ok" />{r.verdict}</p>}
+          {frame === end && <p className="status-line fight-verdict" data-testid="fight-verdict"><span className={out.you === "lost" ? "dot bad" : "dot ok"} />{out.line}</p>}
         </div>
       </section>
       <div className="grid two">
@@ -105,17 +170,36 @@ function Control({ off, onClick, children }: { off: boolean; onClick: () => void
   return <button type="button" className="btn" aria-disabled={off} onClick={off ? undefined : onClick}>{children}</button>;
 }
 
-function CornerView({ c, side, now }: { c: Corner; side: Side; now: FighterState | null }) {
-  const hp = now ? now.hp : c.block.hp;
+const sideClass = (side: Side) => `side-${SIDES[side].toLowerCase()}`;
+
+/** A fighter's portrait: the effects of the event on stage, then the K.O. or the win once the fight is decided. */
+function Frame({ c, side, beat, at, fallen, won }: { c: Corner; side: Side; beat: Line | undefined; at: number; fallen: boolean; won: boolean }) {
+  const kind = beat?.kind, mine = beat?.who === side;
+  const acts = mine && (kind === "hit" || kind === "crit" || kind === "dodge");
+  const struck = kind === "burn" ? mine : !mine && (kind === "hit" || kind === "crit");
+  const fx = [acts && "act", struck && "hit", struck && kind === "crit" && "crit", !mine && kind === "dodge" && "dodge", fallen && "ko", won && "win"];
+  return (
+    <div className={["frame", sideClass(side), ...fx].filter(Boolean).join(" ")}>
+      <Creature genome={c.genome} label={c.title} />
+      {struck && beat?.dmg ? <span key={at} className={`dmg ${kind}`} aria-hidden="true">−{beat.dmg}</span> : null}
+      {acts && beat?.heal ? <span key={at} className="heal" aria-hidden="true">+{beat.heal}</span> : null}
+      {fallen && <span className="ko-mark" data-testid="ko" aria-hidden="true">K.O.</span>}
+    </div>
+  );
+}
+
+function CornerView({ c, side, hp, now, serial }: { c: Corner; side: Side; hp: number; now: FighterState | null; serial: bigint | undefined }) {
   const marks = [
     now && now.burn > 0 && `Burning, ${now.burn} round${now.burn === 1 ? "" : "s"} left`,
     now && now.shield > 0 && "Shielded",
     now && now.stun > 0 && "Stunned",
   ].filter((m): m is string => typeof m === "string");
   return (
-    <div className="corner">
-      <Creature genome={c.genome} label={c.title} />
-      <span className="hud">Side {SIDES[side]}</span>
+    <div className={`corner ${sideClass(side)}`}>
+      <p className="corner-tags">
+        <span className="side-tag">Side {SIDES[side]}</span>
+        {serial !== undefined && <span className="chip mine">Your hero {serialLabel(serial)}</span>}
+      </p>
       <h2>{c.title}</h2>
       <div className="hp-bar" aria-hidden="true"><span style={{ width: `${(100 * hp) / c.block.hp}%` }} /></div>
       <p className="hp-num mono"><b data-testid={`hp-${SIDES[side].toLowerCase()}`}>{hp}</b> / {c.block.hp} hit points</p>

@@ -1,24 +1,30 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { schnorr } from "@noble/curves/secp256k1.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { concatBytes } from "@noble/hashes/utils.js";
 import { base64, hex } from "@scure/base";
 import { CSVMultisigTapscript, Extension, Transaction, asset, type ExtensionPacket } from "@arkade-os/sdk";
-import { EVMNET, EVMNET_RELAYS, roundAt } from "@arkade/beacon";
-import { Sheet, State, encode } from "@arkade/packet-state";
+import { EVMNET, EVMNET_RELAYS, roundAt, timeOfRound } from "@arkade/beacon";
+import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
+import { gen0Genome } from "../engine/genome.ts";
 import { encodeDestination, signCard } from "../world/card.ts";
+import { DUEL_LEAD, duelTerms } from "../world/duel.ts";
 import { planManifest } from "../world/genesis.ts";
-import { BASE, CARRIER, eggSheet, eggState } from "../world/kernel.ts";
+import { BASE, CARRIER, LANE_FLOOR, OFFER_FLOOR, cleared, eggSheet, eggState, entered, entryRoll, serialOf, sessionId } from "../world/kernel.ts";
 import { serializeManifest } from "../world/manifest.ts";
-import { connect, openWorld, programsOf, type Deps } from "../world/world.ts";
+import { connect, openWorld, programsOf, type Deps, type World } from "../world/world.ts";
 import { bindKey, signBind } from "../../test/bind-signature.ts";
 import { start } from "./server.ts";
 
 const realFetch = globalThis.fetch;
+const GRACE_MS = 5_000;
+const DRAND = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8")) as { round: number; signature: string };
 
 interface Vtxo {
   readonly outpoint: { readonly txid: string; readonly vout: number };
@@ -27,6 +33,7 @@ interface Vtxo {
   readonly assets?: readonly { readonly assetId: string; readonly amount: string }[];
   readonly arkTxid?: string;
   isSpent?: boolean;
+  expiresAt?: string | undefined;
 }
 type Line = Record<string, unknown> & { step?: string; error?: string };
 
@@ -90,7 +97,7 @@ async function operator(t: TestContext) {
   const add = (tx: Transaction, extra: Partial<Vtxo> = {}): Vtxo => {
     txs.set(tx.id, base64.encode(tx.toPSBT()));
     const out = tx.getOutput(0);
-    const c: Vtxo = { outpoint: { txid: tx.id, vout: 0 }, amount: String(out.amount), script: hex.encode(out.script!), ...extra };
+    const c: Vtxo = { outpoint: { txid: tx.id, vout: 0 }, amount: String(out.amount), script: hex.encode(out.script!), expiresAt: String(nowSeconds() + 86_400), ...extra };
     coins.push(c);
     return c;
   };
@@ -115,8 +122,10 @@ async function operator(t: TestContext) {
 
   const fail = new Set<string>();
   const before = new Map<string, () => unknown>();
+  const relay = { body: {} as unknown };
   const requests: { kind: string; url: URL }[] = [];
   const submitted: { tx: Transaction; spent: string[] }[] = [];
+  const intents: Transaction[] = [];
   const unexpected: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -126,7 +135,7 @@ async function operator(t: TestContext) {
       return fail.has(kind) ? unavailable() : Response.json(body());
     };
     const q = u.searchParams;
-    if (EVMNET_RELAYS.some((r) => u.href.startsWith(r))) return reply("relay", () => ({}));
+    if (EVMNET_RELAYS.some((r) => u.href.startsWith(r))) return reply("relay", () => relay.body);
     if (u.origin === url && u.pathname === "/v1/info") return reply("info", () => info);
     const one = u.pathname.match(/^\/v1\/indexer\/virtualTx\/([0-9a-f]{64})$/)?.[1];
     if (u.origin === url && one && txs.has(one)) return reply(`tx ${one}`, () => ({ txs: [txs.get(one)] }));
@@ -135,7 +144,8 @@ async function operator(t: TestContext) {
     if (u.origin === url && u.pathname === "/v1/indexer/vtxos") {
       const outpoints = q.getAll("outpoints"), scripts = q.getAll("scripts"), assetId = q.get("assetIds");
       const spendable = (c: Vtxo) => q.get("spendableOnly") !== "true" || !c.isSpent;
-      if (outpoints.length) return reply("outpoint", () => ({ vtxos: coins.filter((c) => outpoints.includes(`${c.outpoint.txid}:${c.outpoint.vout}`)) }));
+      const wire = (c: Vtxo) => ({ createdAt: "0", expiresAt: null, isPreconfirmed: true, isSwept: false, isUnrolled: false, commitmentTxids: [], ...c, isSpent: c.isSpent === true });
+      if (outpoints.length) return reply("outpoint", () => ({ vtxos: coins.filter((c) => outpoints.includes(`${c.outpoint.txid}:${c.outpoint.vout}`)).map(wire) }));
       if (scripts.length) return reply("offers", () => ({ vtxos: coins.filter((c) => scripts.includes(c.script) && spendable(c)) }));
       if (assetId && q.get("pendingOnly") === "true") return reply("pending", () => ({ vtxos: [] }));
       if (assetId && q.get("spendableOnly") === "true") {
@@ -143,6 +153,7 @@ async function operator(t: TestContext) {
       }
     }
     if (u.origin === url && init?.method === "POST" && u.pathname === "/v1/tx/submit") {
+      if (fail.has("submit")) return reply("submit", () => ({}));
       const body = JSON.parse(String(init.body)) as { signedArkTx: string; checkpointTxs: string[] };
       const tx = Transaction.fromPSBT(base64.decode(body.signedArkTx));
       const spent = body.checkpointTxs.map((c) => Transaction.fromPSBT(base64.decode(c)).getInput(0)).map((i) => `${hex.encode(i.txid!)}:${i.index}`);
@@ -151,6 +162,15 @@ async function operator(t: TestContext) {
       return reply("submit", () => ({ arkTxid: tx.id, finalArkTx: body.signedArkTx, signedCheckpointTxs: body.checkpointTxs }));
     }
     if (u.origin === url && init?.method === "POST" && u.pathname === "/v1/tx/finalize") return reply("finalize", () => ({}));
+    if (u.origin === url && u.pathname === "/v1/batch/events") {
+      requests.push({ kind: "events", url: u });
+      return unavailable();
+    }
+    if (u.origin === url && init?.method === "POST" && u.pathname === "/v1/batch/registerIntent") {
+      requests.push({ kind: "intent", url: u });
+      intents.push(Transaction.fromPSBT(base64.decode((JSON.parse(String(init.body)) as { intent: { proof: string } }).intent.proof)));
+      return new Response("no batch in this test", { status: 400 });
+    }
     unexpected.push(`${init?.method ?? "GET"} ${u.href}`);
     return new Response("unexpected request", { status: 500 });
   });
@@ -177,10 +197,10 @@ async function operator(t: TestContext) {
     return { status: res.status, stale: res.headers.get("x-heroes-stale"), body: (await res.json()) as Record<string, unknown> };
   };
   return {
-    manifest, world, lanes, coins, fail, before, requests, submitted, unexpected, logs, add, stop, call,
+    manifest, world, lanes, coins, fail, before, relay, requests, submitted, intents, unexpected, logs, add, stop, call,
     count: (kind: string) => requests.filter((r) => r.kind === kind).length,
-    async start(tickMs = 20) {
-      server = await start({ manifest: manifestFile, db, port: 0, tickMs });
+    async start(tickMs = 20, publisherKey?: string) {
+      server = await start({ manifest: manifestFile, db, port: 0, tickMs, publisherKey });
     },
     ready: () => until("ready", async () => (await call("/api/ready")).status === 200),
     watched: () => {
@@ -206,8 +226,39 @@ async function operator(t: TestContext) {
       ];
       return add(paying(world.heroScript(BASE), CARRIER, 20, packets), { assets: [{ assetId: world.assets.hero, amount: BASE.toString() }] });
     },
+    /** One transaction holding these heroes at outputs 0.., with their records in that order. */
+    session(heroes: readonly { sheet: RecordData; state: RecordData }[], rolls: readonly RecordData[], seed: number): Vtxo[] {
+      const serials = heroes.map((h) => h.sheet.serial as bigint);
+      const packet = (type: number, records: Uint8Array[]) => ({ type: () => type, serialize: () => concatBytes(...records) });
+      const tx = new Transaction();
+      tx.addInput({ txid: new Uint8Array(32).fill(seed), index: 0 });
+      for (const s of serials) tx.addOutput({ script: world.heroScript(s), amount: CARRIER });
+      tx.addOutput(Extension.create([
+        packet(Sheet.type, heroes.map((h) => encode(Sheet, h.sheet))), packet(State.type, heroes.map((h) => encode(State, h.state))),
+        packet(Roll.type, rolls.map((r) => encode(Roll, r))),
+        Packet.create([AssetGroup.create(asset.AssetId.fromString(world.assets.hero), null,
+          [asset.AssetInput.create(0, serials.reduce((a, b) => a + b))], serials.map((s, vout) => AssetOutput.create(vout, s)), [])]),
+      ]).txOut());
+      txs.set(tx.id, base64.encode(tx.toPSBT()));
+      return serials.map((s, vout) => {
+        const c: Vtxo = { outpoint: { txid: tx.id, vout }, amount: String(CARRIER), script: hex.encode(world.heroScript(s)), assets: [{ assetId: world.assets.hero, amount: s.toString() }] };
+        coins.push(c);
+        return c;
+      });
+    },
   };
 }
+
+function entrant(world: World, serial: bigint, s: { module: Uint8Array; t: bigint; length: bigint; partner?: bigint; sid?: Uint8Array }) {
+  const state = entered({ ...eggState(serial, 0n), mode: Mode.IDLE }, {
+    module: s.module, stake: 0n, death: 0n, energy: 0n, length: s.length, terms: new Uint8Array(32), t: s.t, value: CARRIER,
+    seq: 1n, sessionNonce: 1n, sessionId: s.sid ?? sessionId(serial, 1n), partner: s.partner ?? 0n,
+  });
+  return { sheet: { ...eggSheet(serial, keyOf(70), keyOf(71)), genome: gen0Genome(sha256(world.heroScript(serial))) }, state };
+}
+
+const outpointOf = (c: Vtxo) => `${c.outpoint.txid}:${c.outpoint.vout}`;
+const packetOf = (tx: Transaction, type: number) => Extension.fromTx(tx).getPackets().find((p) => p.type() === type)!.serialize();
 
 /** Waits until `later` kinds were all requested after the first request of `failed` made from now on. */
 async function after(f: Awaited<ReturnType<typeof operator>>, failed: string, later: readonly string[]) {
@@ -233,6 +284,52 @@ test("a coin at a watched address is summoned on the lane its value matches, whi
   const at = (c: Vtxo) => `${c.outpoint.txid}:${c.outpoint.vout}`;
   assert.deepEqual(spent, [at(f.lanes[0]!), at(offer)]);
   assert.equal(tx.getOutput(2).amount, lane.price);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("an offer within OFFER_FLOOR plus a minute of expiry, or of unknown expiry, is skipped and logged once with its expiry; a fresh one is summoned", async (t) => {
+  const f = await operator(t);
+  await f.start();
+  await f.ready();
+  const d = await f.destination(60);
+  const cost = f.manifest.lanes[0]!.price + CARRIER;
+  const near = f.add(paying(d.script, cost, 32), { expiresAt: String(nowSeconds() + OFFER_FLOOR + 60) });
+  const unknown = f.add(paying(d.script, cost, 33), { expiresAt: undefined });
+  assert.equal((await f.call("/api/offers", { destination: d.text, lane: "0" })).status, 200);
+  const at = (c: Vtxo) => `${c.outpoint.txid}:${c.outpoint.vout}`;
+  const lines = (c: Vtxo) => f.logs.filter((l) => l.offer === at(c) && l.skipped);
+  await until("both offers skipped", () => lines(near).length > 0 && lines(unknown).length > 0);
+  const n = f.count("offers");
+  await until("two more offer scans", () => f.count("offers") >= n + 2);
+  assert.deepEqual([lines(near).map((l) => l.expiresAt), lines(unknown).map((l) => l.expiresAt)], [[Number(near.expiresAt)], [null]]);
+  assert.equal(f.submitted.length, 0);
+  const fresh = f.add(paying(d.script, cost, 34));
+  await until("a summon", () => f.submitted.length > 0);
+  await f.stop();
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[at(f.lanes[0]!), at(fresh)]]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("no summon is built while the lane coin is within LANE_FLOOR plus a minute of expiry, and that coin is logged once", async (t) => {
+  const f = await operator(t);
+  const lane = f.lanes[0]!;
+  lane.expiresAt = String(nowSeconds() + LANE_FLOOR + 60);
+  await f.start();
+  await f.ready();
+  const d = await f.destination(60);
+  const offer = f.add(paying(d.script, f.manifest.lanes[0]!.price + CARRIER, 35));
+  assert.equal((await f.call("/api/offers", { destination: d.text, lane: "0" })).status, 200);
+  const at = (c: Vtxo) => `${c.outpoint.txid}:${c.outpoint.vout}`;
+  const lines = () => f.logs.filter((l) => l.laneCoin === at(lane));
+  await until("the lane skipped", () => lines().length > 0);
+  const n = f.count("offers");
+  await until("two more offer scans", () => f.count("offers") >= n + 2);
+  assert.deepEqual(lines().map((l) => l.expiresAt), [Number(lane.expiresAt)]);
+  assert.equal(f.submitted.length, 0);
+  lane.expiresAt = String(nowSeconds() + 86_400);
+  await until("a summon", () => f.submitted.length > 0);
+  await f.stop();
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[at(lane), at(offer)]]);
   assert.deepEqual(f.unexpected, []);
 });
 
@@ -383,5 +480,105 @@ test("a watch is removed once its address has had no unspent coin for 24 hours s
   t.mock.timers.tick(1);
   await until("the last watch removed", () => f.watched().length === 0);
   await f.stop();
+  assert.deepEqual(f.unexpected, []);
+});
+
+const ticks = async (f: Awaited<ReturnType<typeof operator>>, n: number) => {
+  const from = f.count("heroes");
+  await until(`${n} more ticks`, () => f.count("heroes") >= from + n);
+};
+
+test("without a publisher key the server says so once, and ready carries it as a warning, not a blocker; nothing is renewed", async (t) => {
+  const f = await operator(t);
+  await f.start();
+  await f.ready();
+  await ticks(f, 3);
+  const ready = await f.call("/api/ready");
+  await f.stop();
+  const said = f.logs.filter((l) => l.step === "renew");
+  assert.equal(said.length, 1);
+  assert.match(String(said[0]!.warning), /^no publisher key: /);
+  assert.deepEqual([ready.status, ready.body], [200, { ready: true, warnings: [said[0]!.warning] }]);
+  assert.equal(f.count("intent"), 0);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("with the publisher key each due lane, stock and pool coin gets its own intent, logged by outpoint, retried no sooner than a minute; the key shows nowhere", async (t) => {
+  const f = await operator(t);
+  const stock = f.add(paying(f.world.wilds.pkScript, 11_220n, 40), { assets: [{ assetId: f.manifest.wilds.trophy, amount: "100" }] });
+  const pool = f.add(paying(f.world.duel.pkScript, CARRIER, 41));
+  // The operator lists no expiry for these, and a coin of unknown expiry is due.
+  for (const c of [...f.lanes, stock, pool]) delete c.expiresAt;
+  const key = "02".repeat(32);
+  await f.start(20, key);
+  await f.ready();
+  const ready = await f.call("/api/ready");
+  const due = [...f.lanes, stock, pool].map((c) => `${c.outpoint.txid}:${c.outpoint.vout}`);
+  const renewals = () => f.logs.filter((l) => l.step === "renew");
+  await until("a renewal logged for each coin", () => renewals().length >= due.length);
+  await ticks(f, 3);
+  await f.stop();
+  assert.equal(ready.body.warnings, undefined);
+  assert.deepEqual(renewals().map((l) => [l.coin, l.kind]).sort(), due.map((c, i) => [c, ["lane", "lane", "stock", "pool"][i]]).sort());
+  assert.ok(renewals().every((l) => l.refused === "Failed to register intent: no batch in this test"), JSON.stringify(renewals()));
+  assert.deepEqual(f.intents.map((p) => `${hex.encode(p.getInput(1).txid!)}:${p.getInput(1).index}`).sort(), [...due].sort());
+  for (const shown of [JSON.stringify(f.logs), JSON.stringify(ready.body)]) assert.ok(!shown.toLowerCase().includes(key));
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("a session past its deadline is aborted a page's grace after the server finds the step; a refusal is logged and retried 30 s on", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  const serial = serialOf(0n, 1n);
+  const hero = entrant(f.world, serial, { module: f.world.wilds.pkScript.slice(2), t: BigInt(nowSeconds() - 200), length: 100n });
+  const [c] = f.session([hero], [entryRoll(serial, 0, new Uint8Array(32))], 40);
+  const keeps = () => f.logs.filter((l) => l.step === "keep");
+  await f.start();
+  await f.ready();
+  await ticks(f, 3);
+  assert.deepEqual([f.submitted.length, keeps()], [0, []]);
+  f.fail.add("submit");
+  t.mock.timers.tick(GRACE_MS);
+  await until("a refusal", () => keeps().length > 0);
+  assert.deepEqual([keeps()[0]!.fn, keeps()[0]!.serials, typeof keeps()[0]!.refused], ["abort", [serial.toString()], "string"]);
+  f.fail.delete("submit");
+  await ticks(f, 3);
+  assert.deepEqual([f.submitted.length, keeps().length], [0, 1], "a refused step waits 30 s");
+  t.mock.timers.tick(30_000);
+  await until("the abort", () => f.submitted.length > 0);
+  await f.stop();
+  const { tx, spent } = f.submitted[0]!;
+  assert.deepEqual(spent, [outpointOf(c!)]);
+  assert.equal(hex.encode(tx.getOutput(0).script!), c!.script);
+  assert.deepEqual(decode(State, packetOf(tx, State.type)), cleared(hero.state));
+  assert.deepEqual(keeps().filter((l) => l.arkTxid).map((l) => [l.fn, l.arkTxid]), [["abort", tx.id]]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("each tick decides every session once: a duel's pair is revealed in one step with its round's beacon, beside another session's abort", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  f.relay.body = DRAND;
+  const now = nowSeconds();
+  const [a, b, lone] = [serialOf(0n, 2n), serialOf(0n, 3n), serialOf(0n, 4n)];
+  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
+    module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
+  });
+  const pair = f.session([duelist(a, b), duelist(b, a)], [entryRoll(a, 0, duelTerms(0, 0xffff_ffff)), entryRoll(b, 1, new Uint8Array(32))], 41);
+  const pool = f.add(paying(f.world.duel.pkScript, CARRIER, 42), { expiresAt: String(now + 3_600 + f.manifest.renewWindow) });
+  const [alone] = f.session([entrant(f.world, lone, { module: f.world.wilds.pkScript.slice(2), t: BigInt(now - 200), length: 100n })],
+    [entryRoll(lone, 0, new Uint8Array(32))], 43);
+  await f.start();
+  await f.ready();
+  await ticks(f, 3);
+  assert.equal(f.submitted.length, 0);
+  t.mock.timers.tick(GRACE_MS);
+  await until("two steps", () => f.submitted.length >= 2);
+  await ticks(f, 3);
+  await f.stop();
+  assert.deepEqual(f.logs.filter((l) => l.step === "keep" && l.arkTxid).map((l) => l.fn).sort(), ["abort", "reveal"]);
+  assert.deepEqual(f.submitted.map((s) => s.spent.join(" ")).sort(), [[pool, ...pair].map(outpointOf).join(" "), outpointOf(alone!)].sort());
+  assert.ok(f.requests.some((r) => r.kind === "relay" && r.url.pathname.endsWith(`/public/${DRAND.round}`)));
   assert.deepEqual(f.unexpected, []);
 });

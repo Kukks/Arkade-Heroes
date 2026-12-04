@@ -135,7 +135,7 @@ try {
     const bad = await open(ctx, `malformed at ${width}`, "/fight?seed=xyz&a=1&b=2&rounds=4");
     await bad.getByRole("alert").getByText('The field "seed"').waitFor();
     await shot(bad, `malformed-${width}`);
-    await bad.goto(`${base}#${fights[0]!.path.replace("rounds=6", "rounds=13")}`);
+    await bad.goto(`${base}#${fights[0]!.path.replace("rounds=6", "rounds=21")}`);
     await bad.getByRole("alert").getByText('The field "rounds"').waitFor();
     await bad.close();
     await ctx.close();

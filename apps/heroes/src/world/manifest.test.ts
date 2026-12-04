@@ -21,6 +21,7 @@ const m: Manifest = {
   ],
   wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 86_400 },
   duel: { poolWindow: 68_400 },
+  deathMatch: { poolWindow: 68_400 },
 };
 const json = () => JSON.parse(serializeManifest(m));
 

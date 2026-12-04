@@ -124,7 +124,7 @@ const treasury = fill(32, 0xbb);
 const world = await instantiate({
   network: "regtest", operator: "http://localhost:7070", signer: "02" + hex.encode(key), genesis: "41".repeat(32), publisher: hex.encode(key),
   renewWindow: 43_200, lanes: [{ id: 3n, seqSupply: 1000n, treasury: hex.encode(treasury), price: 10_000n, script: "", breedPrice: 2_000n }],
-  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400 },
+  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400 }, deathMatch: { poolWindow: 68_400 },
 }, deps);
 const coin = (script: Uint8Array, value: number, assets: Record<string, bigint>): Coin => ({
   txid: "00".repeat(32), vout: 0, value, script: hex.encode(script), isSpent: false, arkTxId: "", expiresAt: 0, commitmentTxids: [],
@@ -167,6 +167,15 @@ test("breed builds the transaction the VM rows accept, byte for byte", () => {
   const one = breed(world, heroOf(parentOf(same.dam)), heroOf(parentOf(same.sire)), lane, terms(same));
   assert.deepEqual(one.spec.outputs.map((o) => o.amount), [3_000n, 5_330n, 330n, 1_000n, 2_000n]);
   assert.deepEqual(one.legs[0]!.args!.slice(-2), [0n, new Uint8Array(0)]);
+});
+
+test("breed takes a lane's last SEQ unit by burning it, leaving the SEQ output entry out", () => {
+  const last = coin(world.lane(3n).pkScript, 1_000, { [world.assets.heroCtrl]: 1n, [world.assets.seq]: 1n, [world.assets.gen0]: 40n });
+  const { legs, spec } = breed(world, heroOf(dam), heroOf(sire), last, terms(stud));
+  const serial = K.serialOf(3n, 999n);
+  assert.equal(legs[0]!.args![2], serial);
+  assert.deepEqual(spec.assets!.find((a) => a.assetId === world.assets.seq), { assetId: world.assets.seq, inputs: [{ vin: 2, amount: 1n }], outputs: [] });
+  assert.deepEqual(deltas(spec.assets!), { [world.assets.hero]: serial, [world.assets.heroCtrl]: 0n, [world.assets.seq]: -1n, [world.assets.gen0]: 0n });
 });
 
 test("breed refuses a fee other than the lane's price, a short purse and one hero twice", () => {

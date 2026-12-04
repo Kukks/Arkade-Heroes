@@ -14,6 +14,7 @@ export interface PurseBase {
   readonly idle: RecordData;
   readonly t: bigint;
   readonly notAfter: bigint;
+  readonly fund: K.Outpoint;
 }
 
 /** Writes testdata/purse.json: each owner-signed purse function's digest, signature and next state. */
@@ -25,11 +26,12 @@ export function writePurseFixture(check: boolean, b: PurseBase) {
   const amount = 2_000n, deposit = 7_000n, energy = 7n;
   const fixture = {
     notAfter: Number(b.notAfter),
+    fund: { txid: hex(b.fund.txid), vout: Number(b.fund.vout) },
     withdraw: {
       amount: Number(amount), toProgram: hex(b.toProgram),
       ...signed(K.withdrawDigest({ ...target, amount, toProgram: b.toProgram }), K.withdrawn(b.idle)),
     },
-    deposit: { amount: Number(deposit), ...signed(K.depositDigest({ ...target, amount: deposit }), K.deposited(b.idle)) },
+    deposit: { amount: Number(deposit), ...signed(K.depositDigest({ ...target, amount: deposit, fund: b.fund }), K.deposited(b.idle)) },
     train: { t: Number(b.t), energy: Number(energy), ...signed(K.trainDigest({ ...target, energy }), K.trained(b.idle, b.t, energy)) },
     bump: signed(K.bumpDigest(target), K.bumped(b.idle)),
   };

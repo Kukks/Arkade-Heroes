@@ -2,6 +2,7 @@ import { hex } from "@scure/base";
 import { ArkAddress, Extension, asset, type Wallet } from "@arkade-os/sdk";
 import type { Spend } from "./actions.ts";
 import { MAX_DUEL, POOL_COINS, POOL_SATS } from "./duel.ts";
+import { CARRIER } from "./kernel.ts";
 import { coin, type Coin } from "./ledger.ts";
 import { validateBreedPrice, validatePoolWindow, validateRenewWindow, validateStockWindow, type Manifest, type WildsSection } from "./manifest.ts";
 import { SIG, spend, type Signer } from "./tx.ts";
@@ -49,7 +50,7 @@ export async function issueGenesis(deps: Deps, wallet: Wallet, publisher: Uint8A
  * The manifest of a genesis, lane k taking `lanes[k]`, with each lane script computed. The default pool
  * window gives the publisher an hour to renew a pool coin before it stops serving the longest duel.
  */
-export async function planManifest(deps: Deps, operator: string, genesis: string, publisher: Uint8Array, lanes: readonly LanePlan[], renewWindow: number, wilds: WildsSection, poolWindow = renewWindow + MAX_DUEL + 3_600): Promise<Manifest> {
+export async function planManifest(deps: Deps, operator: string, genesis: string, publisher: Uint8Array, lanes: readonly LanePlan[], renewWindow: number, wilds: WildsSection, poolWindow = renewWindow + MAX_DUEL + 3_600, deathMatchWindow = poolWindow): Promise<Manifest> {
   const info = await deps.operator.getInfo();
   const base: Manifest = {
     network: info.network, operator, signer: info.signerPubkey, genesis, publisher: hex.encode(publisher), renewWindow,
@@ -59,6 +60,7 @@ export async function planManifest(deps: Deps, operator: string, genesis: string
     })),
     wilds,
     duel: { poolWindow: validatePoolWindow(poolWindow, renewWindow) },
+    deathMatch: { poolWindow: validatePoolWindow(deathMatchWindow, renewWindow, "manifest.deathMatch.poolWindow") },
   };
   const world = await instantiate(base, deps);
   return { ...base, lanes: base.lanes.map((l) => ({ ...l, script: hex.encode(world.lane(l.id).pkScript) })) };
@@ -78,7 +80,16 @@ export interface StockPlan {
   readonly trophy: bigint;
 }
 
-export const STOCK: StockPlan = { coins: 2, sats: 2_000n, trophy: 100n };
+/** A stock coin's sats: a carrier for each win its TROPHY can pay (each pays at least 3) and the carrier it keeps. */
+export const stockSats = (trophy: bigint): bigint => CARRIER * (trophy / 3n + 1n);
+
+export const STOCK: StockPlan = { coins: 2, sats: stockSats(100n), trophy: 100n };
+
+function checkStock(plan: StockPlan): StockPlan {
+  const least = stockSats(plan.trophy);
+  if (plan.sats < least) throw new RangeError(`stock: a coin with ${plan.trophy} TROPHY needs at least ${least} sats, ${CARRIER} for each win it can pay and ${CARRIER} it keeps`);
+  return plan;
+}
 
 /** Issues `units` of a fresh asset with no control asset from `wallet`; returns its asset id once the indexer lists it. */
 export async function issueTrophy(operator: string, wallet: Wallet, units: bigint): Promise<string> {
@@ -89,6 +100,7 @@ export async function issueTrophy(operator: string, wallet: Wallet, units: bigin
 
 /** One coin at the Wilds script per stock coin, each with `sats` and `trophy` units; returns them once listed. */
 export async function fundStock(world: World, wallet: Wallet, plan: StockPlan): Promise<Coin[]> {
+  checkStock(plan);
   const { address } = world.wilds;
   const assets = [{ assetId: world.manifest.wilds.trophy, amount: plan.trophy }];
   const recipients = Array.from({ length: plan.coins }, () => ({ address, amount: Number(plan.sats), assets }));
@@ -102,19 +114,20 @@ export async function fundStock(world: World, wallet: Wallet, plan: StockPlan): 
   return coins;
 }
 
-/** Genesis, each vault bound to its lane, TROPHY issued, the stock and the Duel pool funded; returns once the indexer lists every coin. */
+/** Genesis, each vault bound to its lane, TROPHY issued, the stock and the Duel and DeathMatch pools funded; returns once the indexer lists every coin. */
 export async function createWorld(deps: Deps, o: {
   operator: string; wallet: Wallet; publisher: { key: Uint8Array; sign: Signer }; lanes: readonly LanePlan[]; renewWindow: number;
   stock?: Partial<StockPlan>; stockWindow?: number;
   duel?: { poolWindow?: number; coins?: number; sats?: bigint };
+  deathMatch?: { poolWindow?: number; coins?: number; sats?: bigint };
 }): Promise<Manifest> {
   validateRenewWindow(o.renewWindow);
-  const stock = { ...STOCK, ...o.stock };
+  const stock = checkStock({ ...STOCK, sats: stockSats(o.stock?.trophy ?? STOCK.trophy), ...o.stock });
   const stockWindow = validateStockWindow(o.stockWindow ?? o.renewWindow + 2 * MAX_HUNT, o.renewWindow);
   const genesis = await issueGenesis(deps, o.wallet, o.publisher.key, o.lanes);
   await coin(o.operator, genesis, o.lanes.length);
   const trophy = await issueTrophy(o.operator, o.wallet, stock.trophy * BigInt(stock.coins));
-  const manifest = await planManifest(deps, o.operator, genesis, o.publisher.key, o.lanes, o.renewWindow, { trophy, stockWindow }, o.duel?.poolWindow);
+  const manifest = await planManifest(deps, o.operator, genesis, o.publisher.key, o.lanes, o.renewWindow, { trophy, stockWindow }, o.duel?.poolWindow, o.deathMatch?.poolWindow);
   const world = await openWorld(manifest, deps);
   for (const l of manifest.lanes) {
     const vault = await coin(o.operator, genesis, Number(l.id));
@@ -127,6 +140,12 @@ export async function createWorld(deps: Deps, o: {
     const pool = { address: world.duel.address, amount: Number(o.duel?.sats ?? POOL_SATS) };
     const txid = await o.wallet.send(pool, ...Array.from({ length: coins - 1 }, () => pool));
     for (let vout = 0; vout < coins; vout++) await coin(o.operator, txid, vout);
+  }
+  const matchCoins = o.deathMatch?.coins ?? POOL_COINS;
+  if (matchCoins > 0) {
+    const pool = { address: world.deathMatch.address, amount: Number(o.deathMatch?.sats ?? POOL_SATS) };
+    const txid = await o.wallet.send(pool, ...Array.from({ length: matchCoins - 1 }, () => pool));
+    for (let vout = 0; vout < matchCoins; vout++) await coin(o.operator, txid, vout);
   }
   return manifest;
 }

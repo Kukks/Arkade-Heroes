@@ -1,0 +1,87 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { hex } from "@scure/base";
+import type { Signer } from "../../world/tx.ts";
+import { plain } from "../plain.ts";
+import { short, useGame } from "../state.ts";
+import { serialLabel } from "./HeroCard.tsx";
+import "./SignSheet.css";
+
+/** The four facts every sheet that starts a session shows; `endsBy` is in unix seconds. */
+export interface Facts {
+  readonly lose: ReactNode;
+  readonly die: boolean;
+  readonly energy: ReactNode;
+  readonly endsBy: number | bigint;
+}
+
+export interface SignSheetProps {
+  readonly action: string;
+  readonly serial: bigint;
+  /** What the signature allows, in the calling screen's plain lines. */
+  readonly lines: readonly ReactNode[];
+  readonly facts?: Facts;
+  /** The digest the screen computed with the kernel's own functions; the signer handed out signs it and nothing else. Absent for a payment the wallet signs itself. */
+  readonly expected?: Uint8Array;
+  readonly danger?: boolean;
+  /** The sentence shown when the action fails, before the HTTP status. */
+  readonly failed: string;
+  readonly onConfirm: (sign: Signer) => Promise<void>;
+  readonly onCancel: () => void;
+}
+
+const signsNothing: Signer = () => Promise.reject(new Error("refused: this sheet signs no digest"));
+
+/** The one place a player confirms a signature: the screen opens it, the player confirms or cancels. */
+export function SignSheet({ action, serial, lines, facts, expected, danger = false, failed, onConfirm, onCancel }: SignSheetProps) {
+  const game = useGame();
+  const ref = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const title = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = `${action} hero ${serialLabel(serial)}`;
+
+  useEffect(() => {
+    const d = ref.current!;
+    if (!d.open) d.showModal();
+    if (danger) cancel.current?.focus();
+    return () => d.close();
+  }, [danger]);
+
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm(expected ? game.signer(expected) : signsNothing);
+    } catch (e) {
+      setError(plain(failed, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog ref={ref} className={danger ? "sheet danger" : "sheet"} aria-labelledby={title}
+      onCancel={(e) => { e.preventDefault(); if (!busy) onCancel(); }}>
+      <h2 id={title}>{name}</h2>
+      <p className="muted">Your signature allows this:</p>
+      <ul className="allows">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      {facts && (
+        <div className="kv facts" data-testid="facts">
+          <div><span>Most you can lose</span><b>{facts.lose}</b></div>
+          <div><span>Can die</span>{facts.die ? <b className="dies">Yes, hero {serialLabel(serial)} can die</b> : <b>No</b>}</div>
+          <div><span>Energy</span><b>{facts.energy}</b></div>
+          <div><span>Ends by</span><b className="mono">{new Date(Number(facts.endsBy) * 1000).toLocaleString("en-GB")}</b></div>
+        </div>
+      )}
+      {expected ? <p className="digest mono">Signs {short(hex.encode(expected))}</p> : <p className="digest">Your wallet signs this payment.</p>}
+      {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
+      <div className="btn-row">
+        <button type="button" className={danger ? "btn danger" : "btn primary"} disabled={busy} onClick={() => void confirm()}>
+          {busy ? "Signing…" : name}
+        </button>
+        <button type="button" ref={cancel} className="btn ghost" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+    </dialog>
+  );
+}

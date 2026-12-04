@@ -39,6 +39,12 @@
           "OP_NIP",
           "OP_NOT",
           "OP_VERIFY",
+          "OP_PUSHEXPIRY",
+          "7200",
+          "OP_SUB",
+          "OP_CHECKTIME",
+          "OP_NOT",
+          "OP_VERIFY",
           "72",
           "OP_INSPECTPACKET",
           "OP_VERIFY",
@@ -174,11 +180,11 @@
       ]
     }
   ],
-  "codeHash": "sha256:d3669171235cecb9a8675d849667761b597b82ad75c644bf67ec88f8d62502f0",
+  "codeHash": "sha256:0373eeefb8d623f84d951a0fd44a77e0b0a3d9f4addc0b61617f7f8b0dcb9a41",
   "source": {
     "entry": "offer.ark",
     "files": {
-      "offer.ark": "pragma arkade ^0.2.0;\n\n// A funder's sats, spendable for one thing: an egg minted in the same transaction\n// whose sheet names the funder's key and payout program.\ncontract Offer(AssetId heroAsset, pubkey ownerKey, bytes32 ownerProgram) {\n  @allow(unsigned-spend-path, \"spent only for an egg the funder owns\")\n  @allow(output-script-unchecked, \"the lane beside it pins both scripts\")\n  function summon() {\n    require(tx.inputs.length == 2 && this.activeInputIndex == 1, \"follows a lane\");\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    bytes sheet = tx.packet(72);\n    require(size(sheet) == 122, \"one egg\");\n    require(substr(sheet, 8, 64) == ownerKey + ownerProgram, \"owned by the funder\");\n    int serial = bytes2uint(left(sheet, 8));\n    let g = tx.assetGroups.lookup(heroAsset);\n    require(g.sumInputs == 0 && g.sumOutputs == serial, \"minted in this transaction\");\n    require(tx.outputs[0].assets.lookup(heroAsset) == serial, \"the egg holds it\");\n    require(tx.outputs[0].value + tx.outputs[2].value == tx.input.current.value, \"spent whole on the egg\");\n  }\n\n  function cancel(signature sig) {\n    require(checkSig(sig, ownerKey), \"owner\");\n  }\n\n  function exit(signature sig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(sig, ownerKey));\n  }\n}\n"
+      "offer.ark": "pragma arkade ^0.2.0;\n\n// A funder's sats, spendable for one thing: an egg minted in the same transaction\n// whose sheet names the funder's key and payout program.\ncontract Offer(AssetId heroAsset, pubkey ownerKey, bytes32 ownerProgram) {\n  const int OFFER_FLOOR = 7200;\n\n  @allow(unsigned-spend-path, \"spent only for an egg the funder owns\")\n  @allow(output-script-unchecked, \"the lane beside it pins both scripts\")\n  function summon() {\n    require(tx.inputs.length == 2 && this.activeInputIndex == 1, \"follows a lane\");\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(!checkTime(this.expiry - OFFER_FLOOR), \"offer too near expiry\");\n    bytes sheet = tx.packet(72);\n    require(size(sheet) == 122, \"one egg\");\n    require(substr(sheet, 8, 64) == ownerKey + ownerProgram, \"owned by the funder\");\n    int serial = bytes2uint(left(sheet, 8));\n    let g = tx.assetGroups.lookup(heroAsset);\n    require(g.sumInputs == 0 && g.sumOutputs == serial, \"minted in this transaction\");\n    require(tx.outputs[0].assets.lookup(heroAsset) == serial, \"the egg holds it\");\n    require(tx.outputs[0].value + tx.outputs[2].value == tx.input.current.value, \"spent whole on the egg\");\n  }\n\n  function cancel(signature sig) {\n    require(checkSig(sig, ownerKey), \"owner\");\n  }\n\n  function exit(signature sig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(sig, ownerKey));\n  }\n}\n"
     }
   },
   "compiler": {
@@ -188,5 +194,5 @@
       "optimize": true
     }
   },
-  "fingerprint": "sha256:8d3441b8fc952d3f039dd110501ddf357d0003f0aa62476a1425e6341940da4e"
+  "fingerprint": "sha256:d6896858cbf1dea55ec2787ef7687be21a6c5ade426acd38afc1a4c5ea1528d8"
 }

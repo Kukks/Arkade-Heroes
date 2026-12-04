@@ -4,20 +4,23 @@ import "../../../../packages/signed-actions/contracts/auth.ark";
 
 // A lane holds one HERO_CTRL unit and its SEQ and GEN0 counters. `heroKey`, `heroSiblings`,
 // `heroLeafPre` and `heroLeafSuf` are the Hero script's taproot internal key, the tag leaf's
-// merkle path, and that leaf's bytes either side of its 32-byte serial.
+// merkle path, and that leaf's bytes either side of its 32-byte serial. `offerPre`, `offerMid`
+// and `offerSuf` are Offer.summon's script either side of the funder's key and program.
 contract MintLane(
   AssetId heroAsset, AssetId heroCtrl, AssetId seqAsset, AssetId gen0Asset,
   bytes32 worldId, int laneId, int seqSupply,
   bytes32 treasury, int price, pubkey publisher,
   int beaconGenesis, int beaconPeriod,
   bytes32 heroKey, bytes heroSiblings, bytes heroLeafPre, bytes heroLeafSuf,
-  bytes32 breedHash, int breedPrice
+  bytes32 breedHash, int breedPrice,
+  bytes offerPre, bytes offerMid, bytes offerSuf
 ) {
   const int BASE = 4294967296;
   const int CARRIER = 330;
   const int LEAD_MIN = 12;
   const int LEAD_MAX = 60;
   const int BREEDS = 7;
+  const int LANE_FLOOR = 3600;
 
   private function window(int round) {
     int due = beaconGenesis + (round - 1) * beaconPeriod;
@@ -62,6 +65,7 @@ contract MintLane(
   function summon(int round, bytes qPar, bytes ownerKey, bytes ownerProgram, bytes card) {
     require(tx.inputs.length == 2 && this.activeInputIndex == 0, "lane leads one offer");
     require(!tx.proof.has("type"), "not in a proof");
+    require(!checkTime(this.expiry - LANE_FLOOR), "lane too near expiry");
 
     window(round);
 
@@ -82,6 +86,8 @@ contract MintLane(
     pays(2, price);
 
     require(size(ownerKey) == 32 && size(ownerProgram) == 32, "key and program are 32 bytes");
+    bytes offerScript = offerPre + ownerKey + offerMid + ownerProgram + offerSuf;
+    require(tx.inputs[1].arkadeScriptHash == merkleRoot("ArkScriptHash", "TapBranch", "", offerScript), "the funder's offer runs summon");
     require(checkSigFromStack(signature(card), ownerKey, Auth.cardDigest(worldId + ownerProgram)), "owner's payout card");
     require(tx.packet(72) == mine + ownerKey + ownerProgram + int2bytes(0, 50), "egg sheet");
     require(tx.packet(73) == mine + int2bytes(0, 12) + int2bytes(BREEDS, 1) + int2bytes(0, 10) + 0x01 + int2bytes(round, 8) + int2bytes(0, 71), "egg state");
@@ -93,6 +99,7 @@ contract MintLane(
   function spawn(bytes qPar) {
     require(tx.inputs.length == 3 && this.activeInputIndex == 2, "lane follows two parents");
     require(!tx.proof.has("type"), "not in a proof");
+    require(!checkTime(this.expiry - LANE_FLOOR), "lane too near expiry");
     require(tx.inputs[0].arkadeScriptHash == breedHash, "lead runs breed");
 
     window(bytes2uint(substr(tx.packet(73), 2 * 111 + 32, 8)));

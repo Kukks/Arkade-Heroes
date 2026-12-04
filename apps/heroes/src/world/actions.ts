@@ -1,17 +1,18 @@
 import { hex } from "@scure/base";
 import { concatBytes } from "@noble/hashes/utils.js";
+import { buildOffchainTx } from "@arkade-os/sdk";
 import { EVMNET, roundAt, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { heroOutput, p2tr } from "./address.ts";
 import type { Destination } from "./card.ts";
 import {
-  CARRIER, LEAD_MAX, LEAD_MIN, bredEggSheet, bredEggState, breedRoll, cleared, damBred, eggSheet, eggState, entered, entryRoll,
+  CARRIER, LANE_FLOOR, LEAD_MAX, LEAD_MIN, OFFER_FLOOR, bredEggSheet, bredEggState, breedRoll, cleared, damBred, eggSheet, eggState, entered, entryRoll,
   hatched, hatchedBred, serialOf, sessionId, sireBred, transferred, type SessionTerms,
 } from "./kernel.ts";
-import { Action, PURSE_CAP, attested, bumped, deposited, trained, withdrawn } from "./kernel.ts";
-import { held, type Coin, type Hero } from "./ledger.ts";
+import { Action, BAG_KINDS, PURSE_CAP, attested, bumped, deposited, stashed, trained, unstashed, withdrawn, type Outpoint } from "./kernel.ts";
+import { assetsOf, held, type Coin, type Hero } from "./ledger.ts";
 import { SIG, type Leg, type ProofLeg, type Signer, type Spec } from "./tx.ts";
-import { functionHash, type World } from "./world.ts";
+import { assetArg, functionHash, type World } from "./world.ts";
 
 export { transferDigest } from "./kernel.ts";
 
@@ -128,8 +129,7 @@ export function summon(world: World, o: { lane: Coin; offer: Coin; owner: Destin
   };
 }
 
-/** A bred egg needs the roll record its breeding wrote to packet 74; the ledger does not read it. */
-export function hatch(world: World, hero: Hero & { readonly roll?: RecordData }, beaconSig: Uint8Array): Spend {
+export function hatch(world: World, hero: Hero, beaconSig: Uint8Array): Spend {
   if (hero.sheet.generation === 0n) return heroSpend(world, hero, "hatch", [BigInt(hero.slot), beaconSig], hatched(hero.sheet, hero.state, beaconSig));
   if (!hero.roll) throw new Error(`hero ${hero.serial}: a bred egg hatches with its roll record`);
   return heroSpend(world, hero, "hatchBred", [BigInt(hero.slot), beaconSig], hatchedBred(hero.sheet, hero.state, hero.roll, beaconSig));
@@ -160,7 +160,7 @@ export function breed(world: World, dam: Hero, sire: Hero, lane: Coin, b: BreedT
   const minted: NonNullable<Spec["assets"]> = [
     { assetId: world.assets.hero, inputs: [], outputs: [{ vout: 2, amount: serial }] },
     { assetId: world.assets.heroCtrl, inputs: [{ vin: 2, amount: 1n }], outputs: [{ vout: 3, amount: 1n }] },
-    { assetId: world.assets.seq, inputs: [{ vin: 2, amount: seqNow }], outputs: [{ vout: 3, amount: seqNow - 1n }] },
+    { assetId: world.assets.seq, inputs: [{ vin: 2, amount: seqNow }], outputs: seqNow > 1n ? [{ vout: 3, amount: seqNow - 1n }] : [] },
     ...(gen0Now > 0n ? [{ assetId: world.assets.gen0, inputs: [{ vin: 2, amount: gen0Now }], outputs: [{ vout: 3, amount: gen0Now }] }] : []),
   ];
   return {
@@ -285,7 +285,9 @@ export function moduleStep(world: World, module: Leg, spec: Pick<Spec, "outputs"
         : heroContinuation(world, hero, amount)), ...extra],
       assets: keptAssets(steps.map(({ hero }) => hero), 1, spec.assets, (hero, assetId) => dying.has(hero) && assetId === world.assets.hero),
       packets: {
-        ...(living.length ? recordPackets(living.map(({ hero, clear, sheet }) => ({ sheet: sheet ?? hero.sheet, state: clear ? cleared(hero.state) : hero.state })), rolls) : {}),
+        ...(living.length ? recordPackets(living.map(({ hero, fn, clear, sheet }) => ({
+          sheet: sheet ?? hero.sheet, state: clear || fn === "obeyAbsorb" ? cleared(hero.state) : hero.state,
+        })), rolls) : {}),
         ...spec.packets,
       },
     },
@@ -295,9 +297,19 @@ export function moduleStep(world: World, module: Leg, spec: Pick<Spec, "outputs"
 export const dueForRenewal = (world: { manifest: { renewWindow: number } }, c: Pick<Coin, "expiresAt">, nowSeconds: number): boolean =>
   c.expiresAt === undefined || c.expiresAt - nowSeconds < world.manifest.renewWindow;
 
+const FLOOR_SLACK = 60;
+
+/** An offer Offer.summon would refuse, or soon will: within OFFER_FLOOR plus a minute of expiry, or of unknown expiry. */
+export const offerNearFloor = (c: Pick<Coin, "expiresAt">, nowSeconds: number): boolean =>
+  c.expiresAt === undefined || c.expiresAt - nowSeconds <= OFFER_FLOOR + FLOOR_SLACK;
+
+/** A lane coin within LANE_FLOOR plus a minute of expiry; an unknown expiry is left to the script. */
+export const laneNearFloor = (c: Pick<Coin, "expiresAt">, nowSeconds: number): boolean =>
+  c.expiresAt !== undefined && c.expiresAt - nowSeconds <= LANE_FLOOR + FLOOR_SLACK;
+
 export const renewHero = (world: World, hero: Hero, sign: Signer): Renewal => ({
   legs: [{ coin: hero.coin, contract: world.hero(hero.serial), fn: "renew", signer: sign }],
-  packets: records(hero),
+  packets: recordPackets([hero], hero.roll && [hero.roll]),
 });
 
 export const renewLane = (world: World, lane: Coin, sign: Signer): Renewal => ({
@@ -313,6 +325,15 @@ export const cancelOffer = (world: World, offer: Coin, owner: Owner, sign: Signe
 export function purseFunding(world: World, hero: Hero, amount: bigint): { address: string; amount: bigint } {
   if (BigInt(hero.coin.value) + amount > CARRIER + PURSE_CAP) throw new RangeError("within the purse cap");
   return { address: world.fund(hero.sheet.ownerKey as Uint8Array).address, amount };
+}
+
+/** What a deposit or stash signature names for `fund`: the outpoint of the checkpoint that input 1 spends. */
+export function fundOutpoint(world: World, hero: Hero, fund: Pick<Coin, "txid" | "vout" | "value">): Outpoint {
+  const contract = world.fund(hero.sheet.ownerKey as Uint8Array);
+  const { tapLeafScript } = contract.vtxoScript.functionByName("deposit")!;
+  const { checkpoints: [checkpoint] } = buildOffchainTx([{ txid: fund.txid, vout: fund.vout, value: fund.value, tapLeafScript, tapTree: contract.tapTree }],
+    [{ script: contract.pkScript, amount: BigInt(fund.value) }], world.client.checkpoint);
+  return { txid: hex.decode(checkpoint!.id).reverse(), vout: 0n };
 }
 
 export const deposit = (world: World, hero: Hero, d: { fund: Coin; notAfter: bigint; sig: Uint8Array }): Spend => ({
@@ -348,6 +369,59 @@ export const train = (world: World, hero: Hero, s: { energy: bigint; t: bigint; 
 export const bump = (world: World, hero: Hero, b: { notAfter: bigint; sig: Uint8Array }): Spend =>
   heroSpend(world, hero, "act", actArgs(hero, Action.BUMP, { notAfter: b.notAfter, sig: b.sig }), { sheet: hero.sheet, state: bumped(hero.state) });
 
+type Group = NonNullable<Spec["assets"]>[number];
+
+const rerouted = (hero: Hero, assetId: string, inputs: Group["inputs"], outputs: Group["outputs"]): Group[] =>
+  [...keptAssets([hero]).filter((g) => g.assetId !== assetId), { assetId, inputs, outputs }];
+
+/** What a wallet sends the owner's Fund address to stash `amount` units of `assetId` in `hero`'s bag. */
+export function stashFunding(world: World, hero: Hero, assetId: string, amount: bigint) {
+  if (assetId === world.assets.hero) throw new Error("not the hero asset");
+  if (amount < 1n) throw new RangeError("at least one unit");
+  if (BigInt(hero.coin.value) > PURSE_CAP) throw new RangeError("within the purse cap");
+  const kinds = Object.keys(assetsOf(hero.coin)).filter((id) => id !== world.assets.hero);
+  if (!kinds.includes(assetId) && kinds.length >= BAG_KINDS) throw new RangeError("at most six kinds in the bag");
+  return { address: world.fund(hero.sheet.ownerKey as Uint8Array).address, amount: CARRIER, assets: [{ assetId, amount }] };
+}
+
+/** Moves the one asset `fund` carries into the bag; the purse takes its sats. */
+export function stash(world: World, hero: Hero, s: { fund: Coin; notAfter: bigint; sig: Uint8Array }): Spend {
+  const [unit, ...more] = s.fund.assets;
+  if (!unit || more.length > 0) throw new Error("the Fund coin holds one asset");
+  const kept = held(hero.coin, unit.assetId), amount = BigInt(unit.amount);
+  return {
+    legs: [
+      heroLeg(world, hero, "act", actArgs(hero, Action.STASH, { notAfter: s.notAfter, sig: s.sig })),
+      { coin: s.fund, contract: world.fund(hero.sheet.ownerKey as Uint8Array), fn: "deposit", args: [BigInt(hero.slot)] },
+    ],
+    spec: {
+      outputs: [heroContinuation(world, hero, BigInt(hero.coin.value) + BigInt(s.fund.value))],
+      assets: rerouted(hero, unit.assetId, [...(kept > 0n ? [{ vin: 0, amount: kept }] : []), { vin: 1, amount }], [{ vout: 0, amount: kept + amount }]),
+      packets: records({ sheet: hero.sheet, state: stashed(hero.state) }),
+    },
+  };
+}
+
+/** Pays `amount` units of the bag with one carrier from the purse to `toProgram`; act takes the asset in key and energy. */
+export function unstash(world: World, hero: Hero, u: { assetId: string; amount: bigint; toProgram: Uint8Array; notAfter: bigint; sig: Uint8Array }): Spend {
+  const kept = held(hero.coin, u.assetId), rest = BigInt(hero.coin.value) - CARRIER;
+  if (u.assetId === world.assets.hero) throw new Error("not the hero asset");
+  if (u.amount < 1n || u.amount > kept) throw new RangeError("bag gives the units");
+  if (rest < CARRIER) throw new RangeError("purse pays the carrier");
+  const { txid, gidx } = assetArg(u.assetId);
+  const left = kept - u.amount;
+  return {
+    legs: [heroLeg(world, hero, "act", actArgs(hero, Action.UNSTASH, {
+      key: txid, energy: gidx, amount: u.amount, toProgram: u.toProgram, notAfter: u.notAfter, sig: u.sig,
+    }))],
+    spec: {
+      outputs: [heroContinuation(world, hero, rest), { script: p2tr(u.toProgram), amount: CARRIER }],
+      assets: rerouted(hero, u.assetId, [{ vin: 0, amount: kept }], [...(left > 0n ? [{ vout: 0, amount: left }] : []), { vout: 1, amount: u.amount }]),
+      packets: records({ sheet: hero.sheet, state: unstashed(hero.state) }),
+    },
+  };
+}
+
 const ATTEST_FN = "attest";
 const RETIRE_FN = "retire";
 
@@ -370,7 +444,7 @@ export function retire(world: World, hero: Hero, r: { payout: Uint8Array; notAft
   if (hero.state.mode !== Mode.IDLE) throw new Error("hero idle");
   if (hero.coin.assets.length !== 1) throw new Error("bag empty");
   return {
-    legs: [heroLeg(world, hero, RETIRE_FN, [BigInt(hero.slot), new Uint8Array(32), r.payout, r.notAfter, r.sig])],
+    legs: [heroLeg(world, hero, RETIRE_FN, [BigInt(hero.slot), new Uint8Array(32), 0n, r.payout, r.notAfter, r.sig])],
     spec: {
       outputs: [{ script: p2tr(r.payout), amount: BigInt(hero.coin.value) }],
       assets: [{ assetId: world.assets.hero, inputs: [{ vin: 0, amount: hero.serial }], outputs: [] }],

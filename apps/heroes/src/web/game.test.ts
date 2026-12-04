@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import { hex } from "@scure/base";
-import { ArkError } from "@arkade-os/sdk";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { concatBytes } from "@noble/hashes/utils.js";
+import { base64, hex } from "@scure/base";
+import { ArkError, Extension, Transaction, asset } from "@arkade-os/sdk";
 import { EVMNET, roundAt } from "@arkade/beacon";
-import { eggSheet, eggState, serialOf } from "../world/kernel.ts";
-import type { Hero } from "../world/ledger.ts";
+import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
+import { gen0Genome } from "../engine/genome.ts";
+import type { Spend } from "../world/actions.ts";
+import { revealed } from "../world/duel.ts";
+import { cleared, eggSheet, eggState, entered, serialOf, sessionId } from "../world/kernel.ts";
+import type { Coin, Hero } from "../world/ledger.ts";
 import type { World } from "../world/world.ts";
 import { Game, type Snapshot } from "./game.ts";
 import type { Player } from "./wallet.ts";
@@ -114,6 +120,18 @@ test("a payment the indexer does not list in time is reported sent and stays pen
   assert.ok(g.snapshot.offers.some((c) => c.txid === PAID));
 });
 
+test("an offer listed too near its expiry is not summonable and gets the page's notice; a fresh offer and another amount get none", async (t) => {
+  const near = String(Math.floor(Date.now() / 1000) + 3_600);
+  const offers = [listed(PAID, { expiresAt: near }), listed("cc".repeat(32)), listed("dd".repeat(32), { amount: "9000", expiresAt: near })];
+  serve(t, (url) => (url.includes(`scripts=${OFFER}`) ? json({ vtxos: offers }) : undefined));
+  const g = game();
+  await g.refresh();
+  const [stale, fresh, other] = g.snapshot.offers as [Coin, Coin, Coin];
+  assert.deepEqual([stale, fresh, other].map(g.summonable), [false, true, false]);
+  assert.match(g.offerNotice(stale) ?? "", /too close to expiring/);
+  assert.deepEqual([g.offerNotice(fresh), g.offerNotice(other)], [null, null]);
+});
+
 test("a refresh that fails shows the page's own sentence and the HTTP status; the error goes to the console", async (t) => {
   serve(t);
   const logged: unknown[] = [];
@@ -215,4 +233,119 @@ test("a renewal problem goes once the hero is no longer due, whoever renewed it"
   roster(g, [{ ...h, coin: { ...h.coin, txid: "ff".repeat(32), expiresAt: START / 1000 + 86_400 } }]);
   await g.tick();
   assert.equal(g.snapshot.problems?.has(h.serial), false);
+});
+
+const HERO = asset.AssetId.create("aa".repeat(32), 3).toString();
+const WILDS = Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(5)), DUEL = Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(6));
+const heroScript = (serial: bigint) => Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(Number(serial & 0xffn)));
+const keeping = { ...world, assets: { ...world.assets, hero: HERO }, wilds: { pkScript: WILDS }, duel: { pkScript: DUEL }, hero: () => ({}), heroScript } as unknown as World;
+const now = () => Math.floor(Date.now() / 1000);
+
+function entrant(minted: bigint, module: Uint8Array, t: number, length: number, partner = 0n, slot = 0): Hero {
+  const serial = serialOf(0n, minted);
+  const state = entered({ ...eggState(serial, 0n), mode: Mode.IDLE }, {
+    module: module.slice(2), stake: 0n, death: 0n, energy: 0n, length: BigInt(length), terms: new Uint8Array(32), t: BigInt(t),
+    value: 330n, seq: 1n, sessionNonce: 1n, sessionId: sessionId(serialOf(0n, 1n), 1n), partner,
+  });
+  const coin = { txid: "cc".repeat(32), vout: slot, value: 330, script: hex.encode(heroScript(serial)), isSpent: false, arkTxId: "", expiresAt: 4_000_000_000, assets: [{ assetId: HERO, amount: serial.toString() }], commitmentTxids: [] };
+  return { serial, slot, coin, sheet: { ...eggSheet(serial, KEY, PROGRAM), genome: gen0Genome(sha256(Uint8Array.of(Number(minted)))) }, state };
+}
+
+function holding(heroes: readonly Hero[], rolls: readonly RecordData[]) {
+  const packet = (type: number, records: Uint8Array[]) => ({ type: () => type, serialize: () => concatBytes(...records) });
+  const tx = new Transaction();
+  tx.addInput({ txid: new Uint8Array(32).fill(7), index: 0 });
+  for (const h of heroes) tx.addOutput({ script: heroScript(h.serial), amount: 330n });
+  tx.addOutput(Extension.create([
+    packet(Sheet.type, heroes.map((h) => encode(Sheet, h.sheet))), packet(State.type, heroes.map((h) => encode(State, h.state))),
+    packet(Roll.type, rolls.map((r) => encode(Roll, r))),
+    asset.Packet.create([asset.AssetGroup.create(asset.AssetId.fromString(HERO), null, [asset.AssetInput.create(0, heroes.reduce((s, h) => s + h.serial, 0n))],
+      heroes.map((h, vout) => asset.AssetOutput.create(vout, h.serial)), [])]),
+  ]).txOut());
+  return { txid: tx.id, psbt: base64.encode(tx.toPSBT()), heroes: heroes.map((h, vout) => ({ ...h, coin: { ...h.coin, txid: tx.id, vout } })) };
+}
+
+function submitted(g: Game, refuse = () => false): Spend[] {
+  const sent: Spend[] = [];
+  Object.assign(g, { submit: async (s: Spend) => { sent.push(s); if (refuse()) throw new Error(`refused: ${BAIT}`); } });
+  return sent;
+}
+
+test("a hero past its session's deadline is aborted by the page at once, with no read; a refused step is shown until one goes through", async (t) => {
+  const urls: string[] = [];
+  serve(t, (url) => void urls.push(url));
+  const g = game({}, false, keeping);
+  const h = entrant(1n, WILDS, now() - 200, 100);
+  roster(g, [h]);
+  let refuse = true;
+  const sent = submitted(g, () => refuse);
+  await g.tick();
+  assert.match(g.snapshot.problems.get(h.serial) ?? "", /session/i);
+  assert.ok(!shown(g.snapshot).includes("Re-enter"));
+  refuse = false;
+  await g.tick();
+  assert.equal(g.snapshot.problems.has(h.serial), false);
+  assert.deepEqual(sent.map((s) => [s.legs[0]!.fn, s.legs[0]!.coin]), [["abort", h.coin], ["abort", h.coin]]);
+  assert.deepEqual(urls.filter((u) => /virtualTx|outpoints=/.test(u) || [WILDS, DUEL].some((m) => u.includes(hex.encode(m)))), []);
+});
+
+test("with a server present, a session whose hero coin is already claimed is left to it", async (t) => {
+  const h = entrant(1n, WILDS, now() - 200, 100);
+  serve(t, (url) => (url.includes("outpoints=") ? json({ vtxos: [listed(h.coin.txid, { isSpent: true, arkTxid: "dd".repeat(32) })] }) : undefined));
+  const g = game({}, true, keeping);
+  roster(g, [h]);
+  const sent = submitted(g, () => assert.fail("a claimed session is not stepped again"));
+  await g.tick();
+  assert.deepEqual([sent.length, g.snapshot.problems.has(h.serial)], [0, false]);
+});
+
+test("a page whose heroes are in no session asks nothing about sessions", async (t) => {
+  const urls: string[] = [];
+  serve(t, (url) => void urls.push(url));
+  const g = game({}, true, keeping);
+  const idle = entrant(1n, DUEL, now(), 3_600);
+  roster(g, [{ ...idle, state: cleared(idle.state) }, egg(serialOf(0n, 2n), roundAt(now() + 600, EVMNET))]);
+  submitted(g, () => assert.fail("nothing to step"));
+  await g.tick();
+  assert.deepEqual(urls.filter((u) => /virtualTx|outpoints=/.test(u) || [WILDS, DUEL].some((m) => u.includes(hex.encode(m)))), []);
+});
+
+test("a duel with another player's hero: the partner is read from the transaction holding both, and the pair runs in one step", async (t) => {
+  const start = now() - 600;
+  const pair = [entrant(1n, DUEL, start, 3_600, serialOf(0n, 2n), 0), entrant(2n, DUEL, start, 3_600, serialOf(0n, 1n), 1)] as const;
+  const held = holding(pair, revealed(pair, sha256(Uint8Array.of(9))));
+  const [mine, theirs] = held.heroes as [Hero, Hero];
+  const pool = { outpoint: { txid: "ee".repeat(32), vout: 0 }, amount: "330", script: hex.encode(DUEL), isSpent: false, expiresAt: String(start + 3_600 + 43_200), assets: [] };
+  serve(t, (url) => {
+    if (url.includes(`/virtualTx/${held.txid}`)) return json({ txs: [held.psbt] });
+    if (url.includes(`outpoints=${held.txid}:1`)) return json({ vtxos: [{ ...theirs.coin, outpoint: { txid: held.txid, vout: 1 }, amount: "330", expiresAt: "4000000000" }] });
+    if (url.includes(`scripts=${hex.encode(DUEL)}`)) return json({ vtxos: [pool] });
+    return undefined;
+  });
+  for (const heroes of [[mine], [mine, theirs]]) {
+    const g = game({}, false, keeping);
+    roster(g, heroes);
+    const sent = submitted(g);
+    await g.tick();
+    assert.deepEqual(sent.map((s) => s.legs.map((l) => [l.fn, `${l.coin.txid}:${l.coin.vout}`])), [[["run", "ee".repeat(32) + ":0"], ["obey", `${held.txid}:0`], ["obey", `${held.txid}:1`]]], `${heroes.length} own`);
+    assert.equal(g.snapshot.problems.size, 0);
+  }
+});
+
+test("a session hero due for renewal is aborted rather than renewed, and the renewal loop takes it once it is idle", async (t) => {
+  serve(t);
+  const g = game({}, false, keeping);
+  const h = entrant(1n, new Uint8Array(34).fill(7), now(), 3_600);
+  const expiring = { ...h, coin: { ...h.coin, expiresAt: now() + 600 } };
+  roster(g, [expiring]);
+  let renewed = 0;
+  Object.assign(g, { batch: async () => { renewed++; return { intentId: "i", events: [], commitmentTxid: "ee".repeat(32) }; } });
+  const sent = submitted(g);
+  await g.tick();
+  await sleep(10);
+  assert.deepEqual([sent.map((s) => s.legs[0]!.fn), renewed], [["abort"], 0]);
+  roster(g, [{ ...expiring, coin: { ...expiring.coin, txid: "ab".repeat(32) }, state: cleared(expiring.state) }]);
+  await g.tick();
+  await sleep(10);
+  assert.deepEqual([sent.length, renewed], [1, 1]);
 });

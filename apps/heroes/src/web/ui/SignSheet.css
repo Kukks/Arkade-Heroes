@@ -1,0 +1,20 @@
+.sheet {
+    width: min(540px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto;
+    padding: 1.2rem 1.3rem 1.3rem; color: var(--text);
+    background: linear-gradient(180deg, var(--surface), var(--bg-2));
+    border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+.sheet.danger { border-top-color: var(--danger); }
+.sheet::backdrop { background: rgba(4, 6, 10, .74); }
+.sheet h2 { font-size: 1.2rem; }
+.sheet .allows { margin: 0 0 1rem; padding-left: 1.1rem; display: grid; gap: .4rem; }
+.sheet .allows li::marker { color: var(--accent); }
+.sheet.danger .allows li::marker { color: var(--danger); }
+.sheet .facts { border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: .6rem .75rem; background: var(--bg); }
+.sheet .dies { color: var(--danger); }
+.sheet .digest { margin: 0; font-size: .7rem; color: var(--muted); word-break: break-all; }
+
+@media (max-width: 640px) {
+    .sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: var(--radius) var(--radius) 0 0; max-height: 92dvh; }
+}

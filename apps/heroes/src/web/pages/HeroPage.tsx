@@ -1,17 +1,31 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
 import { ELEMENTS, LOCI, elementOf, expressed, gen0Genome, hatchSeed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
 import { rarity } from "../../engine/traits.ts";
-import { decodeDestination, type Destination } from "../../world/card.ts";
+import { heroBySerial } from "../../world/heroes.ts";
 import type { Hero } from "../../world/ledger.ts";
-import { dueAt, isEgg, message, roundOf } from "../game.ts";
+import { dueAt, isEgg, roundOf } from "../game.ts";
+import { sessionOf } from "../modules.ts";
+import { Bag } from "../panels/Bag.tsx";
+import { DeathSession } from "../panels/DeathSession.tsx";
+import { DuelSession } from "../panels/DuelSession.tsx";
+import { Give } from "../panels/Give.tsx";
+import { History } from "../panels/History.tsx";
+import { HuntSession } from "../panels/HuntSession.tsx";
+import { Purse } from "../panels/Purse.tsx";
+import { Retire } from "../panels/Retire.tsx";
+import { Revoke } from "../panels/Revoke.tsx";
+import { Train } from "../panels/Train.tsx";
 import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
-import { go, short, useGame, useSnapshot } from "../state.ts";
+import { go, useGame, useSnapshot } from "../state.ts";
 import { HeroCard, LOCI_LABELS, Problem, serialLabel, tierName } from "../ui/HeroCard.tsx";
 import { PracticeCard } from "../ui/PracticeCard.tsx";
+import { Grave } from "./Grave.tsx";
 import { EggClock } from "./Summon.tsx";
+
+const SESSIONS = { hunt: HuntSession, duel: DuelSession, deathMatch: DeathSession } as const;
 
 interface Check { readonly label: string; readonly value: string; readonly ok: boolean | null }
 
@@ -73,58 +87,33 @@ function Proof({ hero }: { hero: Hero }) {
   );
 }
 
-function plainCodeError(e: unknown): string {
-  return message(e).includes("payout card")
-    ? "This code was not signed by the key it names. Ask the receiver to copy their hero code again."
-    : "This is not a hero code. Check that you copied all of it.";
-}
-
-function Give({ hero }: { hero: Hero }) {
+/** A serial not in the roster, read from the ledger: another wallet's hero, or a headstone when no live coin holds it. */
+function NotInRoster({ serial }: { serial: bigint }) {
   const game = useGame();
-  const [code, setCode] = useState("");
-  const [to, setTo] = useState<Destination | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const check = (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      setTo(decodeDestination(game.world, code));
-      setError(null);
-    } catch (err) {
-      setTo(null);
-      setError(plainCodeError(err));
-    }
-  };
-  const give = async () => {
-    if (!to) return;
-    setBusy(true);
-    try {
-      await game.give(hero, to);
-      go("/");
-    } catch (e) {
-      setError(plain("The hero was not sent", e));
-      setBusy(false);
-    }
-  };
+  const [read, setRead] = useState<{ hero: Hero | undefined } | { error: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setRead(null);
+    heroBySerial(game.world, serial).then(
+      (hero) => live && setRead({ hero }),
+      (e: unknown) => live && setRead({ error: plain("Could not read this hero", e) }),
+    );
+    return () => { live = false; };
+  }, [game, serial, attempt]);
+  if (read && "hero" in read && !read.hero) return <Grave serial={serial} />;
+  // A hero just given to this wallet is read here before the roster lists it.
+  const reading = !read || ("hero" in read && hex.encode(read.hero!.sheet.ownerKey as Uint8Array) === hex.encode(game.player.key));
   return (
-    <section className="card" aria-labelledby="give-title">
-      <h2 id="give-title">Give this hero away</h2>
-      <form className="form" onSubmit={check}>
-        <label className="field"><span>Receiver's hero code</span>
-          <textarea className="wallet-input" rows={2} autoComplete="off" spellCheck={false} value={code}
-            onChange={(e) => { setCode(e.target.value); setTo(null); setError(null); }} />
-        </label>
-        <div className="btn-row"><button type="submit" className="btn" disabled={!code.trim() || busy}>Check code</button></div>
-      </form>
-      {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
-      {to && (
-        <div className="confirm">
-          <p>This code is for key <b className="mono">{short(hex.encode(to.key))}</b>. Once sent, the hero is theirs. You cannot undo it.</p>
-          <div className="btn-row">
-            <button type="button" className="btn danger" disabled={busy} onClick={() => void give()}>{busy ? "Sending…" : `Give hero ${serialLabel(hero.serial)}`}</button>
-          </div>
-        </div>
-      )}
+    <section className="card">
+      <h1>Hero {serialLabel(serial)}</h1>
+      {reading ? <p className="status-line"><span className="dot wait" />Reading the ledger…</p>
+        : "error" in read ? <p className="status-line" role="alert"><span className="dot bad" />{read.error}.</p>
+        : <p className="muted">This hero is not in your roster.</p>}
+      <div className="btn-row">
+        {read && "error" in read && <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+        <button type="button" className="btn" onClick={() => go("/")}>Back to your roster</button>
+      </div>
     </section>
   );
 }
@@ -134,13 +123,8 @@ export function HeroPage({ serial }: { serial: bigint }) {
   const snap = useSnapshot(game);
   const hero = snap.heroes.find((h) => h.serial === serial);
   if (!hero) {
-    return (
-      <section className="card">
-        <h1>Hero {serialLabel(serial)}</h1>
-        <p className="muted">{snap.loaded ? "This hero is not in your roster." : "Reading the ledger…"}</p>
-        <div className="btn-row"><button type="button" className="btn" onClick={() => go("/")}>Back to your roster</button></div>
-      </section>
-    );
+    if (snap.loaded) return <NotInRoster serial={serial} />;
+    return <section className="card"><h1>Hero {serialLabel(serial)}</h1><p className="status-line"><span className="dot wait" />Reading the ledger…</p></section>;
   }
   if (isEgg(hero)) {
     return (
@@ -156,6 +140,8 @@ export function HeroPage({ serial }: { serial: bigint }) {
   const r = rarity(genome);
   const allele = (a: number) => `${tierName(tierOf(a))} · ${variantOf(a)}`;
   const problem = snap.problems.get(serial);
+  const module = sessionOf(game.world, hero)?.module;
+  const Session = module && SESSIONS[module];
   return (
     <>
       <p><a href="#/">← Roster</a></p>
@@ -190,9 +176,16 @@ export function HeroPage({ serial }: { serial: bigint }) {
           </table>
         </div>
       </section>
+      {Session && <Session hero={hero} />}
+      <Purse hero={hero} />
+      <Train hero={hero} />
+      <History hero={hero} />
+      <Bag hero={hero} />
+      <Revoke hero={hero} />
+      <Retire hero={hero} />
+      <Give hero={hero} />
       <PracticeCard genome={genome} xp={hero.state.xp as bigint} />
       {generation === 0 && <Proof hero={hero} />}
-      <Give hero={hero} />
     </>
   );
 }

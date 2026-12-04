@@ -10,6 +10,7 @@ import { engage, moduleStep, type Renewal, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { CARRIER, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
+import { checkOrder, postedOf } from "./orders.ts";
 import { spend, type Sent, type Signer } from "./tx.ts";
 import type { World } from "./world.ts";
 
@@ -58,13 +59,17 @@ export async function orderDuel(world: World, orderer: Hero, o: { stake: bigint;
   return { terms, nonce, expiry: o.expiry, digest, orderSig: await sign(digest) };
 }
 
-export async function acceptDuel(world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer): Promise<DuelAcceptance> {
-  if (hex.encode(order.terms.module) !== hex.encode(program(world)) || order.terms.death !== 0n) throw new Error("not a duel of this world");
+export async function acceptDuel(world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000))): Promise<DuelAcceptance> {
+  const t = order.terms;
+  // checkOrder takes any module of the world, and a death match is accepted only through acceptDeathMatch.
+  if (hex.encode(t.module) !== hex.encode(program(world)) || t.death !== 0n) throw new Error("not a duel of this world");
+  // `order.digest` is the orderer's word; the acceptance commits to the digest checkOrder rebuilds from the terms.
+  const od = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
   // An acceptor outside the band could only forfeit its stake.
-  if (!inBand(order.terms.terms, acceptor)) throw new Error("the acceptor is outside the challenger's band");
+  if (!inBand(t.terms, acceptor)) throw new Error("the acceptor is outside the challenger's band");
   const acceptTerms = new Uint8Array(32);
   const digest = acceptDigest({
-    worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: order.digest,
+    worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: od,
     acceptTerms, ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter,
   });
   return { acceptTerms, acceptNotAfter, acceptSig: await sign(digest) };
@@ -170,8 +175,9 @@ export const duelCoins = async (world: World): Promise<Coin[]> =>
 
 /** A pool coin that outlives a session ending at `deadline` by the renewal window, as every step requires. */
 export function usableDuelCoin(world: World, coins: readonly Coin[], deadline: bigint): Coin | undefined {
-  // ponytail: one pool coin leads one step at a time and every client takes the first usable one, so overlapping duels collide and one is refused; pick at random or retry the next coin.
-  return coins.find((c) => c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + BigInt(world.manifest.renewWindow));
+  // ponytail: one pool coin leads one step at a time and every client takes the longest-lived usable one, so overlapping duels collide and one is refused; pick at random or retry the next coin.
+  return coins.filter((c) => c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + BigInt(world.manifest.renewWindow))
+    .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 
 export const renewDuelCoin = (world: World, pool: Coin, sign: Signer): Renewal => ({
@@ -224,3 +230,7 @@ function inBand(terms: Uint8Array, acceptor: Hero): boolean {
   const r = rating(blockOf(acceptor));
   return low <= r && r <= high;
 }
+
+export const renewPool = (world: World, coin: Coin, sign: Signer): Renewal => ({
+  legs: [{ coin, contract: world.duel, fn: "renew", signer: sign }],
+});

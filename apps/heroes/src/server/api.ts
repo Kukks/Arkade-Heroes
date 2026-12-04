@@ -8,12 +8,15 @@ import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, type Hero } from "../world/ledger.ts";
 import { serializeManifest } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
+import { boardRoutes, type Boards } from "./boards.ts";
+import type { Graves } from "./graves.ts";
 import type { Offers } from "./offers.ts";
 
 export interface View {
   blockers(): string[];
   heroes(): ReadonlyMap<bigint, Hero>;
   stale(): boolean;
+  warnings?(): string[];
 }
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
@@ -28,7 +31,7 @@ export const heroJson = (h: Hero) => ({
 const bad = (c: Context, error: string) => c.json({ error }, 400);
 const ownerOf = (h: Hero) => (h.sheet.ownerKey instanceof Uint8Array ? hex.encode(h.sheet.ownerKey) : "");
 
-export function api(world: World, offers: Offers, view: View): Hono {
+export function api(world: World, offers: Offers, view: View, boards?: Boards, graves?: Graves): Hono {
   const app = new Hono();
   app.use("*", cors({ origin: "*", exposeHeaders: ["X-Heroes-Stale"] }));
 
@@ -36,7 +39,9 @@ export function api(world: World, offers: Offers, view: View): Hono {
 
   app.get("/api/ready", (c) => {
     const blockers = view.blockers();
-    return blockers.length ? c.json({ ready: false, blockers }, 503) : c.json({ ready: true });
+    const warnings = view.warnings?.() ?? [];
+    const w = warnings.length ? { warnings } : {};
+    return blockers.length ? c.json({ ready: false, blockers, ...w }, 503) : c.json({ ready: true, ...w });
   });
 
   app.get("/world.json", (c) => c.body(serializeManifest(world.manifest), 200, { "content-type": "application/json" }));
@@ -97,6 +102,9 @@ export function api(world: World, offers: Offers, view: View): Hono {
     if (refused) return c.json({ error: refused }, 503);
     return c.json({ address: f.address, amount: f.amount.toString() });
   });
+
+  if (boards) boardRoutes(app, boards, (serial) => view.heroes().get(serial));
+  if (graves) app.get("/api/graves", (c) => c.json({ graves: graves.list().map(String) }));
 
   return app;
 }

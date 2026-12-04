@@ -1,6 +1,6 @@
 import { base64, hex } from "@scure/base";
 import { Extension, ExtensionNotFoundError, Transaction, asset, type ExtensionPacket } from "@arkade-os/sdk";
-import { decode, Sheet, State, type RecordData } from "@arkade/packet-state";
+import { decode, Roll, Sheet, State, type RecordData } from "@arkade/packet-state";
 import { BASE } from "./kernel.ts";
 import type { World } from "./world.ts";
 
@@ -22,6 +22,8 @@ export interface Hero {
   readonly coin: Coin;
   readonly sheet: RecordData;
   readonly state: RecordData;
+  /** The packet 74 record that starts with the serial: `renew` keeps it, `hatchBred` hatches from it. */
+  readonly roll?: RecordData;
 }
 
 const MAX_SCRIPTS = 1000;
@@ -208,7 +210,11 @@ export async function readHero(world: World, c: Coin): Promise<Hero> {
     if (hex.encode(sheet.subarray(0, 8)) !== mine) continue;
     const state = states.subarray(slot * State.size, (slot + 1) * State.size);
     if (state.length !== State.size || hex.encode(state.subarray(0, 8)) !== mine) break;
-    return { serial, slot, coin: c, sheet: decode(Sheet, sheet), state: decode(State, state) };
+    const rolls = pk[Roll.type] ?? new Uint8Array(0);
+    const own = Array.from({ length: Math.floor(rolls.length / Roll.size) }, (_, k) => rolls.subarray(k * Roll.size, (k + 1) * Roll.size))
+      .filter((r) => hex.encode(r.subarray(0, 8)) === mine);
+    if (own.length > 1) throw new Error(`${c.txid}:${c.vout}: two roll records for serial ${serial}, which renew refuses`);
+    return { serial, slot, coin: c, sheet: decode(Sheet, sheet), state: decode(State, state), ...(own[0] && { roll: decode(Roll, own[0]) }) };
   }
   throw new Error(`${c.txid}:${c.vout}: no sheet and state for serial ${serial} at one slot`);
 }

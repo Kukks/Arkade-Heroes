@@ -38,6 +38,7 @@ button.hero-card { font: inherit; text-align: left; padding: 0; width: 100%; cur
 .trait-badges { display: flex; gap: 4px; flex-wrap: wrap; }
 .tbadge { font-family: var(--font-hud); font-size: .5rem; letter-spacing: .06em; padding: .18rem .32rem;
     border-radius: 3px; border: 1px solid currentColor; text-transform: uppercase; opacity: .92; }
+.hero-card .hero-next { position: relative; z-index: 10; margin: 0; padding-top: .6rem; border-top: 1px solid var(--line-soft); font-size: .74rem; }
 
 .hero-card.reveal { animation: summon-reveal 1s cubic-bezier(.16,1,.3,1) backwards; }
 @keyframes summon-reveal {

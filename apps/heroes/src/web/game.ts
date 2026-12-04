@@ -4,13 +4,14 @@ import { EVMNET, fetchLatest, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Grace } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
 import {
-  cancelOffer, dueForRenewal, hatch, nextRound, offerFunding, renewHero, summon, transfer, transferDigest, type Spend,
+  cancelOffer, dueForRenewal, hatch, laneNearFloor, nextRound, offerFunding, offerNearFloor, renewHero, summon, transfer, transferDigest, type Spend,
 } from "../world/actions.ts";
 import type { Destination } from "../world/card.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coin, coinAt, coinsAt, heroesOf, laneCoin, type Coin, type Hero } from "../world/ledger.ts";
 import { finishPending } from "../world/pending.ts";
-import { renewInBatch, spend } from "../world/tx.ts";
+import { coinLists, look, nextStep, withBeacon, withPartner } from "../world/sessions.ts";
+import { renewInBatch, spend, type Signer } from "../world/tx.ts";
 import type { Lane } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 import { OfferRegistration } from "./coordination.ts";
@@ -32,6 +33,7 @@ export interface Snapshot {
 }
 
 export const POLL_MS = 3_000;
+const STALE_OFFER = "This payment is too close to expiring to summon with. Take your sats back, then pay again.";
 const MAX_TRIES = 4;
 const BEACON_DELAY = 2;
 const RETRY_MS = 30_000, RETRY_MAX_MS = 600_000;
@@ -53,6 +55,7 @@ export class Game {
   private readonly tries = new Map<string, number>();
   private readonly renewing = new Set<string>();
   private readonly hatchProblems = new Map<bigint, string>();
+  private readonly sessionProblems = new Map<bigint, string>();
   private readonly renewals = new Map<bigint, { problem: string; failures: number; next: number }>();
   private batch = renewInBatch;
   private readHeroes = () => heroesOf(this.world, this.player.key);
@@ -88,16 +91,20 @@ export class Game {
     this.timer = undefined;
   }
 
-  /** An offer the lane can take: exactly price + carrier, not given up on. */
-  summonable = (c: Coin) => BigInt(c.value) === this.cost && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
+  /** An offer the lane can take: exactly price + carrier, not too near expiry, not given up on. */
+  summonable = (c: Coin) => BigInt(c.value) === this.cost && !offerNearFloor(c, nowSeconds()) && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
 
-  offerAcknowledged = (offer: Coin) => BigInt(offer.value) === this.cost && this.registration.acknowledged(outpoint(offer));
+  offerAcknowledged = (offer: Coin) =>
+    BigInt(offer.value) === this.cost && !offerNearFloor(offer, nowSeconds()) && this.registration.acknowledged(outpoint(offer));
+
+  /** What to tell the player about an offer no summon will take for its age; null otherwise. */
+  offerNotice = (offer: Coin): string | null => (BigInt(offer.value) === this.cost && offerNearFloor(offer, nowSeconds()) ? STALE_OFFER : null);
 
   /** A payment or a summon is under way, so the page offers no second payment. */
   inFlight = (s: Snapshot) => s.unlisted.length > 0 || s.heroes.some(isEgg) || s.offers.some((c) => this.summonable(c) || this.offerAcknowledged(c));
 
   private problems = (): Snapshot["problems"] =>
-    new Map([...this.hatchProblems, ...[...this.renewals].map(([serial, r]) => [serial, r.problem] as const)]);
+    new Map([...this.hatchProblems, ...this.sessionProblems, ...[...this.renewals].map(([serial, r]) => [serial, r.problem] as const)]);
 
   private async registerOffer(offer: Coin) {
     if (!offer.isSpent && await this.registration.register(outpoint(offer))) this.set({});
@@ -114,7 +121,7 @@ export class Game {
     return this.ticking;
   }
 
-  private async refresh() {
+  async refresh() {
     const url = this.world.manifest.operator;
     const offerScript = hex.encode(this.world.offer(this.player.key, this.player.program).pkScript);
     try {
@@ -151,6 +158,7 @@ export class Game {
       let inputs: readonly Pick<Coin, "txid" | "vout">[] = [offer];
       try {
         const s = await this.summonSpend(offer);
+        if (!s) break;
         inputs = s.legs.map(({ coin }) => coin);
         if (!coordinated || !(await this.inputsClaimed(inputs))) await this.submit(s);
         moved = true;
@@ -176,6 +184,7 @@ export class Game {
         } else this.hatchProblems.set(egg.serial, plain("Could not hatch yet", e));
       }
     }
+    if (await this.keepSessions(coordinated)) moved = true;
     this.set({ problems: this.problems() });
     for (const h of this.snap.heroes) {
       const at = outpoint(h.coin);
@@ -201,13 +210,47 @@ export class Game {
     this.set({ problems: this.problems() });
   }
 
-  private async summonSpend(offer: Coin): Promise<Spend> {
-    const latest = await fetchLatest();
-    const round = nextRound(timeOfRound(latest.round, EVMNET));
-    return summon(this.world, { lane: await laneCoin(this.world, this.lane.id), offer, owner: this.dest, round });
+  /** Takes the next keyless step of each session this player's heroes are in; true when one went out or someone else's had. */
+  private async keepSessions(coordinated: boolean): Promise<boolean> {
+    const mine = this.snap.heroes.filter((h) => h.state.mode === Mode.SESSION);
+    for (const s of this.sessionProblems.keys()) if (!mine.some((h) => h.serial === s)) this.sessionProblems.delete(s);
+    const coins = coinLists(this.world), done = new Set<bigint>();
+    let moved = false;
+    for (const h of mine) {
+      if (done.has(h.serial)) continue;
+      let heroes = [h];
+      try {
+        heroes = await withPartner(this.world, h, (s) => mine.find((x) => x.serial === s));
+        for (const x of heroes) done.add(x.serial);
+        const now = nowSeconds();
+        const seen = await look(this.world, heroes, now, coins);
+        const step = nextStep(this.world, seen, now);
+        if (!step) continue;
+        if (!coordinated || !(await this.inputsClaimed(heroes.map((x) => x.coin)))) {
+          for (const s of (await withBeacon(this.world, seen, step, now)).spends()) await this.submit(s);
+        }
+        moved = true;
+        for (const x of heroes) this.sessionProblems.delete(x.serial);
+      } catch (e) {
+        if (coordinated && await this.inputsClaimed(heroes.map((x) => x.coin))) {
+          moved = true;
+          for (const x of heroes) this.sessionProblems.delete(x.serial);
+        } else for (const x of heroes) if (mine.includes(x)) this.sessionProblems.set(x.serial, plain("Could not finish the session", e));
+      }
+    }
+    return moved;
   }
 
-  private async submit(s: Spend) {
+  /** Undefined while the lane coin is too near expiry to mint: no summon, and no try counted against the offer. */
+  private async summonSpend(offer: Coin): Promise<Spend | undefined> {
+    const lane = await laneCoin(this.world, this.lane.id);
+    if (laneNearFloor(lane, nowSeconds())) return undefined;
+    const latest = await fetchLatest();
+    const round = nextRound(timeOfRound(latest.round, EVMNET));
+    return summon(this.world, { lane, offer, owner: this.dest, round });
+  }
+
+  async submit(s: Spend) {
     const sent = await spend(this.world, s.legs, s.spec);
     await coin(this.world.manifest.operator, sent.arkTxid, 0);
   }
@@ -258,5 +301,14 @@ export class Game {
     const txid = await this.player.wallet.send({ address: address.trim(), amount });
     await this.refresh();
     return txid;
+  }
+
+  /** Signs `expected`, as it was when this was called, and refuses any other digest before the key is used. */
+  signer(expected: Uint8Array): Signer {
+    const shown = hex.encode(expected);
+    return async (digest) => {
+      if (hex.encode(digest) !== shown) throw new Error("refused: this is not the digest the page showed");
+      return this.player.sign(digest);
+    };
   }
 }

@@ -17,6 +17,8 @@ export const HUNT_LEAD = 42;
 export const MAX_DEPTH = 32;
 export const ELEMENTS = 8;
 export const HUNT_ROUNDS = 3;
+/** The hero's `obey` refuses a transaction with more asset groups. */
+export const MAX_ASSET_GROUPS = 16;
 
 /** A hero in a hunt, with the 32 bytes of terms from its entry roll. */
 export interface Hunter extends Hero {
@@ -104,9 +106,12 @@ export async function stockCoins(world: World): Promise<Stock[]> {
 }
 
 // ponytail: one stock coin settles one hunt at a time, so settlers that pick the same coin at once all but one fail; spread them over coins when hunts settle together.
-export function usableStock(world: World, coins: readonly Stock[], hero: Pick<Hero, "state">, won: boolean, reward: bigint): Stock | undefined {
+export function usableStock(world: World, coins: readonly Stock[], hero: Pick<Hero, "state" | "coin">, won: boolean, reward: bigint): Stock | undefined {
   const until = (hero.state.sessionExpiry as bigint) + BigInt(world.manifest.renewWindow);
-  return coins.find((c) => c.expiresAt !== undefined && BigInt(c.expiresAt) >= until && (!won || (BigInt(c.value) >= 2n * CARRIER && c.trophy >= reward)));
+  const groups = (c: Stock) => new Set([...c.assets, ...hero.coin.assets].map((a) => a.assetId)).size;
+  return coins.filter((c) => c.expiresAt !== undefined && BigInt(c.expiresAt) >= until && groups(c) <= MAX_ASSET_GROUPS
+    && (!won || (BigInt(c.value) >= 2n * CARRIER && c.trophy >= reward)))
+    .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 
 export const renewStock = (world: World, coin: Coin, sign: Signer): Renewal => ({

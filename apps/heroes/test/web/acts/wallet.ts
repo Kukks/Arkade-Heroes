@@ -1,0 +1,96 @@
+// The wallet: an asset read from the ledger, a handle claimed by A, paid by name by B twice, and a hero given to it.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { hex } from "@scure/base";
+import type { Route } from "playwright-core";
+import { issueTrophy } from "../../../src/world/genesis.ts";
+import { heroBySerial } from "../../../src/world/heroes.ts";
+import { fundedWallet } from "../../../tools/regtest.ts";
+import type { LnStack } from "../../e2e/lib/lightning.ts";
+import { LONG, SHORT, balance, label, text, waitFor, type Act } from "../kit.ts";
+import { stack } from "../lib.ts";
+
+export const server = true;
+
+const file = process.env.HEROES_E2E_LN_STACK;
+if (!file) throw new Error("HEROES_E2E_LN_STACK: the wallet act needs the Lightning stack's lnurl-server");
+const ln = JSON.parse(readFileSync(file, "utf8")) as LnStack;
+// Read by Vite when the kit starts it, after this module loads.
+process.env.VITE_LNURL = ln.lnurl.baseUrl;
+
+const act: Act = async (kit) => {
+  delete process.env.VITE_LNURL;
+  const a = await kit.player("A");
+  const b = await kit.player("B");
+  // A LUD-16 domain has no port, so B's lookups of the regtest domain go to the lnurl-server's port.
+  await b.ctx.route((u) => u.hostname === ln.lnurl.domain && u.port === "", async (route: Route) => {
+    const u = new URL(route.request().url());
+    const res = await fetch(`${ln.lnurl.baseUrl}${u.pathname}${u.search}`, { headers: { origin: new URL(kit.base).origin } });
+    const headers = Object.fromEntries([...res.headers].filter(([k]) => k !== "content-encoding" && k !== "content-length"));
+    await route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) });
+  });
+
+  const { page } = a;
+  await page.goto(`${kit.base}#/wallet`);
+  await text(page, "No assets yet.");
+  assert.equal(await page.getByRole("heading", { name: "Receive over Lightning" }).count(), 0, "no solver is pinned, so Lightning is hidden");
+  const address = (await page.getByTestId("address").filter({ hasText: /^tark1/ }).textContent({ timeout: LONG.timeout }))!;
+  const issuer = await fundedWallet(stack, 3_000);
+  const assetId = await issueTrophy(stack.arkdUrl, issuer, 21n);
+  await issuer.send({ recipients: [{ address, amount: 1_000, assets: [{ assetId, amount: 21n }] }] });
+  await page.getByTestId("assets").getByText(`Asset ${assetId.slice(0, 8)}…`).waitFor(LONG);
+  assert.equal(await page.getByTestId("assets").textContent(), `Asset ${assetId.slice(0, 8)}…21`);
+
+  const username = `a${Date.now().toString(36)}`;
+  const handle = `${username}@${ln.lnurl.domain}`;
+  await page.getByLabel("Name", { exact: true }).fill(username);
+  await page.getByRole("button", { name: "Claim handle" }).click();
+  await text(page, "Claimed.");
+  assert.equal(await page.getByTestId("handle").textContent(), handle);
+  const tail = (await page.getByTestId("key-tail").textContent())!;
+  assert.equal(tail, `…${hex.encode(a.key).slice(-8)}`);
+  await kit.shot(page, "a-wallet");
+
+  await kit.fund(b, 30_000);
+  const start = await balance(page);
+  const send = async (pin: string) => {
+    await b.page.getByLabel("Arkade address or handle").fill(handle);
+    await b.page.getByLabel("Amount in sats").fill("1000");
+    await b.page.getByRole("button", { name: "Send", exact: true }).click();
+    const sheet = b.page.getByRole("dialog", { name: `Send 1,000 sat to ${handle}` });
+    await sheet.getByText(pin).waitFor(LONG);
+    assert.equal(await sheet.getByTestId("sheet-address").textContent(), `To ${address}`, "the send goes to the address of the card's program");
+    return sheet;
+  };
+  const first = `First time to ${handle}: its key ends ${tail}. Check it with them.`;
+  let sheet = await send(first);
+  await kit.shot(b.page, "b-send-first", false);
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await sheet.waitFor({ state: "detached", ...SHORT });
+  sheet = await send(first);
+  await sheet.getByRole("button", { name: "Send 1,000 sat" }).click();
+  await text(b.page, `Sent 1,000 sat to ${handle}.`);
+  await waitFor("A's balance to rise by 1,000", async () => ((await balance(page)) === start + 1_000 ? true : undefined));
+
+  sheet = await send(`${handle} names the same key as before, ending ${tail}.`);
+  await sheet.getByRole("button", { name: "Send 1,000 sat" }).click();
+  await sheet.waitFor({ state: "detached", ...SHORT });
+  await waitFor("A's balance to rise by 2,000", async () => ((await balance(page)) === start + 2_000 ? true : undefined));
+
+  const serial = await kit.summon(b);
+  await kit.hatched(serial);
+  await b.page.goto(`${kit.base}#/hero/${serial}`);
+  await b.page.getByLabel("Receiver's hero code or handle").fill(handle);
+  await b.page.getByRole("button", { name: "Check code or handle" }).click();
+  const give = b.page.getByRole("dialog", { name: `Give hero ${label(serial)}` });
+  await give.getByText(`${handle} names the same key as before, ending ${tail}.`).waitFor(LONG);
+  await kit.shot(b.page, "b-give-by-handle", false);
+  await give.getByRole("button", { name: `Give hero ${label(serial)}` }).click();
+  await waitFor(`hero ${label(serial)} to be A's`, async () => {
+    const h = await heroBySerial(kit.world, serial);
+    return h && hex.encode(h.sheet.ownerKey as Uint8Array) === hex.encode(a.key) ? true : undefined;
+  });
+  await page.goto(`${kit.base}#/hero/${serial}`);
+  await text(page, "Give this hero away");
+};
+export default act;

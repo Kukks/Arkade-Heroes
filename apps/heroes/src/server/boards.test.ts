@@ -1,0 +1,152 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Mode } from "@arkade/packet-state";
+import { NOW, hero, signedOrder, signedStud, world } from "../../test/board-items.ts";
+import type { Hero } from "../world/ledger.ts";
+import { encodeOrder } from "../world/orders.ts";
+import { encodeStud } from "../world/stud.ts";
+import { api } from "./api.ts";
+import { openBoards } from "./boards.ts";
+import { openGraves } from "./graves.ts";
+import { openOffers } from "./offers.ts";
+
+const byserial = (...hs: Hero[]) => new Map(hs.map((h) => [h.serial, h]));
+
+function boards(hs: Hero[], path = ":memory:") {
+  const db = new DatabaseSync(path);
+  const heroes = byserial(...hs);
+  return { db, b: openBoards(db, world), heroOf: (s: bigint) => heroes.get(s) };
+}
+
+test("a checked post is listed, and a hero's next post replaces its last on each board", () => {
+  const [h, g] = [hero(1n), hero(2n)];
+  const { b, heroOf } = boards([h, g]);
+  const first = encodeOrder(signedOrder(h)), other = encodeOrder(signedOrder(g)), second = encodeOrder(signedOrder(h, { stake: 0n }));
+  for (const text of [first, other, second]) assert.equal(b.postOrder(text, heroOf, NOW), undefined);
+  assert.deepEqual(b.orders(), [second, other]);
+  const stud = encodeStud(signedStud(h)), cheaper = encodeStud(signedStud(h, { studFee: 0n }));
+  for (const text of [stud, cheaper]) assert.equal(b.postStud(text, heroOf, NOW), undefined);
+  assert.deepEqual(b.studs(), [cheaper]);
+});
+
+test("a death match order posts, lists and survives a prune like a duel order", () => {
+  const h = hero(1n);
+  const { b, heroOf } = boards([h]);
+  const text = encodeOrder(signedOrder(h, { module: world.deathMatch.pkScript.slice(2), death: 1n }));
+  assert.equal(b.postOrder(text, heroOf, NOW), undefined);
+  b.prune(byserial(h), NOW);
+  assert.deepEqual(b.orders(), [text]);
+});
+
+test("a refused post is a 400 whose fixed text never quotes it, and the listed item stays", () => {
+  const h = hero(1n);
+  const { b, heroOf } = boards([h]);
+  const good = encodeOrder(signedOrder(h));
+  assert.equal(b.postOrder(good, heroOf, NOW), undefined);
+  const cases: [string, RegExp][] = [
+    [encodeOrder({ ...signedOrder(h), stake: 0n }), /^the orderer's owner did not sign this order$/],
+    [encodeOrder(signedOrder(hero(3n))), /^no live hero has this serial$/],
+    [encodeOrder(signedOrder(h, { expiry: NOW })), /^the order expired$/],
+    [good.slice(0, -1) + "!", /^not an encoded order$/],
+    [encodeStud(signedStud(h)), /^not an encoded order$/],
+  ];
+  for (const [text, why] of cases) {
+    const r = b.postOrder(text, heroOf, NOW);
+    assert.equal(r?.status, 400, text);
+    assert.match(r.error, why);
+    assert.ok(!r.error.includes(text));
+  }
+  assert.match(b.postStud(encodeStud({ ...signedStud(h), studFee: 0n }), heroOf, NOW)!.error, /^the sire's owner did not sign this offer$/);
+  assert.deepEqual([b.orders(), b.studs()], [[good], []]);
+});
+
+test("a full board refuses a new hero's post with 503 and evicts nothing, while a listed hero still replaces its post", () => {
+  const [h, g] = [hero(1n), hero(2n)];
+  const { db, b, heroOf } = boards([h, g]);
+  assert.equal(b.postOrder(encodeOrder(signedOrder(h)), heroOf, NOW), undefined);
+  db.exec("WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < 9999) INSERT INTO orders SELECT 'x' || i, 'x' FROM seq");
+  assert.deepEqual(b.postOrder(encodeOrder(signedOrder(g)), heroOf, NOW), { status: 503, error: "the orders board is full" });
+  const replaced = encodeOrder(signedOrder(h, { stake: 0n }));
+  assert.equal(b.postOrder(replaced, heroOf, NOW), undefined);
+  assert.equal(b.orders().length, 10_000);
+  assert.equal(b.orders()[0], replaced);
+  assert.equal(b.postStud(encodeStud(signedStud(g)), heroOf, NOW), undefined);
+});
+
+test("a prune drops each item its hero no longer honours, keeps the rest, and takes no write lock when nothing moved", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "heroes-boards-"));
+  const heroes = [1n, 2n, 3n, 4n, 5n, 6n].map((m) => hero(m));
+  const { db, b, heroOf } = boards(heroes, join(dir, "server.db"));
+  const writer = new DatabaseSync(join(dir, "server.db"));
+  t.after(() => {
+    writer.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const orders = new Map(heroes.map((h) => [h, encodeOrder(signedOrder(h))]));
+  const studs = new Map(heroes.map((h) => [h, encodeStud(signedStud(h))]));
+  for (const h of heroes) {
+    assert.equal(b.postOrder(orders.get(h)!, heroOf, NOW), undefined);
+    assert.equal(b.postStud(studs.get(h)!, heroOf, NOW), undefined);
+  }
+  const [kept, , bumped, busy, back, spent] = heroes as [Hero, Hero, Hero, Hero, Hero, Hero];
+  const at = (h: Hero, state: Record<string, bigint>) => ({ ...h, state: { ...h.state, ...state } });
+  const after = byserial(kept, at(bumped, { epoch: 1n }), at(busy, { mode: Mode.SESSION }), at(back, { sessionNonce: 1n }), at(spent, { breedsLeft: 0n }));
+  b.prune(after, NOW);
+  assert.deepEqual(b.orders(), [kept, spent].map((h) => orders.get(h)));
+  assert.deepEqual(b.studs(), [kept, busy, back].map((h) => studs.get(h)));
+  writer.exec("BEGIN IMMEDIATE");
+  b.prune(after, NOW);
+  writer.exec("ROLLBACK");
+  b.prune(after, NOW + 600n);
+  assert.deepEqual([b.orders(), b.studs()], [[], []]);
+});
+
+test("the routes: a post is 200 and listed, a refusal or a malformed or oversized body is 400 with fixed text, and graves list newest first", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  const offers = openOffers(":memory:");
+  t.after(() => {
+    offers.close();
+    db.close();
+  });
+  const h = hero(1n);
+  const graves = openGraves(db);
+  const app = api(world, offers, { blockers: () => [], heroes: () => byserial(h), stale: () => false }, openBoards(db, world), graves);
+  const call = async (path: string, body?: string) => {
+    const res = await app.request(path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const expiry = BigInt(Math.floor(Date.now() / 1000)) + 600n;
+  const order = encodeOrder(signedOrder(h, { expiry }));
+  const stud = encodeStud(signedStud(h, { expiry }));
+  assert.deepEqual(await call("/api/orders", JSON.stringify({ order })), { status: 200, body: { ok: true } });
+  assert.deepEqual(await call("/api/studs", JSON.stringify({ stud })), { status: 200, body: { ok: true } });
+  assert.deepEqual(await call("/api/orders"), { status: 200, body: { orders: [order] } });
+  assert.deepEqual(await call("/api/studs"), { status: 200, body: { studs: [stud] } });
+  const forged = encodeOrder({ ...signedOrder(h, { expiry }), stake: 0n });
+  const refusals = {
+    forged: [JSON.stringify({ order: forged }), /did not sign/],
+    json: ["{", /^body: not JSON$/],
+    field: [JSON.stringify({ stud: order }), /one field, order/],
+    extra: [JSON.stringify({ order, note: "x" }), /one field, order/],
+    number: [JSON.stringify({ order: 5 }), /one field, order/],
+    oversized: [JSON.stringify({ order: "A".repeat(1_100) }), /^body: over 1024 bytes$/],
+  } as const;
+  for (const [name, [body, why]] of Object.entries(refusals)) {
+    const r = await call("/api/orders", body);
+    assert.equal(r.status, 400, name);
+    assert.match(String(r.body.error), why, name);
+    assert.ok(!String(r.body.error).includes(forged), name);
+  }
+  assert.deepEqual((await call("/api/orders")).body, { orders: [order] });
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  graves.note(new Set([1n, 2n, 3n]));
+  graves.note(new Set([1n, 3n]));
+  t.mock.timers.tick(1);
+  graves.note(new Set([3n]));
+  assert.deepEqual(await call("/api/graves"), { status: 200, body: { graves: ["1", "2"] } });
+});

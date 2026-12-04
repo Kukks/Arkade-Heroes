@@ -1,11 +1,17 @@
+import { hex } from "@scure/base";
 import {
   ArkAddress, EsploraProvider, IndexedDBContractRepository, IndexedDBWalletRepository, MnemonicIdentity,
-  RestArkProvider, RestIndexerProvider, Wallet,
+  RestArkProvider, RestIndexerProvider, Wallet, getNetwork, type NetworkName,
 } from "@arkade-os/sdk";
 import { generateMnemonic, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { signCard, type Destination } from "../world/card.ts";
+import type { PinStore, ResolvedHandle } from "../world/handles.ts";
+import { assetsOf, type Coin } from "../world/ledger.ts";
+import type { PinnedSolver, SolverCard } from "../world/lightning.ts";
 import type { Signer } from "../world/tx.ts";
+import type { World } from "../world/world.ts";
+import { plain } from "./plain.ts";
 
 export interface Player {
   readonly wallet: Wallet;
@@ -53,3 +59,43 @@ export async function openPlayer(phrase: string, o: { operator: string; explorer
 
 export const destinationOf = async (worldId: Uint8Array, p: Player): Promise<Destination> =>
   ({ key: p.key, program: p.program, card: await signCard(worldId, p.program, p.sign) });
+
+/** The world operator's Arkade address for a taproot program; a send to a handle goes here, never to an address a directory returned. */
+export const addressOf = (world: Pick<World, "manifest">, program: Uint8Array): string =>
+  new ArkAddress(hex.decode(world.manifest.signer).slice(1), program, getNetwork(world.manifest.network as NetworkName).hrp).encode();
+
+/** Lightning shows only when the build pins a solver, its URL and its signed card. */
+export const pinnedSolver = (env: Readonly<Record<string, string | undefined>>): PinnedSolver | undefined =>
+  env.VITE_SOLVER && env.VITE_SOLVER_CARD ? { url: env.VITE_SOLVER, card: JSON.parse(env.VITE_SOLVER_CARD) as SolverCard } : undefined;
+
+const pinAt = (handle: string) => `heroes.pin.${handle}`;
+/** Lookups read pins and never write them: a handle's first key is pinned only once the player confirms a send or a give to it. */
+export const pins: PinStore = { get: (handle) => localStorage.getItem(pinAt(handle)), set: () => {} };
+export const pinKey = (r: Pick<ResolvedHandle, "handle" | "destination">) => localStorage.setItem(pinAt(r.handle), hex.encode(r.destination.key));
+
+export const isHandle = (text: string) => /^[^\s@]+@[^\s@]+$/.test(text.trim());
+export const keyTail = (key: Uint8Array) => `…${hex.encode(key).slice(-8)}`;
+
+/** A changed key stops the page; a first one asks the player to check its tail with the handle's owner. */
+export function pinCheck(r: Pick<ResolvedHandle, "handle" | "pin" | "destination">): { readonly blocked: string } | { readonly line: string } {
+  const tail = keyTail(r.destination.key);
+  if (r.pin === "changed") return { blocked: `The key behind ${r.handle} changed. Nothing was sent; ask them whether they changed it.` };
+  return { line: r.pin === "new" ? `First time to ${r.handle}: its key ends ${tail}. Check it with them.` : `${r.handle} names the same key as before, ending ${tail}.` };
+}
+
+/** A failed lookup in the page's words; the directory's own text goes to the console only. */
+export function lookupError(handle: string, e: unknown): string {
+  const m = e instanceof Error ? e.message : "";
+  if (m.includes("has no hero code for this world")) return `${handle} has no hero code for this world.`;
+  if (m.includes("payout card")) return `The hero code behind ${handle} is not signed by the key it names.`;
+  return plain(`Could not find ${handle}. Check the spelling`, e);
+}
+
+export function assetTotals(coins: readonly Pick<Coin, "assets">[]): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  for (const c of coins) for (const [id, n] of Object.entries(assetsOf(c))) out.set(id, (out.get(id) ?? 0n) + n);
+  return out;
+}
+
+export const assetLabel = (world: Pick<World, "manifest">, assetId: string) =>
+  assetId === world.manifest.wilds.trophy ? "TROPHY" : `Asset ${assetId.slice(0, 8)}…`;

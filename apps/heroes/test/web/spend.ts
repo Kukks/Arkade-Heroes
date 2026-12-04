@@ -9,7 +9,7 @@ import { evidence, genesis, log, mintNote, stack, startVite, watch, type Watch }
 type T = Record<string, (...a: never[]) => Promise<Record<string, unknown> & { key?: string; program?: string }>>;
 declare const t: T;
 
-const { manifest } = genesis();
+const { manifest } = await genesis();
 const { server, base } = await startVite();
 const browser = await chromium.launch({ channel: "chrome" });
 const watches: Watch[] = [];

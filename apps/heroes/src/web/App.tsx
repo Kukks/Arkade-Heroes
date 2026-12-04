@@ -8,17 +8,28 @@ import { finishPending } from "../world/pending.ts";
 import { openWorld, type World } from "../world/world.ts";
 import { worldServer } from "./coordination.ts";
 import { Game } from "./game.ts";
+import { Arena } from "./pages/Arena.tsx";
+import { ArenaDeath } from "./pages/ArenaDeath.tsx";
+import { Breed } from "./pages/Breed.tsx";
 import { Fight } from "./pages/Fight.tsx";
 import { Gallery } from "./pages/Gallery.tsx";
+import { Grave } from "./pages/Grave.tsx";
+import { Graveyard } from "./pages/Graveyard.tsx";
 import { HeroPage } from "./pages/HeroPage.tsx";
+import { Hunt } from "./pages/Hunt.tsx";
+import { Play } from "./pages/Play.tsx";
 import { Roster } from "./pages/Roster.tsx";
 import { Summon } from "./pages/Summon.tsx";
 import { WalletPage } from "./pages/WalletPage.tsx";
 import { Welcome } from "./pages/Welcome.tsx";
 import { startupReason } from "./plain.ts";
 import { GameContext, go, sats, useSnapshot } from "./state.ts";
+import { SessionStrip } from "./ui/SessionStrip.tsx";
 import { destinationOf, normalPhrase, openPlayer, storePhrase, storedPhrase } from "./wallet.ts";
 import "./app.css";
+
+const NAV = [["/", "Roster"], ["/play", "Play"], ["/wallet", "Wallet"]] as const;
+const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight)(\/|$)/;
 
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
@@ -130,6 +141,11 @@ export function App() {
     go("/");
   }, []);
 
+  const at = route.indexOf("?");
+  const path = at < 0 ? route : route.slice(0, at);
+  const query = new URLSearchParams(at < 0 ? "" : route.slice(at + 1));
+  const tab = path === "/wallet" ? "/wallet" : PLAYING.test(path) ? "/play" : "/";
+
   let page;
   if (route === "/gallery") page = <Gallery />;
   else if (/^\/fight(\?|$)/.test(route)) page = <Fight key={route} route={route} />;
@@ -139,10 +155,16 @@ export function App() {
   else if (game === null) page = <p className="status-line"><span className="dot wait" />Opening your wallet…</p>;
   else if ("error" in game) page = <Failure what="Could not open your wallet." why={game.error} retry={() => setAttempt((n) => n + 1)} />;
   else {
-    const hero = /^\/hero\/(\d+)$/.exec(route);
+    const hero = /^\/hero\/(\d+)$/.exec(path), grave = /^\/grave\/(\d+)$/.exec(path);
     page = hero ? <HeroPage serial={BigInt(hero[1]!)} />
-      : route === "/summon" ? <Summon />
-      : route === "/wallet" ? <WalletPage />
+      : grave ? <Grave serial={BigInt(grave[1]!)} />
+      : path === "/play" ? <Play />
+      : path === "/summon" ? <Summon />
+      : path === "/wallet" ? <WalletPage />
+      : path === "/hunt" ? <Hunt route={route} />
+      : /^\/arena(\/|$)/.test(path) ? (query.get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
+      : path === "/breed" ? <Breed route={route} />
+      : path === "/graveyard" ? <Graveyard route={route} />
       : <Roster />;
   }
 
@@ -152,8 +174,8 @@ export function App() {
         <a className="brand" href="#/">ARKADE<b>·</b>HEROES</a>
         {game instanceof Game && (
           <nav className="nav" aria-label="Main">
-            {[["/", "Roster"], ["/summon", "Summon"], ["/wallet", "Wallet"]].map(([to, label]) => (
-              <a key={to} href={`#${to}`} className={route === to ? "active" : undefined} aria-current={route === to ? "page" : undefined}>{label}</a>
+            {NAV.map(([to, label]) => (
+              <a key={to} href={`#${to}`} className={tab === to ? "active" : undefined} aria-current={path === to ? "page" : undefined}>{label}</a>
             ))}
           </nav>
         )}
@@ -161,12 +183,14 @@ export function App() {
         {world && world.manifest.network !== MAINNET && <span className="chip net">{world.manifest.network}</span>}
         {game instanceof Game && <WalletPill game={game} />}
       </header>
+      {game instanceof Game && <SessionStrip game={game} />}
       <main className="content">
         {notice && <p className="status-line" role="status"><span className="dot info" />{notice}</p>}
         {game instanceof Game && <RefreshError game={game} />}
         {/* Always rendered, so a page shown before the wallet opens keeps its state when the game arrives. */}
         <GameContext.Provider value={game instanceof Game ? game : null}>{page}</GameContext.Provider>
       </main>
+      <footer className="footer"><p>Real bitcoin. Permanent losses. Non-custodial — your keys, your risk.</p></footer>
     </>
   );
 }

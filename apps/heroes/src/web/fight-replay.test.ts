@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hex } from "@scure/base";
+import { ROUND_CAP } from "../engine/duel.ts";
 import { K, levelOf } from "../engine/fight.ts";
 import vectors from "../engine/fight-vectors.json" with { type: "json" };
 import { fightPath, parseFightLink, practicePath, type FightLink } from "./fight-link.ts";
-import { replay, verdict } from "./fight-replay.ts";
+import { PACE, outcome, replay, verdict, type Kind } from "./fight-replay.ts";
 
 const SEED = "fcaf9c836c88fcf20e6bf083a8a0fed475832d086ca319ff2ecda5a1a640b6cd";
 const GENOME = "8de8cd75798aab2cec56bcc45f463021a916a8accad171eecdf06718ef09eefb";
@@ -16,6 +17,7 @@ test("a fight link round-trips through its canonical text", () => {
   const links: FightLink[] = [
     { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54 }, b: { genome: hex.decode(OTHER), level: 76 }, rounds: 4 },
     { seed: hex.decode(OTHER), a: { genome: hex.decode(GENOME), level: 0 }, b: { element: 7, depth: 40 }, rounds: 12 },
+    { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54 }, b: { genome: hex.decode(OTHER), level: 76 }, rounds: ROUND_CAP },
     { seed: hex.decode(SEED), a: { genome: hex.decode(OTHER), level: K.LEVEL_CAP }, b: { element: 0, depth: 0 }, rounds: 1 },
   ];
   for (const link of links) {
@@ -39,7 +41,7 @@ test("a malformed fight link names the field that is wrong", () => {
     [query({ ...good, b: "wild.1.41" }), "b"],
     [query({ ...good, b: "wild.1" }), "b"],
     [query({ ...good, rounds: "0" }), "rounds"],
-    [query({ ...good, rounds: "13" }), "rounds"],
+    [query({ ...good, rounds: String(ROUND_CAP + 1) }), "rounds"],
     [query({ ...good, rounds: "4.5" }), "rounds"],
     [query({ ...good, rounds: " 4" }), "rounds"],
     [query({ ...good, rounds: "1e1" }), "rounds"],
@@ -98,4 +100,51 @@ test("the verdict names the knockout, or the larger share at the bell, and gives
   assert.equal(verdict(names, [300, 150], { over: false, winner: 1, rounds: 1, state: [s(10), s(120)] }),
     "At the bell after 1 round, Hero A keeps 10 of 300 hit points (3.3%) and Hero B keeps 120 of 150 hit points (80.0%). "
     + "Hero B has the larger share and wins.");
+});
+
+const fromVector = (i: number, rounds: number): FightLink => {
+  const v = vectors[i]!;
+  const b = "element" in v.b ? { element: v.b.element!, depth: v.b.depth! } : { genome: hex.decode(v.b.genome), level: v.b.level };
+  return { seed: hex.decode(v.seed), a: { genome: hex.decode(v.a.genome), level: v.a.level }, b, rounds };
+};
+
+test("the pacing per event: K.O. 1500 ms, decision 1400, critical hit 1000, damage 760, the rest 640 to 720", () => {
+  assert.deepEqual([PACE.ko, PACE.decision, PACE.crit, PACE.hit], [1500, 1400, 1000, 760]);
+  for (const k of ["burn", "stunned", "dodge"] as const) assert.ok(PACE[k] >= 640 && PACE[k] <= 720, k);
+  const seen = new Set<Kind>();
+  for (const i of vectors.keys()) {
+    const r = replay(fromVector(i, 10));
+    let before = r.corners.map((c) => c.block.hp);
+    for (const line of r.rounds.flatMap((round) => round.lines)) {
+      const at = `fight ${i}: ${line.text}`, foe = line.who === 0 ? 1 : 0;
+      seen.add(line.kind);
+      if (line.kind === "hit" || line.kind === "crit") {
+        assert.equal(before[foe]! - line.hp[foe], Math.min(line.dmg!, before[foe]!), at);
+        assert.equal(line.hp[line.who] - before[line.who]!, line.heal ?? 0, at);
+        assert.equal(line.text.includes(`uses ${line.art}, a critical hit:`), line.kind === "crit", at);
+      } else if (line.kind === "burn") {
+        assert.equal(before[line.who]! - line.hp[line.who], line.dmg, at);
+      } else {
+        assert.deepEqual(line.hp, before, at);
+        assert.match(line.text, line.kind === "dodge" ? /dodges\.$/ : /is stunned and loses this turn\.$/, at);
+      }
+      before = [...line.hp];
+    }
+  }
+  assert.deepEqual([...seen].sort(), ["burn", "crit", "dodge", "hit", "stunned"], "the vectors hold every kind of line");
+});
+
+test("the verdict line says You won or You lost to a viewer who owns one side, and names the winner to anyone else", () => {
+  const a = replay(fromVector(32, 6)), b = replay(fromVector(16, 4));
+  assert.equal(a.winner, 0);
+  assert.equal(b.winner, 1);
+  for (const r of [a, b]) {
+    const won = r.winner === 0 ? [true, false] as const : [false, true] as const;
+    const lost = [won[1], won[0]] as const;
+    assert.deepEqual(outcome(r, won), { you: "won", headline: "You won", line: `You won. ${r.verdict}` });
+    assert.deepEqual(outcome(r, lost), { you: "lost", headline: "You lost", line: `You lost. ${r.verdict}` });
+    for (const mine of [[false, false], [true, true]] as const) {
+      assert.deepEqual(outcome(r, mine), { you: null, headline: `Hero ${r.winner === 0 ? "A" : "B"} wins`, line: r.verdict });
+    }
+  }
 });

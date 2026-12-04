@@ -114,8 +114,20 @@ p { margin: 0 0 .7rem; }
 .verdict.fail { color: var(--danger); }
 .confirm { margin-top: .8rem; }
 
+.chip.free { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.chip.energy { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+.chip.permanent { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+
+.session-strip { padding: .5rem 1.6rem; background: rgba(255,212,71,.08); border-bottom: 1px solid rgba(255,212,71,.32); }
+.session-strip p { display: flex; align-items: center; gap: .4rem .7rem; flex-wrap: wrap; max-width: 1160px; margin: 0 auto; padding: .15rem 0; font-size: .82rem; }
+.session-strip .btn { padding: .3rem .7rem; }
+
+.footer { padding: 1.1rem 1.6rem 1.6rem; border-top: 1px solid var(--line); background: var(--bg-2); color: var(--muted); font-size: .78rem; }
+.footer p { max-width: 1160px; margin: 0 auto; }
+
 @media (max-width: 640px) {
     .topbar { padding: .7rem 1rem; gap: .6rem; }
+    .session-strip, .footer { padding-left: 1rem; padding-right: 1rem; }
     .content { padding: 1.2rem 1rem 3rem; }
     .hero-detail { grid-template-columns: minmax(0, 1fr); }
     .seed-grid { grid-template-columns: repeat(2, 1fr); }

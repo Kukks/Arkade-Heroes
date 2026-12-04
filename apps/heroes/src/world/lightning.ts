@@ -77,3 +77,29 @@ export async function payLightning(client: SwapClient, bolt11: string): Promise<
   if (paid.kind !== "swap") throw new Error(`expected a swap, got a ${paid.kind}`);
   return { swap: paid.swap, fee: paid.swap.fee.amount, settled: settledSwap(client, paid.swap.id) };
 }
+
+export interface LightningQuote {
+  /** What the invoice receives. */
+  readonly amount: bigint;
+  readonly fee: bigint;
+  /** What leaves the wallet. */
+  readonly total: bigint;
+  /** Funds the swap on exactly these terms; the client never quotes again, so a stale quote throws. */
+  accept(): Promise<LightningSwap>;
+}
+
+/** The solver's verified terms for paying `bolt11`, read as the swap package's own Lightning rail reads them; nothing moves before `accept`. */
+export async function quoteLightning(client: SwapClient, bolt11: string): Promise<LightningQuote> {
+  const to = bolt11.trim();
+  if (!/^ln/i.test(to)) throw new Error("not a Lightning invoice");
+  const quote = await client.quote({ to });
+  const amount = quote.take.amount, fee = quote.fee.amount, total = quote.give.amount;
+  if (total !== amount + fee) throw new Error(`the quote takes ${total} sat for ${amount} sat plus a fee of ${fee} sat`);
+  return {
+    amount, fee, total,
+    accept: async () => {
+      const swap = await client.accept(quote);
+      return { swap, fee: swap.fee.amount, settled: settledSwap(client, swap.id) };
+    },
+  };
+}

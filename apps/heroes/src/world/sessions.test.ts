@@ -1,0 +1,173 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { concatBytes } from "@noble/hashes/utils.js";
+import { hex } from "@scure/base";
+import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
+import { duelRound, rating } from "../engine/duel.ts";
+import { block, levelOf } from "../engine/fight.ts";
+import { gen0Genome } from "../engine/genome.ts";
+import { duelTerms, ran, revealed, type Pair } from "./duel.ts";
+import * as K from "./kernel.ts";
+import type { Coin, Hero } from "./ledger.ts";
+import { MARGIN, nextStep, withPartner, type Seen } from "./sessions.ts";
+import type { Stock } from "./wilds.ts";
+import type { World } from "./world.ts";
+
+const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/wilds.json", import.meta.url), "utf8"));
+const RENEW = 43_200;
+const huntState = decode(State, hex.decode(f.won.state));
+const world = {
+  manifest: { renewWindow: RENEW },
+  wilds: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), huntState.sessionModule as Uint8Array) },
+  duel: { pkScript: new Uint8Array(34).fill(6) },
+} as unknown as World;
+const coin = (over: Partial<Coin> = {}): Coin => ({
+  txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
+});
+
+const deadline = Number(huntState.sessionExpiry);
+const hunter: Hero = { serial: BigInt(f.serial), slot: 0, coin: coin({ value: f.value, expiresAt: deadline + 2 * RENEW }), sheet: decode(Sheet, hex.decode(f.sheet)), state: huntState };
+const stock = (over: Partial<Stock> = {}): Stock => ({ ...coin({ value: 2_000, expiresAt: deadline + RENEW }), trophy: 100n, ...over });
+const hunt = (entry: string, over: Partial<Seen> = {}): Seen => ({ heroes: [hunter], rolls: [hex.decode(entry)], stock: [stock()], pool: [], ...over });
+const due = timeOfRound(f.round, EVMNET) + 2;
+const sig = hex.decode(f.signatures.hunt);
+
+test("a hunt waits for its round, asks for the beacon, then settles on a stock coin that can pay the outcome", () => {
+  assert.equal(nextStep(world, hunt(f.won.entry), due - 1), undefined);
+  assert.deepEqual(nextStep(world, hunt(f.won.entry), due), { fn: "beacon", round: f.round });
+  const s = stock();
+  const won = nextStep(world, hunt(f.won.entry, { stock: [s], beacon: sig }), due);
+  assert.ok(won?.fn === "hunt");
+  assert.equal(won.coin, s);
+  assert.deepEqual(won.heroes, [hunter]);
+  const lost = nextStep(world, hunt(f.lost.entry, { stock: [stock({ value: 330, trophy: 0n })], beacon: sig }), due);
+  assert.equal(lost?.fn, "hunt", "a loss needs no loot carrier and no TROPHY");
+  for (const poor of [stock({ trophy: 4n }), stock({ value: 659 })]) {
+    assert.equal(nextStep(world, hunt(f.won.entry, { stock: [poor], beacon: sig }), due), undefined, "a win the stock cannot pay");
+  }
+});
+
+test("a hunt with no stock coin outliving it by the renewal window asks for no beacon and is aborted after its deadline", () => {
+  for (const coins of [[], [stock({ expiresAt: deadline + RENEW - 1 })]]) {
+    assert.equal(nextStep(world, hunt(f.won.entry, { stock: coins }), due), undefined);
+    assert.equal(nextStep(world, hunt(f.won.entry, { stock: coins }), deadline + MARGIN)?.fn, "abort");
+  }
+});
+
+test("past its deadline a hunt is aborted, a margin after it; within the margin before it nothing is tried", () => {
+  assert.equal(nextStep(world, hunt(f.won.entry, { beacon: sig }), deadline - MARGIN), undefined);
+  assert.equal(nextStep(world, hunt(f.won.entry, { beacon: sig }), deadline - MARGIN - 1)?.fn, "hunt");
+  assert.equal(nextStep(world, hunt(f.won.entry), deadline + MARGIN - 1), undefined);
+  const step = nextStep(world, hunt(f.won.entry), deadline + MARGIN);
+  assert.ok(step?.fn === "abort");
+  assert.deepEqual(step.heroes, [hunter]);
+});
+
+test("a session whose records the module cannot read is never settled, and is still aborted after its deadline", () => {
+  const staged = hex.decode(f.won.entry);
+  staged[8] = 1;
+  for (const rolls of [[], [staged], [hex.decode(f.won.entry).fill(0xff, 10, 11)], [hex.decode(f.won.entry).fill(1, 12, 13)]]) {
+    assert.equal(nextStep(world, hunt(f.won.entry, { rolls, beacon: sig }), due), undefined);
+    assert.equal(nextStep(world, hunt(f.won.entry, { rolls }), deadline + MARGIN)?.fn, "abort");
+  }
+});
+
+test("renewal due before the deadline aborts a session no settling step can move", () => {
+  const early = { ...hunter, coin: coin({ expiresAt: due - 10 + RENEW }) };
+  assert.equal(nextStep(world, hunt(f.won.entry, { heroes: [early] }), due - 10 + MARGIN - 1), undefined);
+  assert.equal(nextStep(world, hunt(f.won.entry, { heroes: [early] }), due - 10 + MARGIN)?.fn, "abort");
+  assert.equal(nextStep(world, hunt(f.won.entry, { heroes: [early], beacon: sig }), due)?.fn, "hunt", "a settling step comes first");
+});
+
+test("a session of another module only ever gets abort; an idle hero and an egg get nothing", () => {
+  const other = { ...hunter, state: { ...huntState, sessionModule: new Uint8Array(32).fill(0x77) } };
+  assert.equal(nextStep(world, hunt(f.won.entry, { heroes: [other], beacon: sig }), due), undefined);
+  assert.equal(nextStep(world, hunt(f.won.entry, { heroes: [other] }), deadline + MARGIN)?.fn, "abort");
+  const idle = { ...hunter, state: K.cleared(huntState) };
+  const egg = { ...hunter, state: K.eggState(hunter.serial, 5n) };
+  for (const h of [idle, egg]) assert.equal(nextStep(world, hunt(f.won.entry, { heroes: [h], beacon: sig }), deadline + MARGIN), undefined);
+});
+
+const START = 1_850_000_000n;
+const end = Number(START) + 3_600;
+const sid = K.sessionId(K.serialOf(0n, 1n), 4n);
+function duelist(minted: bigint, slot: number): Hero {
+  const serial = K.serialOf(0n, minted);
+  const state = K.entered({ ...K.eggState(serial, 0n), mode: Mode.IDLE }, {
+    module: world.duel.pkScript.slice(2), stake: 0n, death: 0n, energy: 0n, length: 3_600n, terms: new Uint8Array(32),
+    t: START, value: 330n, seq: 1n, sessionNonce: 4n, sessionId: sid, partner: K.serialOf(0n, 3n - minted),
+  });
+  const sheet = { ...K.eggSheet(serial, new Uint8Array(32), new Uint8Array(32)), genome: gen0Genome(sha256(Uint8Array.of(Number(minted)))) };
+  return { serial, slot, coin: coin({ expiresAt: end + 2 * RENEW }), sheet, state };
+}
+const challenger = duelist(1n, 0), acceptor = duelist(2n, 1);
+const pair: Pair = [challenger, acceptor];
+const pool = coin({ expiresAt: end + RENEW });
+const entry = (band: Uint8Array) => [encode(Roll, K.entryRoll(challenger.serial, 0, band)), encode(Roll, K.entryRoll(acceptor.serial, 1, new Uint8Array(32)))];
+const duel = (rolls: Uint8Array[], over: Partial<Seen> = {}): Seen => ({ heroes: pair, rolls, stock: [], pool: [pool], ...over });
+const full = entry(duelTerms(0, 0xffff_ffff));
+const round = duelRound(START);
+const revealAt = timeOfRound(round, EVMNET) + 2;
+
+test("a duel before its reveal waits for the round, asks for the beacon, then reveals on a pool coin", () => {
+  assert.equal(nextStep(world, duel(full), revealAt - 1), undefined);
+  assert.deepEqual(nextStep(world, duel(full), revealAt), { fn: "beacon", round });
+  const step = nextStep(world, duel(full, { beacon: sig }), revealAt);
+  assert.ok(step?.fn === "reveal");
+  assert.equal(step.coin, pool);
+  assert.deepEqual(step.heroes, pair);
+  assert.equal(nextStep(world, duel(full, { beacon: sig, pool: [coin({ expiresAt: end + RENEW - 1 })] }), revealAt), undefined);
+});
+
+test("an acceptor outside the challenger's band forfeits from the start", () => {
+  const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(acceptor.state.xp as bigint)));
+  assert.equal(nextStep(world, duel(entry(duelTerms(r + 1, r + 1))), Number(START))?.fn, "forfeit");
+  assert.equal(nextStep(world, duel(entry(duelTerms(r, r))), Number(START)), undefined);
+});
+
+test("after the reveal and mid-fight a duel runs until it settles; a settled pair gets nothing", () => {
+  let midFight = 0;
+  for (let i = 0; i < 20 && !midFight; i++) {
+    let rolls = revealed(pair, sha256(Uint8Array.of(i))).map((x) => encode(Roll, x)) as [Uint8Array, Uint8Array];
+    for (;;) {
+      assert.equal(nextStep(world, duel(rolls), revealAt + 60)?.fn, "run", `stage ${rolls[0][8]}`);
+      const o = ran(pair, rolls);
+      if (o.over) break;
+      rolls = o.next.map((x) => encode(Roll, x)) as [Uint8Array, Uint8Array];
+      midFight = rolls[0][8]!;
+    }
+  }
+  assert.ok(midFight > 1, "a stage after the first run was decided");
+  const settled = pair.map((h) => ({ ...h, state: K.cleared(h.state) }));
+  assert.equal(nextStep(world, duel(full, { heroes: settled }), revealAt + 60), undefined);
+});
+
+test("a duel past its deadline aborts both heroes; renewal due on one hero alone aborts that one", () => {
+  const both = nextStep(world, duel(full), end + MARGIN);
+  assert.ok(both?.fn === "abort");
+  assert.deepEqual(both.heroes, pair);
+  const at = Number(START) + 10;
+  const early = { ...acceptor, coin: coin({ expiresAt: at - MARGIN + RENEW }) };
+  const one = nextStep(world, duel(full, { heroes: [challenger, early] }), at);
+  assert.ok(one?.fn === "abort");
+  assert.deepEqual(one.heroes, [early]);
+  const stageOne = revealed(pair, sig).map((x) => encode(Roll, x));
+  assert.equal(nextStep(world, duel(stageOne, { heroes: [challenger, early] }), at)?.fn, "run", "a settling step comes first");
+});
+
+test("a malformed band settles nothing and does not throw", () => {
+  const bad = entry(new Uint8Array(32).fill(1));
+  assert.equal(nextStep(world, duel(bad, { beacon: sig }), revealAt), undefined);
+  assert.equal(nextStep(world, duel(bad), end + MARGIN)?.fn, "abort");
+});
+
+test("a partner joins its hero in slot order only while they share the session", async () => {
+  const known = (h: Hero) => (serial: bigint) => (serial === h.serial ? h : undefined);
+  assert.deepEqual(await withPartner(world, acceptor, known(challenger)), pair);
+  assert.deepEqual(await withPartner(world, challenger, known({ ...acceptor, state: K.cleared(acceptor.state) })), [challenger]);
+  assert.deepEqual(await withPartner(world, challenger, known({ ...acceptor, state: { ...acceptor.state, sessionId: new Uint8Array(12) } })), [challenger]);
+  assert.deepEqual(await withPartner(world, hunter, () => assert.fail("a hunter has no partner")), [hunter]);
+});

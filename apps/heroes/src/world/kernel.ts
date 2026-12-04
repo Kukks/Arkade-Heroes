@@ -16,12 +16,15 @@ export const PURSE_CAP = 1_000_000n;
 export const BREEDS = 7n;
 export const LEAD_MIN = 12;
 export const LEAD_MAX = 60;
+export const LANE_FLOOR = 3_600;
+export const OFFER_FLOOR = 7_200;
 export const ENTRY_SLACK = 30n;
 export const MAX_SESSION = 604_800n;
 export const ENERGY_RATE = 360n;
 export const ENERGY_CAP = 100n;
 export const XP_PER_ENERGY = 10n;
-export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, ATTEST: 8, RETIRE: 9, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14 } as const;
+export const BAG_KINDS = 6;
+export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, STASH: 6, UNSTASH: 7, ATTEST: 8, RETIRE: 9, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14 } as const;
 
 const zero = (n: number) => new Uint8Array(n);
 const emptySession = () => ({
@@ -183,9 +186,18 @@ const signedDigest = (action: number, s: Signed, ...params: DigestField[]): Uint
   params: [...params, { size: 5, value: s.notAfter }],
 });
 
+/** An outpoint as `tx.inputs[i].outpoint` reads it: the txid in internal byte order. */
+export interface Outpoint {
+  readonly txid: Uint8Array;
+  readonly vout: bigint;
+}
+
+const outpointFields = (o: Outpoint): DigestField[] => [{ size: 32, value: o.txid }, { size: 4, value: o.vout }];
+
 export const withdrawDigest = (s: Signed & { amount: bigint; toProgram: Uint8Array }): Uint8Array =>
   signedDigest(Action.WITHDRAW, s, { size: 8, value: s.amount }, { size: 32, value: s.toProgram });
-export const depositDigest = (s: Signed & { amount: bigint }): Uint8Array => signedDigest(Action.DEPOSIT, s, { size: 8, value: s.amount });
+export const depositDigest = (s: Signed & { amount: bigint; fund: Outpoint }): Uint8Array =>
+  signedDigest(Action.DEPOSIT, s, { size: 8, value: s.amount }, ...outpointFields(s.fund));
 export const trainDigest = (s: Signed & { energy: bigint }): Uint8Array => signedDigest(Action.TRAIN, s, { size: 2, value: s.energy });
 export const bumpDigest = (s: Signed): Uint8Array => signedDigest(Action.BUMP, s);
 export const attestDigest = (s: Signed & { readerHash: Uint8Array }): Uint8Array =>
@@ -193,6 +205,18 @@ export const attestDigest = (s: Signed & { readerHash: Uint8Array }): Uint8Array
 /** `destination` is 32 zero bytes for a plain exit. */
 export const retireDigest = (s: Signed & { destination: Uint8Array; payout: Uint8Array }): Uint8Array =>
   signedDigest(Action.RETIRE, s, { size: 32, value: s.destination }, { size: 32, value: s.payout });
+
+/** An asset as the scripts read it: `assetArg`'s txid byte order. */
+export interface BagAsset {
+  readonly txid: Uint8Array;
+  readonly gidx: bigint;
+}
+
+const bagFields = (a: BagAsset, amount: bigint): DigestField[] => [{ size: 32, value: a.txid }, { size: 2, value: a.gidx }, { size: 8, value: amount }];
+export const stashDigest = (s: Signed & { asset: BagAsset; amount: bigint; fund: Outpoint }): Uint8Array =>
+  signedDigest(Action.STASH, s, ...bagFields(s.asset, s.amount), ...outpointFields(s.fund));
+export const unstashDigest = (s: Signed & { asset: BagAsset; amount: bigint; toProgram: Uint8Array }): Uint8Array =>
+  signedDigest(Action.UNSTASH, s, ...bagFields(s.asset, s.amount), { size: 32, value: s.toProgram });
 
 function sequenced(state: RecordData, changes: RecordData): RecordData {
   if (state.mode !== Mode.IDLE) throw new Error("hero idle");
@@ -250,6 +274,8 @@ export const withdrawn = (state: RecordData): RecordData => sequenced(state, {})
 export const deposited = (state: RecordData): RecordData => sequenced(state, {});
 export const bumped = (state: RecordData): RecordData => sequenced(state, { epoch: (state.epoch as bigint) + 1n });
 export const attested = (state: RecordData): RecordData => sequenced(state, {});
+export const stashed = (state: RecordData): RecordData => sequenced(state, {});
+export const unstashed = (state: RecordData): RecordData => sequenced(state, {});
 
 export function trained(state: RecordData, t: bigint, energy: bigint): RecordData {
   if (energy < 1n) throw new RangeError("energy at least 1");

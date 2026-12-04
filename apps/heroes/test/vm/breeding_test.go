@@ -209,7 +209,7 @@ func (w *world) runBreeding(t *testing.T, start func() breedCase, rows []breedRo
 				}
 				verdicts = append(verdicts, verdict{c.in[i].Instance, c.fn[i], vins[i], want, vm})
 			}
-			w.check(t, r.id, ptx, c.clock, 0, c.message, verdicts...)
+			w.check(t, r.id, ptx, c.clock, c.clock+86_016, c.message, verdicts...)
 		})
 	}
 }

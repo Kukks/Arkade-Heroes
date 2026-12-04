@@ -237,6 +237,10 @@ func TestWildsHunt(t *testing.T) {
 		{"H1d", "won hunt paying out the stock's last TROPHY", func(c *huntCase) {
 			c.stock, c.outs[0].Assets = s.trophies(s.f.Won.Reward), nil
 		}, ""},
+		{"H1e", "a sixth win on a stock coin funded at 11 220 sats for 100 TROPHY", func(c *huntCase) {
+			c.value, c.outs[0].Value = 34*carrier-5*carrier, 34*carrier-6*carrier
+			c.stock, c.outs[0].Assets = s.trophies(85), s.trophies(85-s.f.Won.Reward)
+		}, ""},
 		{"W1", "no loot output", func(c *huntCase) { c.outs = c.outs[:2] }, "two outputs, three when won"},
 		{"W2", "the loot to another program", func(c *huntCase) { c.outs[2].Script = p2tr(w.stranger.program) }, "loot to the owner"},
 		{"W3", "the loot at witness version 0", func(c *huntCase) { c.outs[2].Script = append([]byte{0, 32}, c.sheet[40:72]...) }, "loot to the owner"},
@@ -254,6 +258,10 @@ func TestWildsHunt(t *testing.T) {
 		{"W13", "a fourth output", func(c *huntCase) { c.outs = append(c.outs, vmtest.Output{Script: otherScript, Value: 0}) }, "two outputs, three when won"},
 		{"W14", "a stock coin that cannot keep its carrier", func(c *huntCase) {
 			c.value, c.outs[0].Value = 2*carrier-1, carrier-1
+		}, "stock keeps its carrier"},
+		{"W15", "a sixth win on a stock coin funded at 2 000 sats for 100 TROPHY", func(c *huntCase) {
+			c.value, c.outs[0].Value = 2000-5*carrier, 2000-6*carrier
+			c.stock, c.outs[0].Assets = s.trophies(85), s.trophies(85-s.f.Won.Reward)
 		}, "stock keeps its carrier"},
 	}
 	lost := []huntRow{

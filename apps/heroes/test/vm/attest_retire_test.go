@@ -182,8 +182,9 @@ func TestHeroRetire(t *testing.T) {
 		c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], destination, program))
 	}
 	witness := func(sig []byte) map[string][]byte {
-		return map[string][]byte{"slot": {}, "destination": zero, "payout": payout, "notAfter": vmtest.ScriptInt(t, f.NotAfter), "sig": sig}
+		return map[string][]byte{"slot": {}, "destination": zero, "destinationIndex": {}, "payout": payout, "notAfter": vmtest.ScriptInt(t, f.NotAfter), "sig": sig}
 	}
+	at := func(c *heroCase, index int64) { c.witness["destinationIndex"] = vmtest.ScriptInt(t, index) }
 	start := func() heroCase {
 		return heroCase{
 			fn: retireFn, serial: serial, tree: serial, assets: w.heroCoin(serial),
@@ -193,6 +194,7 @@ func TestHeroRetire(t *testing.T) {
 	}
 	migrate := func(c *heroCase) {
 		c.witness["destination"], c.extra = imHash, []vmtest.Input{imIn}
+		at(c, 1)
 		sign(c, imHash, payout)
 	}
 	behindPlain := func(c *heroCase) {
@@ -263,6 +265,7 @@ func TestHeroRetire(t *testing.T) {
 			migrate(c)
 			c.lead, c.extra = c.extra, nil
 			c.outs = []vmtest.Output{{Script: otherScript, Value: besideValue}, c.outs[0]}
+			at(c, 0)
 		}, "", "", nil},
 		{"M7", "a plain input after the destination input", func(c *heroCase) {
 			migrate(c)
@@ -271,8 +274,22 @@ func TestHeroRetire(t *testing.T) {
 		{"M8", "a plain input before the destination input", func(c *heroCase) {
 			migrate(c)
 			c.extra = []vmtest.Input{plain, imIn}
-		}, "found = tx.inputs[k].arkadeScriptHash", "", nil},
+			at(c, 2)
+		}, "", "", nil},
 		{"M11", "a migrating signature used as a plain exit", func(c *heroCase) { sign(c, imHash, payout) }, "owner signed", "", nil},
+		{"M12", "the destination index names the plain input before the destination input", func(c *heroCase) {
+			migrate(c)
+			c.extra = []vmtest.Input{plain, imIn}
+		}, "destination input", "", nil},
+		{"M13", "the destination index names the hero itself", func(c *heroCase) {
+			migrate(c)
+			at(c, 0)
+		}, "destination input", "", nil},
+		{"M14", "a negative destination index", func(c *heroCase) {
+			migrate(c)
+			at(c, -1)
+		}, "destination input", "", nil},
+		{"M15", "a plain exit naming a destination index", func(c *heroCase) { at(c, 5) }, "", "", nil},
 	}
 	for _, p := range []struct {
 		name        string
@@ -298,16 +315,17 @@ func TestHeroRetire(t *testing.T) {
 	}
 	w.runBeside(t, start, rows)
 
-	far := func(at int) func(*heroCase) {
+	far := func(index int) func(*heroCase) {
 		return func(c *heroCase) {
 			migrate(c)
-			c.extra = append(slices.Repeat([]vmtest.Input{readerIn(t, w.reader(t, 0), 0)}, at-1), imIn)
+			c.extra = append(slices.Repeat([]vmtest.Input{readerIn(t, w.reader(t, 0), 0)}, index-1), imIn)
+			at(c, int64(index))
 		}
 	}
 	shared := []string{"key", "serial", "world", "seq", "expired", "live", "egg", "session", "proof", "notAfter", "slot", "other", "sheetslot", "othersheet", "base"}
 	owner := []purseRow{
 		{"M9", "the destination input at index 15", far(15), "", "", nil},
-		{"M10", "the destination input at index 16, past the inputs read", far(16), "destination input", "", nil},
+		{"M10", "the destination input at index 16", far(16), "", "", nil},
 	}
 	for _, r := range w.ownerRows(t, "R", serial, func(worldID []byte, s int64, seq []byte) []byte {
 		return digestFor(worldID, s, seq, zero, payout)

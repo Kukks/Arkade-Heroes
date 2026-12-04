@@ -2,10 +2,14 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { base64, hex } from "@scure/base";
 import { Extension, Transaction, asset } from "@arkade-os/sdk";
-import { Sheet, State, encode } from "@arkade/packet-state";
+import { Roll, Sheet, State, encode } from "@arkade/packet-state";
+import breeding from "../../test/vm/testdata/breeding.json" with { type: "json" };
+import kernel from "../../test/vm/testdata/kernel.json" with { type: "json" };
+import wilds from "../../test/vm/testdata/wilds.json" with { type: "json" };
+import { hatch, renewHero } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { BASE, eggSheet, eggState } from "./kernel.ts";
-import { coinAt, coinsAt, heroesOf, laneCoin, virtualTx } from "./ledger.ts";
+import { coinAt, coinsAt, heroesOf, laneCoin, readHero, virtualTx, type Hero } from "./ledger.ts";
 import type { World } from "./world.ts";
 
 test("a virtual transaction is fetched once, and a failed fetch is not remembered", async (t) => {
@@ -138,6 +142,90 @@ test("a row whose txid, arkTxid or script is not lowercase hex is skipped, and i
   assert.deepEqual(heroes.map((h) => h.serial), [BASE, BASE, BASE]);
   assert.deepEqual(heroes.skipped, []);
   assert.deepEqual(warned.map((w) => w.match(/whose (\w+)/)?.[1]), ["txid", "txid", "txid", "arkTxid", "arkTxid", "script", "script", "script"]);
+});
+
+const rollWorld = { ...heroWorld, hero: (serial: bigint) => ({ serial }) } as unknown as World;
+const stud = breeding.cases.find((c) => c.name === "stud")!;
+const [dam, sire, egg] = [stud.dam.serial, stud.sire.serial, breeding.lane.egg].map(BigInt) as [bigint, bigint, bigint];
+const hunted = BigInt(wilds.serial), fresh = BigInt(kernel.hero.serial);
+const bred = { 72: stud.sheets.join(""), 73: stud.states.join(""), 74: stud.roll };
+let seed = 100;
+
+/** 330 sats at each output, HERO units of its serial where there is one, and the record packets given in hex. */
+function recordsTx(outs: readonly (bigint | null)[], records: Readonly<Record<number, string>>) {
+  const tx = new Transaction();
+  tx.addInput({ txid: new Uint8Array(32).fill(seed++), index: 0 });
+  for (const serial of outs) tx.addOutput({ script: serial === null ? Uint8Array.of(0x51) : heroScript(serial), amount: 330n });
+  const units = outs.flatMap((serial, vout) => (serial === null ? [] : [asset.AssetOutput.create(vout, serial)]));
+  tx.addOutput(Extension.create([
+    asset.Packet.create([asset.AssetGroup.create(asset.AssetId.fromString(heroId), null, [], units, [])]),
+    ...Object.entries(records).map(([type, bytes]) => packet(Number(type), hex.decode(bytes))),
+  ]).txOut());
+  return tx;
+}
+
+function serve(t: TestContext, txs: readonly Transaction[]) {
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const tx = txs.find((x) => x.id === new URL(input).pathname.split("/virtualTx/")[1]);
+    return tx ? Response.json({ txs: [base64.encode(tx.toPSBT())] }) : new Response("not found", { status: 404 });
+  });
+}
+
+const read = (tx: Transaction, vout: number, serial: bigint) => readHero(rollWorld, {
+  txid: tx.id, vout, value: 330, script: hex.encode(heroScript(serial)), isSpent: false, arkTxId: "", expiresAt: undefined, commitmentTxids: [],
+  assets: [{ assetId: heroId, amount: String(serial) }],
+});
+
+/** A breeding, a won and a lost hunt and a hatch as their transactions hold them, each hero read back through readHero. */
+async function ledger(t: TestContext) {
+  const txs = {
+    bred: recordsTx([dam, sire, egg], bred),
+    won: recordsTx([null, hunted], { 72: wilds.sheet, 73: wilds.won.cleared, 74: wilds.won.outcome }),
+    lost: recordsTx([null, hunted], { 72: wilds.sheet, 73: wilds.lost.cleared, 74: wilds.lost.outcome }),
+    hatched: recordsTx([fresh], { 72: kernel.hatch.next.sheet, 73: kernel.hatch.next.state }),
+  };
+  serve(t, Object.values(txs));
+  return {
+    egg: await read(txs.bred, 2, egg), dam: await read(txs.bred, 0, dam), sire: await read(txs.bred, 1, sire),
+    won: await read(txs.won, 1, hunted), lost: await read(txs.lost, 1, hunted), hatched: await read(txs.hatched, 0, fresh),
+  };
+}
+
+const hexed = (p: Readonly<Record<number, Uint8Array>> = {}) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, hex.encode(v)]));
+const rollOf = (h: Hero) => h.roll && hex.encode(encode(Roll, h.roll));
+
+test("readHero carries the roll record that starts with its serial, wherever it sits, and none where no record does", async (t) => {
+  const h = await ledger(t);
+  assert.deepEqual([h.egg.slot, rollOf(h.egg)], [2, stud.roll]);
+  assert.deepEqual([h.won.slot, rollOf(h.won)], [0, wilds.won.outcome]);
+  assert.equal(rollOf(h.lost), wilds.lost.outcome);
+  for (const x of [h.dam, h.sire, h.hatched]) assert.equal("roll" in x, false, `serial ${x.serial}`);
+});
+
+test("readHero refuses a coin whose transaction holds two roll records with its serial, as renew would", async (t) => {
+  const tx = recordsTx([dam, sire, egg], { ...bred, 74: stud.roll + stud.roll });
+  serve(t, [tx]);
+  await assert.rejects(read(tx, 2, egg), /two roll records for serial/);
+  assert.equal("roll" in (await read(tx, 0, dam)), false);
+});
+
+test("renewHero keeps exactly the hero's roll record, and writes no packet 74 for a hero without one", async (t) => {
+  const h = await ledger(t);
+  const renewal = (x: Hero) => hexed(renewHero(rollWorld, x, async () => new Uint8Array(64)).packets);
+  assert.deepEqual(renewal(h.egg), { 72: stud.sheets[2], 73: stud.states[2], 74: stud.roll });
+  for (const hunt of ["won", "lost"] as const) assert.deepEqual(renewal(h[hunt]), { 72: wilds.sheet, 73: wilds[hunt].cleared, 74: wilds[hunt].outcome });
+  assert.deepEqual(renewal(h.dam), { 72: stud.sheets[0], 73: stud.states[0] });
+  assert.deepEqual(renewal(h.hatched), { 72: kernel.hatch.next.sheet, 73: kernel.hatch.next.state });
+});
+
+test("a bred egg read from the ledger hatches through hatch with no roll passed, into the spend VM row HB0 accepts", async (t) => {
+  const { egg: e } = await ledger(t);
+  const sig = hex.decode(kernel.beacon.signature);
+  const s = hatch(rollWorld, e, sig);
+  assert.deepEqual(s.legs.map((l) => [l.fn, l.args]), [["hatchBred", [2n, sig]]]);
+  assert.deepEqual(s.spec.outputs, [{ script: heroScript(egg), amount: 330n }]);
+  assert.deepEqual(s.spec.assets, [{ assetId: heroId, inputs: [{ vin: 0, amount: egg }], outputs: [{ vout: 0, amount: egg }] }]);
+  assert.deepEqual(hexed(s.spec.packets), { 72: stud.hatch.sheet, 73: stud.hatch.state });
 });
 
 test("an indexer error names the request and its status, and its body goes to the console only", async (t) => {

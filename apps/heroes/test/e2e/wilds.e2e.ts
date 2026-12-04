@@ -25,7 +25,7 @@ import { evidenceDir, fundedWallet, runId, sleep, stack, waitFor, type FundedWal
 
 const RENEW_WINDOW = 43_200;
 const STOCK_WINDOW = 172_800;
-const STOCK = { coins: 3, sats: 3_000n, trophy: 200n };
+const STOCK = { coins: 3, sats: 3_000n, trophy: 24n };
 const url = stack.arkdUrl;
 const now = () => BigInt(Math.floor(Date.now() / 1000));
 const evidence = new Map<string, unknown>();
