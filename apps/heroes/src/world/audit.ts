@@ -87,7 +87,7 @@ export async function audit(world: World): Promise<void> {
     check(unitsAt(tx, assets.gen0, v) > 0n, 1, `vault ${v} holds no GEN0`);
   }
 
-  const now = await holders(url, assets.heroCtrl);
+  const now = await holders(url, assets.heroCtrl, "renewable");
   const stray = now.find((c) => !lanes.has(c.script));
   check(stray === undefined, 4, `${stray?.txid}:${stray?.vout} at ${stray?.script}`);
   check(now.length === m.lanes.length && new Set(now.map((c) => c.script)).size === m.lanes.length, 4, `${now.length} coins for ${m.lanes.length} lanes`);

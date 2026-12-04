@@ -118,8 +118,9 @@ export async function coinsAt(url: string, scripts: readonly string[], spendable
 export const coinAt = async (url: string, txid: string, vout: number): Promise<Coin | undefined> =>
   (await vtxos(url, `outpoints=${txid}:${vout}`)).find((c) => c.txid === txid && c.vout === vout);
 
-/** Unspent coins holding an asset, wherever they sit. */
-export const holders = (url: string, assetId: string): Promise<Coin[]> => vtxos(url, `assetIds=${assetId}&spendableOnly=true`);
+/** Unspent coins holding an asset, wherever they sit; a swept coin is renewable but not spendable. */
+export const holders = (url: string, assetId: string, only: "spendable" | "renewable" = "spendable"): Promise<Coin[]> =>
+  vtxos(url, `assetIds=${assetId}&${only}Only=true`);
 
 /** A coin just created: the indexer lists it a moment after the operator accepts its transaction. */
 export async function coin(url: string, txid: string, vout: number): Promise<Coin> {

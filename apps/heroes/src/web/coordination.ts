@@ -1,6 +1,8 @@
 import { encodeDestination, type Destination } from "../world/card.ts";
 
 const REQUEST_TIMEOUT_MS = 3_000;
+// Longer than the server's slowest answer, its coin read's deadline then its database's lock wait; shorter gives up on answers that are coming.
+const REGISTRATION_TIMEOUT_MS = 20_000;
 const MAX_REGISTRATION_TRIES = 4;
 
 export async function detectServer(request = fetch): Promise<boolean> {
@@ -36,7 +38,7 @@ export class OfferRegistration {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ destination: encodeDestination(this.dest), lane: this.lane.toString() }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(REGISTRATION_TIMEOUT_MS),
       });
       // An unread body keeps the request open in the browser until the page unloads.
       await res.arrayBuffer();

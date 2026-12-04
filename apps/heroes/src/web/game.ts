@@ -45,6 +45,7 @@ export const roundOf = (h: Hero) => Number(h.state.modeRound);
 export const dueAt = (round: number) => timeOfRound(round, EVMNET);
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
+const bySerial = (a: Hero, b: Hero) => (a.serial < b.serial ? -1 : 1);
 
 /** Everything the player has in flight is read back from the ledger on each tick and finished from there. */
 export class Game {
@@ -59,6 +60,8 @@ export class Game {
   private readonly renewals = new Map<bigint, { problem: string; failures: number; next: number }>();
   private batch = renewInBatch;
   private readHeroes = () => heroesOf(this.world, this.player.key);
+  private read: readonly Hero[] = [];
+  private kept = new Set<bigint>();
   private readonly grace = new Grace();
   private readonly registration: OfferRegistration;
   private ticking: Promise<void> | null = null;
@@ -130,13 +133,16 @@ export class Game {
         coinsAt(url, [offerScript]),
         this.player.wallet.getBalance(),
       ]);
-      heroes.sort((a, b) => (a.serial < b.serial ? -1 : 1));
+      // The indexer can list neither a spent hero coin nor the coin it moved to for a moment: a hero one read lacks is shown for that read, and nothing acts on it.
+      this.read = heroes.sort(bySerial);
+      const kept = this.snap.heroes.filter((h) => !this.kept.has(h.serial) && !heroes.some((x) => x.serial === h.serial));
+      this.kept = new Set(kept.map((h) => h.serial));
       for (const s of this.hatchProblems.keys()) if (!heroes.some((h) => h.serial === s && isEgg(h))) this.hatchProblems.delete(s);
       for (const s of this.renewals.keys()) {
         if (!heroes.some((h) => h.serial === s && dueForRenewal(this.world, h.coin, nowSeconds()))) this.renewals.delete(s);
       }
       this.set({
-        heroes, offers: listed.filter((c) => !c.isSpent), balance: balance.available, recoverable: balance.recoverable,
+        heroes: [...heroes, ...kept].sort(bySerial), offers: listed.filter((c) => !c.isSpent), balance: balance.available, recoverable: balance.recoverable,
         // A spent listing counts: a summon may take the offer before a refresh ever sees it unspent.
         unlisted: this.snap.unlisted.filter((txid) => !listed.some((c) => c.txid === txid)),
         problems: this.problems(), loaded: true, refreshError: null,
@@ -170,7 +176,7 @@ export class Game {
         this.tries.set(outpoint(offer), (this.tries.get(outpoint(offer)) ?? 0) + 1);
       }
     }
-    for (const egg of this.snap.heroes.filter(isEgg)) {
+    for (const egg of this.read.filter(isEgg)) {
       if (nowSeconds() < dueAt(roundOf(egg)) + BEACON_DELAY) continue;
       try {
         const sig = hex.decode((await fetchRound(roundOf(egg))).signature);
@@ -186,7 +192,7 @@ export class Game {
     }
     if (await this.keepSessions(coordinated)) moved = true;
     this.set({ problems: this.problems() });
-    for (const h of this.snap.heroes) {
+    for (const h of this.read) {
       const at = outpoint(h.coin);
       if (h.state.mode === Mode.SESSION || this.renewing.has(at) || Date.now() < (this.renewals.get(h.serial)?.next ?? 0)
         || !dueForRenewal(this.world, h.coin, nowSeconds())) continue;
@@ -212,7 +218,7 @@ export class Game {
 
   /** Takes the next keyless step of each session this player's heroes are in; true when one went out or someone else's had. */
   private async keepSessions(coordinated: boolean): Promise<boolean> {
-    const mine = this.snap.heroes.filter((h) => h.state.mode === Mode.SESSION);
+    const mine = this.read.filter((h) => h.state.mode === Mode.SESSION);
     for (const s of this.sessionProblems.keys()) if (!mine.some((h) => h.serial === s)) this.sessionProblems.delete(s);
     const coins = coinLists(this.world), done = new Set<bigint>();
     let moved = false;

@@ -1,0 +1,8 @@
+.hero-act .form { max-width: 26rem; }
+.bag-funds h3 { font-size: .95rem; margin: 1.3rem 0 .3rem; }
+.bag-funds ul { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .5rem; }
+.bag-funds li {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem;
+    padding: .55rem .75rem; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--bg);
+}
+.bag-funds li b { margin-right: auto; }

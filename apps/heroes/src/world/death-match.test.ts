@@ -150,11 +150,11 @@ test("an acceptance refuses what it did not check: a foreign digest, a bad signa
 });
 
 test("the manifest requires a death match pool window covering the renewal window and the longest match", () => {
-  const m: Manifest = { network: "regtest", operator: "o", signer: "02" + "e3".repeat(32), genesis: "41".repeat(32), publisher: "aa".repeat(32), renewWindow: 100, lanes: [],
-    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 100 + 2 * MAX_HUNT }, duel: { poolWindow: 100 + MAX_DUEL }, deathMatch: { poolWindow: 100 + MAX_DUEL } };
+  const m: Manifest = { network: "regtest", operator: "o", signer: "02" + "e3".repeat(32), genesis: "41".repeat(32), publisher: "aa".repeat(32), renewWindow: 43_200, lanes: [],
+    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 43_200 + 2 * MAX_HUNT }, duel: { poolWindow: 43_200 + MAX_DUEL }, deathMatch: { poolWindow: 43_200 + MAX_DUEL } };
   const json = JSON.parse(serializeManifest(m));
   assert.deepEqual(parseManifest(json), m);
-  assert.throws(() => parseManifest({ ...json, deathMatch: { poolWindow: 99 + MAX_DUEL } }), /manifest.deathMatch.poolWindow/);
+  assert.throws(() => parseManifest({ ...json, deathMatch: { poolWindow: 43_199 + MAX_DUEL } }), /manifest.deathMatch.poolWindow/);
   assert.throws(() => parseManifest({ ...json, deathMatch: {} }), /manifest.deathMatch: missing field poolWindow/);
   const { deathMatch: _, ...rest } = json;
   assert.throws(() => parseManifest(rest), /missing field deathMatch/);

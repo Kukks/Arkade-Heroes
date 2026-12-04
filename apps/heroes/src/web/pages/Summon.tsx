@@ -52,7 +52,7 @@ export function Offers() {
             {acknowledged && <p className="muted" role="status">This world's server will finish the summon. You can close this page; your egg will be here when you come back.</p>}
             {!summonable && (
               <div className="stuck">
-                {!acknowledged && <p className="status-line"><span className="dot bad" />{game.offerNotice(c) ?? <>Your payment of {sats(c.value)} could not be used for a summon.</>}</p>}
+                <p className="status-line"><span className="dot bad" />{game.offerNotice(c) ?? <>Your payment of {sats(c.value)} could not be used for a summon.</>}</p>
                 <button type="button" className="btn" disabled={busy !== null} onClick={() => void takeBack(c)}>
                   {busy === c.txid ? "Sending it back…" : "Take my sats back"}
                 </button>

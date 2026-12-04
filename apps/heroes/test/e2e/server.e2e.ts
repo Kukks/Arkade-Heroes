@@ -189,9 +189,9 @@ test("refusals: another key's card, an unknown field, an unknown lane, a malform
   assert.equal(cases.card.status, 400);
   assert.match(String(cases.card.body.error), /card/);
   assert.equal(cases.field.status, 400);
-  assert.match(String(cases.field.body.error), /unknown field note/);
+  assert.match(String(cases.field.body.error), /unknown field/);
   assert.equal(cases.lane.status, 400);
-  assert.match(String(cases.lane.body.error), /no lane 9/);
+  assert.match(String(cases.lane.body.error), /no such lane/);
   assert.equal(cases.owner.status, 400);
   assert.match(String(cases.owner.body.error), /owner/);
   assert.equal(cases.serial.status, 404);

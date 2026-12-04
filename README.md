@@ -15,12 +15,12 @@ Built and tested at this commit:
 - **Kernel contracts** (`apps/heroes/contracts/kernel/`): `Hero` (identity; owner-signed actions through one `act`: transfer, withdraw, deposit, train, bump, and stash and unstash for the hero's bag of assets; `attest`, `retire`; the session hook that lets a hero follow a module's rules until a deadline), `MintLane` and `Offer` (a paid summon mints an egg; neither accepts a coin too near its expiry), `GenesisVault`, `Fund`.
 - **Modules** (`contracts/modules/`): `Wilds` (a hunt against a creature drawn from the beacon, loot paid from stock), `Duel` (two heroes, one stake, started from a signed order and settled by the loser's own signature or by running the fight in the script) and `DeathMatch` (a duel to the death: the loser is burned, its stake goes to the winner, and the survivor may absorb some of its traits).
 - **Breeding and death**: two parents make an egg whose child genome is mixed in the script from both parents and the beacon, with the roll recorded on the egg; a hero whose owner signed a deadly session can be killed by its module.
-- **World layer** (`apps/heroes/src/world/`): opens a world from its manifest, audits its supply, reads heroes from the ledger, builds every spend, checks signed orders and stud offers, decides the next keyless step of any session, and receives and pays over Lightning with `name@domain` handles.
-- **Server** (`src/server/`): summons paid offers, hatches eggs, finishes accepted transactions, renews the world's own coins, finishes hunts and duels nobody finishes, and lists heroes, orders, stud offers and graves.
-- **Page** (`src/web/`): the play hub, a signing sheet that says what each signature allows, a session strip on every screen, the wallet with assets, handles and Lightning, summon, hatch, roster, a hero's purse (deposit, withdraw, take back), give a hero by code or handle, and the fight replay with its staging and proof.
-- **Reusable packages** (`packages/`): `beacon` (drand verification in TypeScript and Arkade Script), `keeper`, `packet-state`, `script-math`, `signed-actions`, and `vmtest` (a Go harness that runs contracts on the Arkade Script VM and pins every refusal to its `require`).
+- **World layer** (`apps/heroes/src/world/`): opens a world from its manifest (refusing one that leaves players less than six hours to renew), audits its supply, reads heroes from the ledger, builds every spend, checks signed orders and stud offers, decides the next keyless step of any session, and receives and pays over Lightning with `name@domain` handles.
+- **Server** (`src/server/`): summons paid offers, hatches eggs, finishes accepted transactions, renews the world's own coins ahead of anyone else's at the same addresses, finishes hunts and duels nobody finishes, and lists heroes, orders, stud offers and graves. It refuses an offer too near expiry to summon and any registration body over 1 KB.
+- **Page** (`src/web/`): the play hub, a signing sheet that says what each signature allows, a session strip on every screen, the wallet with assets, handles and Lightning, summon, hatch, roster, a hero's panels (purse, train, withdraw all, the bag with stash and unstash, retire), give a hero by code or handle, and the fight replay with its staging and proof.
+- **Reusable packages** (`packages/`), each with a README of its API, tests and limits: [`beacon`](packages/beacon/README.md) (drand verification in TypeScript and Arkade Script), [`keeper`](packages/keeper/README.md) (completes Arkade transactions an indexer still lists as pending), [`packet-state`](packages/packet-state/README.md) (fixed-width records), [`script-math`](packages/script-math/README.md) (Arkade Script's integer and byte builtins in TypeScript), [`signed-actions`](packages/signed-actions/README.md) (domain-separated digests for signed messages), and [`vmtest`](packages/vmtest/README.md) (a Go harness that runs contracts on the Arkade Script VM and pins every refusal to its `require`).
 
-In progress: kernel fixes, the world audit and the renewal window, the hero panels (train, withdraw all, bag, retire), the keepers learning the death match, the hunt, duel and breeding screens, server hardening, and a README for every package.
+In progress: kernel fixes, the keepers learning the death match, the hunt, duel and breeding screens, and the graveyard and a hero's history.
 
 CI runs `pnpm gate` on every pull request and every push to `main`, and the operator end-to-end suite against a pinned regtest operator on every push to `main`.
 
@@ -30,6 +30,7 @@ Next: the death-match screen, graves and history, and items.
 
 | Path | What |
 |---|---|
+| [`apps/heroes/`](apps/heroes/README.md) | The game app; its README covers its scripts, environment variables, tests and layout |
 | `apps/heroes/contracts/` | Arkade Script sources (`kernel/`, `modules/`, `lib/`) and their compiled `artifacts/` |
 | `apps/heroes/src/engine/` | Pure game rules (fight, genome, breeding) that the contracts mirror |
 | `apps/heroes/src/world/` | World layer: manifest, ledger reads, audit, spend builders |
@@ -38,7 +39,7 @@ Next: the death-match screen, graves and history, and items.
 | `apps/heroes/test/vm/` | VM tables: every contract refusal reached by a row |
 | `apps/heroes/test/e2e/` | Runs against a real operator |
 | `apps/heroes/test/web/` | Two-player browser walkthroughs (Playwright) |
-| `packages/` | Packages meant for other Arkade projects |
+| `packages/` | Packages meant for other Arkade projects, each with its own README |
 
 ## Running it
 

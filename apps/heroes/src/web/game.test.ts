@@ -235,6 +235,38 @@ test("a renewal problem goes once the hero is no longer due, whoever renewed it"
   assert.equal(g.snapshot.problems?.has(h.serial), false);
 });
 
+test("a hero one read lacks stays in the roster for that read, and leaves when the next read lacks it too", async (t) => {
+  serve(t);
+  t.mock.method(Date, "now", () => START);
+  const g = game();
+  const h = egg(serialOf(0n, 7n), roundAt(START / 1000 + 86_400, EVMNET));
+  roster(g, [h]);
+  await g.refresh();
+  roster(g, []);
+  await g.refresh();
+  assert.deepEqual(g.snapshot.heroes.map((x) => x.serial), [h.serial]);
+  await g.refresh();
+  assert.deepEqual(g.snapshot.heroes, []);
+});
+
+test("the page renews only heroes the last read listed, not one it keeps showing", async (t) => {
+  serve(t);
+  let clock = START;
+  t.mock.method(Date, "now", () => clock);
+  const g = game();
+  const h = due(8n);
+  roster(g, [h]);
+  renewals = 0;
+  await g.tick();
+  await sleep(10);
+  roster(g, []);
+  clock += 30_000;
+  await g.tick();
+  await sleep(10);
+  assert.equal(renewals, 1);
+  assert.deepEqual(g.snapshot.heroes.map((x) => x.serial), [h.serial]);
+});
+
 const HERO = asset.AssetId.create("aa".repeat(32), 3).toString();
 const WILDS = Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(5)), DUEL = Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(6));
 const heroScript = (serial: bigint) => Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(Number(serial & 0xffn)));

@@ -45,7 +45,8 @@ export function Purse({ hero }: { hero: Hero }) {
   useEffect(() => {
     let live = true;
     fundCoins(world, player.key).then(
-      (coins) => live && setFunds({ coins }),
+      // A coin that carries units is a stash payment: the Bag lists it, and takes it back with its units.
+      (coins) => live && setFunds({ coins: coins.filter((c) => c.assets.length === 0) }),
       (e: unknown) => live && setFunds({ error: plain("Could not read your fund address", e) }),
     );
     return () => { live = false; };

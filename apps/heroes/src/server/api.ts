@@ -1,11 +1,12 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { hex } from "@scure/base";
 import { Sheet, State, encode } from "@arkade/packet-state";
-import { offerFunding } from "../world/actions.ts";
+import { offerFunding, offerNearFloor } from "../world/actions.ts";
 import { decodeDestination } from "../world/card.ts";
 import { CARRIER } from "../world/kernel.ts";
-import { coinsAt, type Hero } from "../world/ledger.ts";
+import { coinsAt, type Coin, type Hero } from "../world/ledger.ts";
 import { serializeManifest } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 import { boardRoutes, type Boards } from "./boards.ts";
@@ -21,6 +22,9 @@ export interface View {
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 const KEY = /^[0-9a-f]{64}$/;
+const MAX_BODY = 1_024;
+/** A registration's coin read gives up here, so the page can wait out the server's slowest answer. */
+export const OFFER_READ_MS = 10_000;
 
 export const heroJson = (h: Hero) => ({
   serial: h.serial.toString(), txid: h.coin.txid, vout: String(h.coin.vout), value: String(h.coin.value),
@@ -65,7 +69,7 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     return h ? c.json(heroJson(h)) : c.json({ error: `no hero ${s}` }, 404);
   });
 
-  app.post("/api/offers", async (c) => {
+  app.post("/api/offers", bodyLimit({ maxSize: MAX_BODY, onError: (c) => bad(c, `body: over ${MAX_BODY} bytes`) }), async (c) => {
     let body: unknown;
     try {
       body = await c.req.json();
@@ -74,28 +78,32 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     }
     if (typeof body !== "object" || body === null || Array.isArray(body)) return bad(c, "body: not an object");
     const o: Record<string, unknown> = Object.fromEntries(Object.entries(body));
-    const unknown = Object.keys(o).find((k) => k !== "destination" && k !== "lane");
-    if (unknown) return bad(c, `unknown field ${unknown}`);
+    if (Object.keys(o).some((k) => k !== "destination" && k !== "lane")) return bad(c, "body: an unknown field; a registration has destination and lane only");
     if (typeof o.destination !== "string") return bad(c, "destination: not a string");
     if (typeof o.lane !== "string" || !DECIMAL.test(o.lane)) return bad(c, "lane: not a decimal integer string");
     const lane = BigInt(o.lane);
-    if (!world.manifest.lanes.some((l) => l.id === lane)) return bad(c, `lane: no lane ${lane} in this world`);
+    if (!world.manifest.lanes.some((l) => l.id === lane)) return bad(c, "lane: no such lane in this world");
     let dest;
     try {
       dest = decodeDestination(world, o.destination);
-    } catch (e) {
-      return bad(c, `destination: ${e instanceof Error ? e.message : String(e)}`);
+    } catch {
+      return bad(c, "destination: not a hero destination with a payout card its key signed");
     }
     const f = offerFunding(world, dest, lane);
     const script = hex.encode(world.offer(dest.key, dest.program).pkScript);
     const prices = new Set(world.manifest.lanes.map((l) => Number(l.price + CARRIER)));
-    let paid: boolean;
+    let paid: Coin[];
     try {
-      paid = (await coinsAt(world.manifest.operator, [script], true)).some((x) => x.script === script && !x.isSpent && prices.has(x.value));
+      const late = AbortSignal.timeout(OFFER_READ_MS);
+      const coins = await Promise.race([coinsAt(world.manifest.operator, [script], true), new Promise<never>((_, reject) => late.addEventListener("abort", reject))]);
+      paid = coins.filter((x) => x.script === script && !x.isSpent && prices.has(x.value));
     } catch {
       return c.json({ error: "the operator's coin listing did not answer; try again" }, 503);
     }
-    if (!paid) return c.json({ error: "no unspent coin of a lane's price plus the carrier at this destination's offer address; pay it, then register" }, 402);
+    if (!paid.length) return c.json({ error: "no unspent coin of a lane's price plus the carrier at this destination's offer address; pay it, then register" }, 402);
+    if (paid.every((x) => offerNearFloor(x, Math.floor(Date.now() / 1000)))) {
+      return c.json({ error: "the coin at this destination's offer address is too near expiry to summon with; take it back, then pay again" }, 409);
+    }
     const refused = offers.add({
       script, key: hex.encode(dest.key), program: hex.encode(dest.program), card: hex.encode(dest.card), lane,
     });

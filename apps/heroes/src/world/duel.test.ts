@@ -164,11 +164,11 @@ test("a usable pool coin outlives the session by the renewal window and carries 
 });
 
 test("the manifest requires a duel pool window covering the renewal window and the longest duel", () => {
-  const m: Manifest = { network: "regtest", operator: "o", signer: "02" + "e3".repeat(32), genesis: "41".repeat(32), publisher: "aa".repeat(32), renewWindow: 100, lanes: [],
-    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 100 + 2 * MAX_HUNT }, duel: { poolWindow: 100 + MAX_DUEL }, deathMatch: { poolWindow: 100 + MAX_DUEL } };
+  const m: Manifest = { network: "regtest", operator: "o", signer: "02" + "e3".repeat(32), genesis: "41".repeat(32), publisher: "aa".repeat(32), renewWindow: 43_200, lanes: [],
+    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 43_200 + 2 * MAX_HUNT }, duel: { poolWindow: 43_200 + MAX_DUEL }, deathMatch: { poolWindow: 43_200 + MAX_DUEL } };
   const json = JSON.parse(serializeManifest(m));
   assert.deepEqual(parseManifest(json), m);
-  assert.throws(() => parseManifest({ ...json, duel: { poolWindow: 99 + MAX_DUEL } }), /manifest.duel.poolWindow/);
+  assert.throws(() => parseManifest({ ...json, duel: { poolWindow: 43_199 + MAX_DUEL } }), /manifest.duel.poolWindow/);
   assert.throws(() => parseManifest({ ...json, duel: {} }), /manifest.duel: missing field poolWindow/);
   const { duel: _, ...rest } = json;
   assert.throws(() => parseManifest(rest), /missing field duel/);

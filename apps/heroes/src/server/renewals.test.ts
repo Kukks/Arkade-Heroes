@@ -7,8 +7,8 @@ import { renewPool } from "../world/duel.ts";
 import { planManifest } from "../world/genesis.ts";
 import { serialOf } from "../world/kernel.ts";
 import type { Coin } from "../world/ledger.ts";
-import { openWorld, type Deps } from "../world/world.ts";
-import { LANE_WINDOW, dueRenewals, publisherSigner, renewal } from "./renewals.ts";
+import { openWorld, type Deps, type World } from "../world/world.ts";
+import { LANE_WINDOW, RENEWED_SKIP, SKIP_MARGIN, dueRenewals, publisherSigner, renewal } from "./renewals.ts";
 
 const secret = new Uint8Array(32).fill(7);
 const publisher = schnorr.getPublicKey(secret);
@@ -27,6 +27,7 @@ const at = (script: string, left: number | undefined, isSpent = false): Coin => 
   txid: "aa".repeat(32), vout: 0, value: 330, script, isSpent, arkTxId: "", expiresAt: left === undefined ? undefined : now + left, assets: [], commitmentTxids: [],
 });
 const vouts = (coins: Coin[]) => coins.map((c, vout) => ({ ...c, vout }));
+const control = (world: World, c: Coin): Coin => ({ ...c, assets: [{ assetId: world.assets.heroCtrl, amount: "1" }] });
 
 test("the keeper finds the lane, stock and pool coins inside their own windows, and no spent coin, other script or coin of a batch it made", async () => {
   const world = await worldOf(43_200);
@@ -34,19 +35,27 @@ test("the keeper finds the lane, stock and pool coins inside their own windows, 
   const lane = lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript);
   const batch = "cc".repeat(32);
   const coins = vouts([
-    at(lane, 43_199), at(lane, 43_200), at(stock, wilds.stockWindow - 1), at(stock, wilds.stockWindow),
-    at(pool, duel.poolWindow - 1), at(pool, duel.poolWindow), at(lane, undefined), at(lane, 0, true), at("51", 0),
-    { ...at(pool, 0), commitmentTxids: [batch] },
+    control(world, at(lane, 43_199)), control(world, at(lane, 43_200)), at(stock, wilds.stockWindow - 1), at(stock, wilds.stockWindow),
+    at(pool, duel.poolWindow - 1), at(pool, duel.poolWindow), control(world, at(lane, undefined)), control(world, at(lane, 0, true)), at("51", 0),
+    { ...at(pool, duel.poolWindow - 2), commitmentTxids: [batch] },
   ]);
   const due = (renewed?: Set<string>) => dueRenewals(world, coins, now, renewed).map((d) => [d.kind, d.coin.vout]);
-  assert.deepEqual(due(new Set([batch])), [["lane", 0], ["stock", 2], ["pool", 4], ["lane", 6]]);
-  assert.deepEqual(due(), [["lane", 0], ["stock", 2], ["pool", 4], ["lane", 6], ["pool", 9]]);
+  assert.deepEqual(due(new Set([batch])), [["lane", 6], ["lane", 0], ["stock", 2], ["pool", 4]]);
+  assert.deepEqual(due(), [["lane", 6], ["lane", 0], ["stock", 2], ["pool", 9], ["pool", 4]]);
+});
+
+test("a coin of the keeper's own batch waits out the skip only if it outlives the skip and its margin", async () => {
+  const world = await worldOf(43_200);
+  const batch = "cc".repeat(32);
+  const ofBatch = (left: number | undefined) => ({ ...at(hex.encode(world.duel.pkScript), left), commitmentTxids: [batch] });
+  const coins = vouts([ofBatch(RENEWED_SKIP + SKIP_MARGIN), ofBatch(RENEWED_SKIP + SKIP_MARGIN + 1), ofBatch(undefined)]);
+  assert.deepEqual(dueRenewals(world, coins, now, new Set([batch])).map((d) => d.coin.vout), [2, 0]);
 });
 
 test("in a world whose window is longer than a day, a lane waits for its contract's one-day window", async () => {
   const world = await worldOf(172_800);
   const lane = world.manifest.lanes[0]!.script;
-  assert.deepEqual(dueRenewals(world, vouts([at(lane, LANE_WINDOW - 1), at(lane, LANE_WINDOW)]), now).map((d) => d.coin.vout), [0]);
+  assert.deepEqual(dueRenewals(world, vouts([control(world, at(lane, LANE_WINDOW - 1)), control(world, at(lane, LANE_WINDOW))]), now).map((d) => d.coin.vout), [0]);
 });
 
 test("each kind renews through its own contract's renew, whose script checks the publisher's key; the pool's is renewPool", async () => {
@@ -71,6 +80,36 @@ test("the publisher's key is in four leaves only: the vault's bind and the lane'
       .some((b) => hex.encode(b).includes(world.manifest.publisher))).map((f) => `${name}.${f.name}`);
   });
   assert.deepEqual(holding, ["vault.bind", "lane.renew", "wilds.renew", "duel.renew"]);
+});
+
+test("the publisher's renewals take the lane's own coin first, ahead of coins anyone pays to the lane's, the stock's or the pool's address, and leave out a lane-address coin without the control unit", async () => {
+  const world = await worldOf(43_200);
+  const lane = world.manifest.lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript);
+  const paid = Array.from({ length: 999 }, (_, i) => at([lane, stock, pool][i % 3]!, 0));
+  const due = dueRenewals(world, vouts([...paid, control(world, at(lane, 0))]), now);
+  assert.deepEqual(
+    { lanePosition: due.findIndex((d) => d.coin.vout === 999), laneCoinsWithoutControl: due.filter((d) => d.kind === "lane" && !d.coin.assets.some((a) => a.assetId === world.assets.heroCtrl)).length },
+    { lanePosition: 0, laneCoinsWithoutControl: 0 },
+  );
+});
+
+test("a round takes the lane coins, then the stock coins holding TROPHY, then the four soonest to expire of the other stock and pool coins, whoever paid them", async () => {
+  const world = await worldOf(43_200);
+  const lane = world.manifest.lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript);
+  const trophy = (c: Coin): Coin => ({ ...c, assets: [{ assetId: world.manifest.wilds.trophy, amount: "5" }] });
+  const coins = vouts([
+    at(lane, 10), at(stock, 20), at(pool, 30), control(world, at(lane, 40_000)), trophy(at(stock, 9_000)), trophy(at(stock, 8_000)),
+    at(stock, 500), at(pool, 400), at(pool, 300), at(stock, 600), at(pool, 100), at(stock, undefined),
+  ]);
+  assert.deepEqual(dueRenewals(world, coins, now).map((d) => [d.kind, d.coin.vout]),
+    [["lane", 3], ["stock", 5], ["stock", 4], ["stock", 11], ["stock", 1], ["pool", 2], ["pool", 10]]);
+});
+
+test("a lane a breeding tied to an older batch is due a minute from expiry, though it also descends from the keeper's last batch", async () => {
+  const world = await worldOf(43_200);
+  const keepers = "cc".repeat(32), older = "dd".repeat(32);
+  const lane = { ...control(world, at(world.manifest.lanes[0]!.script, 60)), commitmentTxids: [keepers, older] };
+  assert.deepEqual(dueRenewals(world, [lane], now, new Set([keepers])).map((d) => d.kind), ["lane"]);
 });
 
 test("the publisher key is hex, space around it ignored, and must be the manifest's publisher; no refusal repeats what it was given", async () => {

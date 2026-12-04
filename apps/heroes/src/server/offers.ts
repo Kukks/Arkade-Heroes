@@ -12,10 +12,11 @@ export interface Registered {
 const MAX_ROWS = 10_000;
 const IDLE_MS = 24 * 3_600_000;
 const SQLITE_BUSY = 5;
+export const LOCK_WAIT_MS = 5_000;
 
 /** Watched offer scripts, one row each; `registered_at` is the last registration or the last offer scan that saw an unspent coin there. */
 export function openOffers(path: string) {
-  const db = new DatabaseSync(path, { timeout: 5_000 });
+  const db = new DatabaseSync(path, { timeout: LOCK_WAIT_MS });
   db.exec(`CREATE TABLE IF NOT EXISTS offers (
     script TEXT PRIMARY KEY, key TEXT NOT NULL, program TEXT NOT NULL, card TEXT NOT NULL,
     lane TEXT NOT NULL, registered_at INTEGER NOT NULL)`);

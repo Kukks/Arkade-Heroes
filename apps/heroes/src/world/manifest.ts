@@ -61,8 +61,11 @@ export function validateBreedPrice(v: bigint, where = "breedPrice"): bigint {
   return v;
 }
 
+/** Six hours, the least time a world leaves heroes to renew before their coins expire. */
+export const MIN_RENEW_WINDOW = 21_600;
+
 export function validateRenewWindow(v: unknown): number {
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 1) throw new Error("manifest.renewWindow: expected a positive integer");
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < MIN_RENEW_WINDOW) throw new Error(`manifest.renewWindow: expected an integer of at least ${MIN_RENEW_WINDOW}`);
   return v;
 }
 

@@ -148,7 +148,7 @@ async function operator(t: TestContext) {
       if (outpoints.length) return reply("outpoint", () => ({ vtxos: coins.filter((c) => outpoints.includes(`${c.outpoint.txid}:${c.outpoint.vout}`)).map(wire) }));
       if (scripts.length) return reply("offers", () => ({ vtxos: coins.filter((c) => scripts.includes(c.script) && spendable(c)) }));
       if (assetId && q.get("pendingOnly") === "true") return reply("pending", () => ({ vtxos: [] }));
-      if (assetId && q.get("spendableOnly") === "true") {
+      if (assetId && (q.get("spendableOnly") === "true" || q.get("renewableOnly") === "true")) {
         return reply(assetId === world.assets.hero ? "heroes" : "lanes", () => ({ vtxos: coins.filter((c) => !c.isSpent && c.assets?.some((a) => a.assetId === assetId)) }));
       }
     }
@@ -293,9 +293,10 @@ test("an offer within OFFER_FLOOR plus a minute of expiry, or of unknown expiry,
   await f.ready();
   const d = await f.destination(60);
   const cost = f.manifest.lanes[0]!.price + CARRIER;
-  const near = f.add(paying(d.script, cost, 32), { expiresAt: String(nowSeconds() + OFFER_FLOOR + 60) });
-  const unknown = f.add(paying(d.script, cost, 33), { expiresAt: undefined });
+  const near = f.add(paying(d.script, cost, 32));
   assert.equal((await f.call("/api/offers", { destination: d.text, lane: "0" })).status, 200);
+  near.expiresAt = String(nowSeconds() + OFFER_FLOOR + 60);
+  const unknown = f.add(paying(d.script, cost, 33), { expiresAt: undefined });
   const at = (c: Vtxo) => `${c.outpoint.txid}:${c.outpoint.vout}`;
   const lines = (c: Vtxo) => f.logs.filter((l) => l.offer === at(c) && l.skipped);
   await until("both offers skipped", () => lines(near).length > 0 && lines(unknown).length > 0);

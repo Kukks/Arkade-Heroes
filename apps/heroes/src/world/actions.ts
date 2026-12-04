@@ -452,7 +452,11 @@ export function retire(world: World, hero: Hero, r: { payout: Uint8Array; notAft
   };
 }
 
+/** Takes a Fund coin back whole: its sats and every unit it carries go to `toProgram`, as no deposit can take a coin with units. */
 export const cancelFund = (world: World, fund: Coin, ownerKey: Uint8Array, toProgram: Uint8Array, sign: Signer): Spend => ({
   legs: [{ coin: fund, contract: world.fund(ownerKey), fn: "cancel", args: [SIG], signer: sign }],
-  spec: { outputs: [{ script: p2tr(toProgram), amount: BigInt(fund.value) }] },
+  spec: {
+    outputs: [{ script: p2tr(toProgram), amount: BigInt(fund.value) }],
+    assets: fund.assets.map(({ assetId, amount }) => ({ assetId, inputs: [{ vin: 0, amount: BigInt(amount) }], outputs: [{ vout: 0, amount: BigInt(amount) }] })),
+  },
 });

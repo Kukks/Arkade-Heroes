@@ -1,0 +1,226 @@
+# Arkade Heroes: the game app
+
+`apps/heroes` is the game: the Arkade Script contracts that hold heroes and settle their fights, a TypeScript layer that turns each game action into an Arkade transaction, a coordination server that takes the steps a player need not stay online for, and the React page a player plays in. Set up the toolchain as the [root README](../../README.md) describes. Commands below run from the repository root unless they say otherwise.
+
+## Layers
+
+| Layer | What lives there | Imports |
+| --- | --- | --- |
+| `src/engine` | The rules as pure functions: genomes and traits, breeding, fights, and how duels and death matches resolve. | no other layer |
+| `src/world` | The game on Arkade: opens a world from its manifest and the committed contract artifacts, reads heroes from the operator's indexer, and builds, signs and submits every Arkade transaction the game makes. | `engine` |
+| `src/server` | The coordination server: an HTTP API over a SQLite database, and a loop that summons paid offers, hatches eggs, steps sessions and renews the world's coins. | `world`, `engine` |
+| `src/web` | The page, in React: keeps the player's wallet in the browser, and talks to the operator directly and to the coordination server when one answers. | `world`, `engine` |
+
+The app also uses four workspace packages from `packages/`: `@arkade/beacon` (drand rounds, relays and signature checks), `@arkade/packet-state` (the sheet, state and roll records), `@arkade/signed-actions` (the digests a hero's owner signs) and `@arkade/keeper` (finding and completing Arkade transactions the operator accepted).
+
+## Contracts
+
+The Arkade Script sources are in `contracts/`:
+
+- `contracts/kernel`: the world's own coins.
+- `contracts/modules`: what a hero can enter: hunts, duels and death matches.
+- `contracts/lib`: `fight.ark` and `genetics.ark`, libraries the contracts import, beside `auth.ark` from `packages/signed-actions/contracts` and `drand.ark` from `packages/beacon/contracts`.
+
+| Contract | Source | Its coins |
+| --- | --- | --- |
+| `Hero` | `kernel/hero.ark` | One per hero: HERO units equal to the hero's serial, its sheet, state and roll records, a purse of sats, and a bag of up to six kinds of other assets. |
+| `MintLane` | `kernel/mint_lane.ark` | One per lane: a HERO_CTRL unit and the lane's SEQ and GEN0 counters. It mints every egg, for an offer or after a breeding, and pays the lane's price, or its breeding price, to the treasury. |
+| `GenesisVault` | `kernel/genesis_vault.ark` | One per lane at genesis: that lane's HERO_CTRL, SEQ and GEN0, until the publisher binds the coin to the lane's script. |
+| `Offer` | `kernel/offer.ark` | A funder's sats, spendable only on an egg minted in the same transaction and owned by the funder; the funder can cancel. |
+| `Fund` | `kernel/fund.ark` | A funder's sats and the units of at most one asset, spendable only into a hero the funder owns; the funder can cancel. |
+| `Wilds` | `modules/wilds.ark` | Stock coins of sats and TROPHY: each hunt spends one beside the hero and pays a win's TROPHY to the hero's owner. |
+| `Duel` | `modules/duel.ark` | Pool coins, 330 sats each at genesis: each step of a duel spends one ahead of the two heroes and recreates it, and a settled duel pays the stake to the winner. |
+| `DeathMatch` | `modules/death_match.ark` | Pool coins like the Duel's, for a duel whose owners both signed death: the loser of a decided fight is buried. |
+
+`test/contracts` holds three keyless stand-ins that tests spend beside a hero: `Immigrate` (a migration target for a retiring hero), `Reader` (a reader a hero attests to) and `Rigged` (a session module).
+
+### Artifacts
+
+[`contracts/build.mjs`](contracts/build.mjs) compiles each `.ark` in `contracts/kernel` and `contracts/modules` to `contracts/artifacts/<name>.json`, and each in `test/contracts` to `test/artifacts/<name>.json`. It drops the compiler's `updatedAt` stamp, so rebuilding an unchanged source gives the same bytes. The world layer and the page use the committed artifacts, so a contract change takes effect only once they are rebuilt:
+
+```sh
+pnpm artifacts          # compile and rewrite every artifact
+pnpm artifacts:check    # compile and fail, one DRIFT line per file, on any difference from the committed artifacts
+```
+
+Both run the compiler that `ARKADEC` names, or `arkadec` on the `PATH`. CI builds `arkadec` at the commit pinned as `ARKADEC_REV` in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), the compiler the committed artifacts come from; another compiler revision can produce other artifacts, and so other addresses. Inside the app the same scripts are `pnpm --filter @heroes/app artifacts` and `artifacts:check`.
+
+### Fixtures
+
+[`test/vm/fixture.ts`](test/vm/fixture.ts) writes the eleven JSON files in `test/vm/testdata`: the records, digests and signatures that the TypeScript side computes, which the Go VM tables feed to the compiled scripts.
+
+```sh
+pnpm --filter @heroes/app fixture   # rewrite test/vm/testdata/*.json
+pnpm fixture:check                  # recompute and fail, naming the file, on any drift
+```
+
+Run `fixture` after changing anything in `src/engine` or `src/world` that these files encode, such as a record layout or a digest, and commit the rewritten files with the change. The two `.ark` files in `test/vm/testdata` are hand-written wrappers that expose the libraries to the VM tests; `fixture` leaves them alone.
+
+## Running it
+
+Run an app script from the root with `pnpm --filter @heroes/app <script>`, or with `pnpm <script>` inside `apps/heroes`. Two things to know:
+
+- `server` is also one of pnpm's own commands, so that script needs `run`: `pnpm --filter @heroes/app run server`.
+- pnpm hands a `--` on to the script, so put a script's arguments straight after its name: `pnpm --filter @heroes/app balance 2000 6`, not `balance -- 2000 6`.
+
+| Script | What it does | What it needs |
+| --- | --- | --- |
+| `typecheck` | `tsc --noEmit` over `src`, `test`, `tools` and `vite.config.ts`. | |
+| `test` | The unit tests, `src/**/*.test.ts`, on Node's test runner. | |
+| `test:vm` | `go test ./test/vm/...`: the contract tables on the Arkade Script VM. | Go, `ARKADEC` |
+| `artifacts` | Compiles the contracts and rewrites the artifacts. | `ARKADEC` |
+| `artifacts:check` | Fails on any artifact drift. | `ARKADEC` |
+| `fixture` | Rewrites the VM fixtures. | |
+| `fixture:check` | Fails on any fixture drift. | |
+| `build` | Builds the page into `dist/`. | the `VITE_*` variables the page should carry |
+| `dev` | Vite's dev server for the page, on `http://127.0.0.1:5300` or the next free port. | a world to load, `VITE_EXPLORER`, and `HEROES_SERVER` to reach a coordination server |
+| `server` | The coordination server; start it with `run server`. | a world and its operator, `HEROES_MANIFEST`, `HEROES_DB` |
+| `genesis` | Creates a development world. | a regtest operator, `docker` |
+| `balance` | Prints fight-balance tables from simulated fights: `balance [pairings] [rounds]`, 4000 and 6 when left out. | |
+| `lineage` | Prints breeding tables over simulated generations: `lineage [children] [generations]`, 4000 and 16 when left out. | |
+| `test:e2e` | The end-to-end suite, `test/e2e/*.e2e.ts`, one file at a time. | a regtest operator, `docker`, `ARKADEC`, `HEROES_E2E_STACK` |
+| `test:e2e:ln` | The Lightning end-to-end test, `test/e2e/*.ln.ts`. | as `test:e2e`, and `HEROES_E2E_LN_STACK` |
+| `test:web` | The two-player browser walkthrough. | a regtest operator, `docker`, Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE` |
+| `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
+| `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |
+| `test:web:act` | The acts in `test/web/acts`: `test:web:act [act ...]`. | as `test:web`, and `HEROES_E2E_LN_STACK` for the `ln` and `wallet` acts |
+
+The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `pnpm build` cover every package; `pnpm test:vm` runs `go vet ./...` and `go test ./... -count=1` over every Go package in the repository; `pnpm gate` runs typecheck, test, build, `artifacts:check`, `fixture:check` and `test:vm` in that order, and is what CI runs.
+
+### Environment variables
+
+| Variable | Read by | Meaning |
+| --- | --- | --- |
+| `ARKADEC` | `contracts/build.mjs`, the VM tests, the end-to-end suite | Path to the `arkadec` binary; `arkadec` on the `PATH` when unset. |
+| `HEROES_MANIFEST` | the coordination server (required) | The world's manifest, as `genesis` writes it. |
+| `HEROES_DB` | the coordination server (required) | A SQLite database for registered offers, the order and stud boards, and graves; created when missing. |
+| `PORT` | the coordination server | Port to listen on: 5310 when unset, `0` for any free port. |
+| `HEROES_TICK_MS` | the coordination server | Milliseconds from the end of one round of work to the start of the next: 2000 when unset. |
+| `HEROES_WEB` | the coordination server | A built page (`dist`) to serve beside the API. |
+| `HEROES_PUBLISHER_KEY`, `HEROES_PUBLISHER_KEY_FILE` | the coordination server | The publisher's secret key in hex, or a path to it; it must match the manifest's publisher. Without either, nothing is renewed and `/api/ready` says so in `warnings`. |
+| `HEROES_SERVER` | `vite.config.ts` | A coordination server's URL; Vite's dev server proxies `/api` and `/world.json` to it. |
+| `VITE_EXPLORER` | the page, when Vite serves or builds it | The Esplora URL the player's wallet uses; without it the page loads the world but opens no wallet. |
+| `VITE_LNURL` | the page | Base URL of an lnurl-server; with it the wallet page offers a handle, a name to be paid by. |
+| `VITE_SOLVER`, `VITE_SOLVER_CARD` | the page | A swap solver's URL and its signed card, as JSON; with both, the wallet page offers Lightning. |
+| `HEROES_E2E_STACK` | `test:e2e`, `test:e2e:ln`, every `test:web*` script | Path to the [stack file](#the-stack-file) of a regtest operator. |
+| `HEROES_E2E_EVIDENCE` | the same | Directory for the logs, screenshots and worlds a run creates. The `test:web*` scripts require it; the end-to-end suite falls back to `heroes-e2e` in the system's temporary directory. |
+| `HEROES_E2E_LN_STACK` | `test:e2e:ln`, the `ln` and `wallet` acts | Path to the [Lightning stack file](#the-lightning-stack-file). |
+| `HEROES_CONTRACTS_DIR` | the end-to-end suite | Where its debug builds find the kernel sources: `contracts/kernel` when unset. |
+| `HEROES_FUZZ`, `HEROES_FUZZ_OUT` | `TestFuzz` in `test/vm` | A case list from `test/vm/fuzz.ts` to replay on the VM, and where to write the calls on which the VM and the engine disagree. |
+
+### A development world
+
+```sh
+pnpm --filter @heroes/app genesis --stack <stack.json> --out apps/heroes/.world
+```
+
+[`tools/genesis.ts`](tools/genesis.ts) refuses an operator whose network is not regtest. It funds a fresh wallet with an operator note and creates a one-lane world on the operator the [stack file](#the-stack-file) names: the genesis issuance on the lane's vault, the vault bound to lane 0 (SEQ and GEN0 supplies of 1000, a price of 10,000 sats, a breeding price of 5,000 sats, the funding wallet as treasury), TROPHY on two Wilds stock coins of 100 units each, and two pool coins each for `Duel` and `DeathMatch`, with a renewal window of 43,200 seconds. `--stock-coins <n>`, `--stock-sats <sats>` and `--stock-trophy <units>` change the stock. It writes three files to `--out`:
+
+- `manifest.json`, the world's manifest;
+- `publisher.key`, the publisher's secret key, with which the coordination server renews the world's coins;
+- `funding.key`, the funding wallet's secret key; that wallet also receives the lane's treasury payments, and the coordination server never reads it.
+
+It then reopens the written manifest and audits the world. These keys are for development only; git ignores `.world/` directories and `apps/heroes/public/world.json`. Relative `--stack` and `--out` paths resolve against the directory pnpm was started from.
+
+### The coordination server
+
+```sh
+HEROES_MANIFEST=.world/manifest.json HEROES_DB=.world/heroes.db HEROES_PUBLISHER_KEY_FILE=.world/publisher.key \
+  pnpm --filter @heroes/app run server
+```
+
+pnpm runs the script in `apps/heroes`, so relative paths in these variables resolve against that directory: here, the `.world` that `genesis` wrote above. The entry point is [`src/server/main.ts`](src/server/main.ts), which reads the variables in the table above. On start the coordination server opens the world, refusing an operator whose signer or network differs from the manifest's, and logs a `listening` line; every log line is one JSON object on stdout. Then, every `HEROES_TICK_MS`, it:
+
+1. completes Arkade transactions the operator accepted and nobody completed;
+2. waits until no lane spend is pending and the world passes its audit, answering 503 with the blockers on `/api/ready` until then;
+3. reads every hero coin, prunes the boards, and records as graves the heroes no longer there;
+4. summons each registered offer once a lane's price plus the 330-sat carrier sits at its Arkade address;
+5. hatches each egg once its drand round is out;
+6. takes the next step of each hunt and duel;
+7. with the publisher's key, renews lane, Wilds stock and `Duel` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction.
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/health` | `{"ok":true}`; the page calls it to learn whether a coordination server is there. |
+| `GET /api/ready` | 200 once ready, 503 with `blockers` until then. |
+| `GET /world.json` | The manifest. |
+| `GET /api/heroes?owner=<key>` | The heroes whose owner key is `key`, 32 bytes of lowercase hex. |
+| `GET /api/heroes/<serial>` | One hero: its coin and its records. |
+| `POST /api/offers` | Registers a paid offer, `{"destination": ..., "lane": ...}`, for the coordination server to summon. |
+| `GET /api/orders`, `POST /api/orders` | The board of signed fight orders, one per hero. |
+| `GET /api/studs`, `POST /api/studs` | The board of studs offered for breeding, one per hero. |
+| `GET /api/graves` | Serials of heroes that left the ledger, newest first. |
+
+Hero reads carry `X-Heroes-Stale: 1` while the coordination server's view of the ledger is out of date.
+
+### The page
+
+```sh
+HEROES_SERVER=http://localhost:5310 VITE_EXPLORER=<esploraUrl> pnpm --filter @heroes/app dev
+```
+
+The page fetches `/world.json` from its own origin, checks that world against the operator its manifest names, audits it, and only then shows the game. With `HEROES_SERVER` set, Vite proxies `/world.json` and `/api` to that coordination server, and the page registers its offers there and reads the boards. Without a coordination server, put a manifest at `apps/heroes/public/world.json`, which Vite serves as `/world.json`. On regtest, `VITE_EXPLORER` is the stack file's `esploraUrl`.
+
+`pnpm --filter @heroes/app build` writes the page to `apps/heroes/dist`, with the `VITE_*` variables fixed at build time. A coordination server started with `HEROES_WEB=dist` serves that build, `/world.json` and the API from one origin.
+
+## Tests
+
+### Without an operator
+
+- **Unit tests**: `pnpm --filter @heroes/app test` runs `src/**/*.test.ts`. Run a single file with `pnpm --filter @heroes/app exec tsx --test src/engine/fight.test.ts`.
+- **VM tables**: `pnpm --filter @heroes/app test:vm`. The Go tests in `test/vm` compile the contracts with `arkadec`, run their Arkade Script on the emulator's VM through `packages/vmtest`, and take their inputs and expected records from `test/vm/testdata`. One test: `go test ./apps/heroes/test/vm -run TestWildsHunt`.
+- **Fuzzing**: [`test/vm/fuzz.ts`](test/vm/fuzz.ts) writes random library calls with the engine's answers, of kind `fight`, `genetics`, `outside` or `levels`, and `TestFuzz` replays them on the VM; without `HEROES_FUZZ` it is skipped. Go runs the test in `test/vm`, so pass absolute paths:
+
+  ```sh
+  out="$(mktemp -d)"
+  pnpm --filter @heroes/app exec tsx test/vm/fuzz.ts fight 1000 my-seed "$out/cases.jsonl"
+  HEROES_FUZZ="$out/cases.jsonl" HEROES_FUZZ_OUT="$out/disagree.txt" go test ./apps/heroes/test/vm -run TestFuzz -count=1 -v
+  ```
+
+- **Fight replay**: `pnpm --filter @heroes/app test:web:replay` needs Google Chrome and the two `HEROES_E2E_*` variables above, but no operator: it reads the stack file only for its URLs.
+- **Everything CI runs**: `pnpm gate`.
+
+### With a regtest operator
+
+The other tests need a regtest operator on this machine, the stack file that describes it in `HEROES_E2E_STACK`, and a `docker` command that reaches the operator's container. Each test file and each act creates a world of its own on the operator and funds its wallets with operator notes, so runs do not depend on each other. Eggs hatch and fights resolve on drand rounds fetched from the public drand relays, so these runs also need the internet.
+
+- **End-to-end suite** (`test:e2e`): each file in `test/e2e` drives part of the game through real Arkade transactions on the operator, one file at a time. Most files also compile the contracts with `arkadec --debug`, so that a refusal names the `require` that failed. A run writes an HTTP log and evidence JSON to `HEROES_E2E_EVIDENCE`; `server.e2e.ts` runs the coordination server as a child process. Run a single file with `pnpm --filter @heroes/app exec tsx --test test/e2e/duel.e2e.ts`.
+- **Lightning** (`test:e2e:ln`): `test/e2e/lightning.ln.ts` pays and receives over Lightning through a swap solver and claims a handle on an lnurl-server, both named by the Lightning stack file in `HEROES_E2E_LN_STACK`.
+- **Browser** (`test/web`): these scripts drive the Google Chrome on the machine through `playwright-core`, which brings no browser of its own. Each run writes its log, screenshots and worlds to a new directory under `HEROES_E2E_EVIDENCE`, and fails on any console error or warning, failed request, or request to an origin other than the page, the operator, the explorer, the drand relays and the Lightning stack.
+  - `test:web` (`walkthrough.ts`): two players in two browser contexts create and fund wallets, summon across a reload and give a hero, then go through the cancel and the refusals; a second part runs with a coordination server.
+  - `test:web:spend` (`spend.ts`): one summon and one hatch submitted from a page through the world layer.
+  - `test:web:replay` (`replay.ts`): the fight replay page at 1280 and 390 pixels, against the engine; no operator.
+  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `fight`, `hero`, `ln`, `purse`, `shell` and `wallet`; `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. One act: `pnpm --filter @heroes/app test:web:act purse`.
+
+#### The stack file
+
+A JSON object describing a running regtest operator. Nothing in the repository writes it; write it for the operator you run.
+
+| Field | Used for |
+| --- | --- |
+| `arkdUrl` | The operator's URL, for its API and its indexer. |
+| `esploraUrl` | The regtest Esplora, for on-chain reads and, in browser runs, the page's `VITE_EXPLORER`. |
+| `containerPrefix` | The prefix of the operator's container name: a note is minted with `docker exec <containerPrefix>arkd arkd note --amount <sats>` and redeemed in a batch swap. |
+| `signerPubkey` | The operator's signer key; part of the shape, read by nothing. |
+
+#### The Lightning stack file
+
+`HEROES_E2E_LN_STACK` names a JSON object with `solver` (the swap solver's `url` and its signed `card`), `lnurl` (an lnurl-server's `baseUrl` and the `domain` of its handles) and `commands`: the argument lists that run `lncli` on a second Lightning node for `makeInvoice`, `payInvoice` and `lookupInvoice`, with `{sats}`, `{memo}`, `{bolt11}` and `{hash}` filled in by the tests.
+
+## Layout
+
+| Path | Holds |
+| --- | --- |
+| `contracts/kernel`, `contracts/modules`, `contracts/lib` | The Arkade Script sources. |
+| `contracts/artifacts` | The compiled artifacts, committed. |
+| `contracts/build.mjs` | Builds and checks the artifacts. |
+| `src/engine`, `src/world`, `src/server`, `src/web` | The four layers. |
+| `src/web/pages`, `src/web/panels`, `src/web/ui`, `src/web/render` | The page's screens, the panels inside them, shared components, and the creature drawings. |
+| `test/contracts`, `test/artifacts` | Stand-in contracts for tests, and their artifacts. |
+| `test/vm` | The Go VM tables, the fixture and fuzz writers, and `testdata`. |
+| `test/e2e` | The end-to-end suite; `lib/` holds its environment and its Arkade and Lightning helpers. |
+| `test/web` | The browser scripts, their shared `kit.ts` and `lib.ts`, and the acts in `acts/`. |
+| `test/bind-signature.ts`, `test/board-items.ts` | Helpers the unit tests share. |
+| `tools` | `genesis.ts`; the `balance.ts` and `lineage.ts` simulations; `regtest.ts`, the stack and note helpers that `genesis` and the tests share. |
+| `index.html`, `vite.config.ts` | The page's entry and Vite's configuration. |
+| `dist` | The built page; ignored by git. |

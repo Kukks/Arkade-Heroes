@@ -4,7 +4,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript } from "@arkade-os/sdk";
 import { BREED_PRICE, planManifest } from "./genesis.ts";
-import { parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
+import { MIN_RENEW_WINDOW, parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
 import { MAX_HUNT } from "./wilds.ts";
 import { openWorld, type Deps } from "./world.ts";
 
@@ -47,13 +47,13 @@ test("a missing field, uppercase hex and a number where a decimal string belongs
   assert.throws(() => parseManifest(j), /manifest.lanes\[0\].price: not a string/);
 });
 
-test("the manifest requires a positive integer renewal window", () => {
+test("the manifest requires an integer renewal window of at least six hours", () => {
   const { renewWindow: _, ...rest } = json();
   assert.throws(() => parseManifest(rest), /missing field renewWindow/);
-  for (const renewWindow of [0, -1, 0.5, "43200", Number.MAX_SAFE_INTEGER + 1]) {
-    assert.throws(() => parseManifest({ ...rest, renewWindow }), /manifest.renewWindow/);
+  for (const renewWindow of [0, -1, 1, MIN_RENEW_WINDOW - 1, 0.5, "43200", Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => parseManifest({ ...rest, renewWindow }), /manifest.renewWindow: expected an integer of at least 21600$/);
   }
-  assert.equal(parseManifest({ ...rest, renewWindow: 1 }).renewWindow, 1);
+  assert.equal(parseManifest({ ...rest, renewWindow: MIN_RENEW_WINDOW }).renewWindow, 21_600);
 });
 
 test("the lane script commits to the world's renewal window", async () => {

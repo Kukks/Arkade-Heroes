@@ -10,7 +10,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { ArkAddress } from "@arkade-os/sdk";
 import { dueRenewals } from "../../src/server/renewals.ts";
 import { createWorld } from "../../src/world/genesis.ts";
-import { coinsAt, type Coin } from "../../src/world/ledger.ts";
+import { coinsAt, held, type Coin } from "../../src/world/ledger.ts";
 import { serializeManifest } from "../../src/world/manifest.ts";
 import { openWorld, type World } from "../../src/world/world.ts";
 import { keySigner, providers } from "../../tools/regtest.ts";
@@ -147,6 +147,30 @@ test("with the key the lane, stock and pool coins are renewed once to the same s
   const latest = Math.max(...before.map((c) => c.expiresAt!));
   assert.ok(renewed.every((c) => c.expiresAt! > latest), "every renewed coin expires after every coin it renewed");
   assert.deepEqual(still.map(outpoint).sort(), renewed.map(outpoint).sort());
+});
+
+test("a coin a stranger pays to the lane's address is not renewed, and the lane's own coin still is", async () => {
+  const stranger = await fundedWallet(3_000);
+  const paid = await stranger.send({ address: world.lane(0n).address, amount: 1_000 });
+  const stray = await waitFor("the stranger's coin listed", async () => (await worldCoins()).find((c) => c.txid === paid && c.script === scripts[0]), Infinity);
+  const before = await worldCoins();
+  const own = before.filter((c) => outpoint(c) !== outpoint(stray));
+  const lane = own.find((c) => c.script === scripts[0] && held(c, world.assets.heroCtrl) === 1n)!;
+  const due = dueRenewals(world, before, now()).map((d) => outpoint(d.coin)).sort();
+  const s = await startServer(2_000, hex.encode(secret));
+  await waitReady(s);
+  const settled = () => s.lines.filter((l) => l.step === "renew" && typeof l.commitment === "string");
+  await waitFor("a renewal of each of the world's own coins", async () => own.every((c) => settled().some((l) => l.coin === outpoint(c))), Infinity);
+  await sleep(15_000);
+  const after = await worldCoins();
+  await stop(s);
+  const all = s.lines.filter((l) => l.step === "renew");
+  const renewedLane = after.find((c) => c.script === scripts[0] && held(c, world.assets.heroCtrl) === 1n);
+  record("stranger", { stray: view(stray), lane: view(lane), renewedLane: renewedLane && view(renewedLane), renewLines: all });
+  assert.deepEqual(all.filter((l) => l.coin === outpoint(stray)), []);
+  assert.ok(after.some((c) => outpoint(c) === outpoint(stray) && !c.isSpent), "the stranger's coin is still unspent where it was paid");
+  assert.ok(renewedLane && outpoint(renewedLane) !== outpoint(lane) && renewedLane.expiresAt! > lane.expiresAt!, "the lane's coin was renewed to a later expiry");
+  assert.deepEqual(due, own.map(outpoint).sort());
 });
 
 test("the publisher's secret key is in no server log, ready body or evidence file", () => {

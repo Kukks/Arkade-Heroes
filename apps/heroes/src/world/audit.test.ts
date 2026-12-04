@@ -183,3 +183,19 @@ test("check 5 fails a TROPHY issued under a control asset, or not issued in the 
     await refused(t, f, toLanes(f), /audit failed: 5 /);
   }
 });
+
+test("check 4 counts a lane's coin that the indexer stops listing as spendable, as it does once the coin is swept, by listing renewable holders", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)]);
+  serve(t, f, toLanes(f));
+  const listed = globalThis.fetch, gone = f.world.manifest.lanes[1]!.script;
+  const byAsset: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    if (new URL(input).searchParams.has("assetIds")) byAsset.push(input);
+    const res = await listed(input);
+    if (new URL(input).searchParams.get("spendableOnly") !== "true") return res;
+    const { vtxos } = (await res.json()) as { vtxos: { script: string }[] };
+    return Response.json({ vtxos: vtxos.filter((v) => v.script !== gone) });
+  });
+  await audit(f.world);
+  assert.deepEqual(byAsset, [`${operator}/v1/indexer/vtxos?assetIds=${f.world.assets.heroCtrl}&renewableOnly=true&page.size=500&page.index=1`]);
+});
