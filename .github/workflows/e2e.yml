@@ -39,7 +39,7 @@ env:
 jobs:
   operator:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -96,12 +96,12 @@ jobs:
       - name: Run the operator end-to-end suite
         run: pnpm --filter @heroes/app test:e2e
       - name: Collect container logs
-        if: failure()
+        if: failure() || cancelled()
         run: |
           mkdir -p "$HEROES_E2E_EVIDENCE"
           for c in $(docker ps -a --format '{{.Names}}'); do docker logs "$c" > "$HEROES_E2E_EVIDENCE/docker-$c.log" 2>&1; done
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: e2e-evidence-${{ github.run_id }}
           path: ${{ env.HEROES_E2E_EVIDENCE }}

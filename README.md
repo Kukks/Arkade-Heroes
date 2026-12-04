@@ -20,7 +20,9 @@ Built and tested at this commit:
 - **Page** (`src/web/`): the play hub, a signing sheet that says what each signature allows, a session strip on every screen, the wallet with assets, handles and Lightning, summon, hatch, roster, a hero's purse (deposit, withdraw, take back), give a hero by code or handle, and the fight replay with its staging and proof.
 - **Reusable packages** (`packages/`): `beacon` (drand verification in TypeScript and Arkade Script), `keeper`, `packet-state`, `script-math`, `signed-actions`, and `vmtest` (a Go harness that runs contracts on the Arkade Script VM and pins every refusal to its `require`).
 
-In progress: kernel fixes, the world audit and the renewal window, the hero panels (train, withdraw all, bag, retire), the keepers learning the death match, the hunt, duel and breeding screens, server hardening, a README for every package, and the operator end-to-end suite in CI.
+In progress: kernel fixes, the world audit and the renewal window, the hero panels (train, withdraw all, bag, retire), the keepers learning the death match, the hunt, duel and breeding screens, server hardening, and a README for every package.
+
+CI runs `pnpm gate` on every pull request and every push to `main`, and the operator end-to-end suite against a pinned regtest operator on every push to `main`.
 
 Next: the death-match screen, graves and history, and items.
 
