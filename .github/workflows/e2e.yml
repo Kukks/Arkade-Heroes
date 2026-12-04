@@ -1,0 +1,107 @@
+name: e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/regtest-e2e]
+
+permissions:
+  contents: read
+
+env:
+  # Same compiler commit as ci.yml.
+  ARKADEC_REV: 92b725939e1dff6191ea94e133781fa912e866bb
+  REGTEST_REV: 9a48e981f5f55ce1c023e7904b359b648f5835ad
+  HEROES_E2E_EVIDENCE: /tmp/heroes-e2e
+  HEROES_E2E_STACK: /tmp/heroes-e2e/stack.json
+  # arkade-regtest reads these over its defaults: the images and settings the suite is proven against.
+  REGTEST_PROFILES: 'ark'
+  AUTOMINE_INTERVAL: '0'
+  ARKD_IMAGE: 'ghcr.io/arkade-os/arkd@sha256:34ffd4d7e12bb870b2f71cf79af9769b4999e8afe2197e9d00d251210aa93a13'
+  ARKD_WALLET_IMAGE: 'ghcr.io/arkade-os/arkd-wallet@sha256:f1f674cce066bec11329c6784a55d373a05269d5e2a91a7080c8b35627575f51'
+  ARKD_SIGNER_IMAGE: 'ghcr.io/arkade-os/arkd-signer@sha256:d6d1e008a0f51ed510b8924fb6175e93c83d1c0c96d9943f4656e7eb95aac185'
+  BITCOIN_IMAGE: 'btcpayserver/bitcoin@sha256:a753d6fe3d8051ff03015ec77f068d9698b85b9abe8864a783ed22a572c9dcce'
+  EMULATOR_IMAGE: ''
+  ARK_OFFCHAIN_INPUT_FEE: '0.0'
+  ARK_ONCHAIN_INPUT_FEE: '0.0'
+  ARK_OFFCHAIN_OUTPUT_FEE: '0.0'
+  ARK_ONCHAIN_OUTPUT_FEE: '0.0'
+  ARKD_VTXO_TREE_EXPIRY: '86016'
+  ARKD_UNILATERAL_EXIT_DELAY: '1024'
+  ARKD_PUBLIC_UNILATERAL_EXIT_DELAY: '1024'
+  ARKD_BOARDING_EXIT_DELAY: '172032'
+  ARKD_CHECKPOINT_EXIT_DELAY: '1024'
+
+jobs:
+  operator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ArkLabsHQ/arkade-regtest
+          ref: ${{ env.REGTEST_REV }}
+          path: regtest
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Restore arkadec
+        id: arkadec
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/arkadec
+          key: arkadec-${{ runner.os }}-${{ env.ARKADEC_REV }}
+      - name: Build arkadec
+        if: steps.arkadec.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/arkade-os/compiler --rev "$ARKADEC_REV" --locked arkade-compiler
+      - run: pnpm install --frozen-lockfile
+      - name: Start the regtest operator
+        run: |
+          node regtest/regtest.mjs start
+          docker stop lnd arkade-wallet arkade-explorer
+      - name: Show the operator's configuration
+        run: |
+          docker ps -a --no-trunc --format '{{.Names}}  {{.Image}}  {{.Status}}'
+          docker inspect arkd --format '{{json .Config.Env}}' | jq -r '.[]' | grep -E '^ARK'
+          docker logs bitcoin-miner
+          echo "tip height: $(curl -sf http://localhost:3000/api/blocks/tip/height)"
+          curl -sf http://localhost:7070/v1/info | jq .
+      - name: Write the stack file and wait until a wallet can be funded
+        working-directory: apps/heroes
+        run: |
+          mkdir -p "$HEROES_E2E_EVIDENCE"
+          curl -sf http://localhost:7070/v1/info \
+            | jq -e '{arkdUrl: "http://localhost:7070", esploraUrl: "http://localhost:3000/api", containerPrefix: "", signerPubkey}' > "$HEROES_E2E_STACK"
+          cat "$HEROES_E2E_STACK"
+          for i in 1 2 3 4 5 6; do
+            timeout 120 node --import tsx --input-type=module -e '
+              const { fundedWallet, readStack } = await import("./tools/regtest.ts");
+              const wallet = await fundedWallet(readStack(process.env.HEROES_E2E_STACK), 1000);
+              console.log("funded", await wallet.getBalance());
+              process.exit(0);' && exit 0
+            sleep 10
+          done
+          exit 1
+      - name: Run the operator end-to-end suite
+        run: pnpm --filter @heroes/app test:e2e
+      - name: Collect container logs
+        if: failure()
+        run: |
+          mkdir -p "$HEROES_E2E_EVIDENCE"
+          for c in $(docker ps -a --format '{{.Names}}'); do docker logs "$c" > "$HEROES_E2E_EVIDENCE/docker-$c.log" 2>&1; done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-evidence-${{ github.run_id }}
+          path: ${{ env.HEROES_E2E_EVIDENCE }}
+      - name: Tear down the regtest operator
+        if: always()
+        run: |
+          echo "tip height: $(curl -sf http://localhost:3000/api/blocks/tip/height)"
+          node regtest/regtest.mjs clean
