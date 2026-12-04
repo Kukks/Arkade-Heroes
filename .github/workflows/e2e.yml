@@ -3,7 +3,7 @@ name: e2e
 on:
   workflow_dispatch:
   push:
-    branches: [ci/regtest-e2e]
+    branches: [main]
 
 permissions:
   contents: read
@@ -35,7 +35,7 @@ env:
 jobs:
   operator:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
