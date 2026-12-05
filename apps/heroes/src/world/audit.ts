@@ -1,8 +1,10 @@
 import { hex } from "@scure/base";
 import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { Extension, arkade, asset, verifyTapscriptSignatures, type Transaction } from "@arkade-os/sdk";
+import { FORGE_COINS, isForgeCoin } from "./forge.ts";
 import { BASE, LANE_STRIDE } from "./kernel.ts";
 import { coinAt, holders, unitsAt, virtualTx } from "./ledger.ts";
+import { GEAR_KINDS, type GearSection } from "./manifest.ts";
 import type { World } from "./world.ts";
 
 const CHECKS = [
@@ -11,9 +13,11 @@ const CHECKS = [
   "3 every vault is spent to a lane of the manifest",
   "4 every unspent HERO_CTRL coin sits at a lane, one per lane",
   "5 TROPHY is a fresh issuance with no control asset in the transaction its id names",
+  "6 the gear genesis issues GEAR_CTRL, one unit on each Forge coin, and one unit of each kind under it, nothing else",
+  "7 every unspent GEAR_CTRL coin is a Forge coin holding one unit",
 ] as const;
 
-function check(ok: boolean, n: 1 | 2 | 3 | 4 | 5, why: string): asserts ok {
+function check(ok: boolean, n: 1 | 2 | 3 | 4 | 5 | 6 | 7, why: string): asserts ok {
   if (!ok) throw new Error(`audit failed: ${CHECKS[n - 1]}: ${why}`);
 }
 
@@ -41,7 +45,7 @@ function operatorSigned(world: World, tx: Transaction, i: number, what: string):
 /** Ids of the lanes whose control coin can no longer be spent or renewed: they summon no more heroes, and the rest of the world plays on. */
 export type ClosedLanes = ReadonlySet<bigint>;
 
-/** Proves the publisher cannot mint heroes outside the lanes: throws naming the first check that fails, else returns the closed lanes. */
+/** Proves the publisher cannot mint heroes outside the lanes, nor gear outside the Forge: throws naming the first check that fails, else returns the closed lanes. */
 export async function audit(world: World): Promise<ClosedLanes> {
   const { manifest: m, assets } = world;
   const url = m.operator;
@@ -102,5 +106,31 @@ export async function audit(world: World): Promise<ClosedLanes> {
   const group = issued && asset.Packet.fromBytes(issued.serialize()).groups[trophy.groupIndex];
   check(group !== undefined, 5, `no asset group ${trophy.groupIndex}`);
   check(group.isIssuance() && group.controlAsset === null, 5, `issuance: ${group.isIssuance()}, control asset: ${group.controlAsset !== null}`);
+  if (m.gear) await auditGear(url, m.gear);
   return closed;
+}
+
+async function auditGear(url: string, gear: GearSection): Promise<void> {
+  const tx = await virtualTx(url, gear.txid);
+  const packet = Extension.fromTx(tx).getPackets().find((p) => p.type() === asset.Packet.PACKET_TYPE);
+  check(packet !== undefined, 6, "no asset packet");
+  const [ctrl, ...rest] = asset.Packet.fromBytes(packet.serialize()).groups;
+  check(ctrl !== undefined && ctrl.isIssuance() && ctrl.controlAsset === null, 6, "GEAR_CTRL is not a fresh issuance with no control asset");
+  check(ctrl.outputs.length === FORGE_COINS && new Set(ctrl.outputs.map((o) => o.vout)).size === FORGE_COINS && ctrl.outputs.every((o) => o.amount === 1n), 6,
+    `GEAR_CTRL is not one unit on each of ${FORGE_COINS} outputs`);
+  for (const o of ctrl.outputs) check(hex.encode(tx.getOutput(o.vout).script ?? new Uint8Array(0)) === gear.script, 6, `GEAR_CTRL output ${o.vout} is not at the Forge`);
+  const kinds = rest.slice(0, GEAR_KINDS);
+  check(kinds.length === GEAR_KINDS, 6, `${kinds.length} kinds`);
+  kinds.forEach((g, i) => {
+    const ref = g.controlAsset?.ref;
+    const units = g.outputs.reduce((s, o) => s + o.amount, 0n);
+    check(g.isIssuance() && ref !== undefined && "groupIndex" in ref && ref.groupIndex === 0 && units === 1n, 6, `kind ${i + 1} is not one unit issued under GEAR_CTRL`);
+  });
+  const further = rest.findIndex((g, i) => i >= GEAR_KINDS && g.isIssuance());
+  check(further < 0, 6, `group ${further + 1} is a further issuance`);
+
+  const now = (await holders(url, gear.ctrl, "any")).filter((c) => !c.isSpent);
+  const stray = now.find((c) => !isForgeCoin(gear, c));
+  check(stray === undefined, 7, `${stray?.txid}:${stray?.vout} at ${stray?.script}`);
+  check(now.length === FORGE_COINS, 7, `${now.length} coins hold GEAR_CTRL, not ${FORGE_COINS}`);
 }

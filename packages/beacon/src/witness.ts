@@ -36,14 +36,17 @@ function checkRound(round: bigint): void {
 export function encodeWitness(w: Witness): Uint8Array[] {
   checkRound(w.round);
   if (w.sig.length !== 64) throw new TypeError(`sig must be 64 bytes, got ${w.sig.length}`);
-  return [w.sig.slice(), encodeScriptNum(w.round)];
+  return [new Uint8Array(w.sig), encodeScriptNum(w.round)];
 }
 
 export function decodeWitness(items: readonly Uint8Array[]): Witness {
   if (items.length !== 2) throw new Error(`expected 2 witness items, got ${items.length}`);
   const sig = items[0]!;
-  const round = decodeScriptNum(items[1]!);
+  const encoded = items[1]!;
+  const round = decodeScriptNum(encoded);
+  const minimal = encodeScriptNum(round);
+  if (minimal.length !== encoded.length || minimal.some((b, i) => b !== encoded[i])) throw new RangeError("round is not minimally encoded");
   checkRound(round);
   if (sig.length !== 64) throw new TypeError(`sig must be 64 bytes, got ${sig.length}`);
-  return { round, sig: sig.slice() };
+  return { round, sig: new Uint8Array(sig) };
 }

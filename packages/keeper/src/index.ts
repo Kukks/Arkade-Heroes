@@ -16,6 +16,7 @@ export interface Finalizer {
 export type Finished = { readonly arkTxid: string; readonly ok: true } | { readonly arkTxid: string; readonly ok: false; readonly reason: string };
 
 const PAGE = 500;
+const MAX_PAGES = 1000; // ponytail: at most 500 000 pending coins per query; a longer listing rejects on every call.
 
 async function getJson(url: string, timeoutMs = 10_000): Promise<Record<string, unknown>> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
@@ -26,9 +27,10 @@ async function getJson(url: string, timeoutMs = 10_000): Promise<Record<string, 
 
 /** Coins spent by transactions the operator accepted and has not completed, each with that transaction's id. Each request fails after `timeoutMs`, 10 000 by default. */
 export async function pending(indexerUrl: string, query: Query, opts: { readonly timeoutMs?: number } = {}): Promise<Pending[]> {
-  const q = "assetId" in query ? `assetIds=${query.assetId}` : query.scripts.map((s) => `scripts=${s}`).join("&");
+  if ("scripts" in query && query.scripts.length === 0) return [];
+  const q = "assetId" in query ? `assetIds=${encodeURIComponent(query.assetId)}` : query.scripts.map((s) => `scripts=${encodeURIComponent(s)}`).join("&");
   const out: Pending[] = [];
-  for (let i = 1; ; i++) {
+  for (let i = 1, pages = 1; ; pages++) {
     const r = await getJson(`${indexerUrl}/v1/indexer/vtxos?${q}&pendingOnly=true&page.size=${PAGE}&page.index=${i}`, opts.timeoutMs);
     for (const v of (r.vtxos ?? []) as { outpoint?: { txid?: unknown; vout?: unknown }; arkTxid?: unknown }[]) {
       const txid = v.outpoint?.txid, vout = v.outpoint?.vout;
@@ -36,8 +38,12 @@ export async function pending(indexerUrl: string, query: Query, opts: { readonly
       if (typeof txid !== "string" || !/^[0-9a-f]{64}$/i.test(txid) || typeof vout !== "number" || !Number.isInteger(vout) || vout < 0) continue;
       out.push({ txid, vout, arkTxid: v.arkTxid });
     }
-    const page = (r.page ?? {}) as { current?: unknown; total?: unknown };
+    const page = (r.page ?? {}) as { current?: unknown; next?: unknown; total?: unknown };
     if (!(Number(page.current) < Number(page.total))) return out;
+    if (pages === MAX_PAGES) throw new Error(`pending: did not end after ${MAX_PAGES} pages`);
+    const next = page.next === undefined ? i + 1 : Number(page.next);
+    if (!(next > i)) throw new Error(`pending: the indexer's page cursor does not advance from ${i}`);
+    i = next;
   }
 }
 

@@ -1,0 +1,71 @@
+pragma arkade ^0.2.0;
+
+// A Forge coin holds one GEAR_CTRL unit, group 0 of the gear genesis; kind k of the catalog is group k
+// of that transaction. The control asset is read from the coin, so this script does not name the
+// catalog it forges, and the genesis can pay its control units straight to this script.
+contract Forge(AssetId trophy, int[4] prices, pubkey publisher) {
+  const int KINDS = 4;
+  const int MAX_INPUTS = 8;
+  const int MAX_GROUPS = 8;
+  const int FORGE_FLOOR = 3600;
+
+  // The one place a price is checked; it returns how many asset groups paying it changes. Recycling
+  // TROPHY instead of burning it rewrites this helper and adds its destination to the output count.
+  private function pays(int price) int {
+    require(tx.assetGroups.lookup(trophy).delta == 0 - price, "price burned");
+    return 1;
+  }
+
+  @allow(unsigned-spend-path, "the buyer's coins beside it consent by their own signatures")
+  function forge(int kind) {
+    int ins = tx.inputs.length;
+    require(this.activeInputIndex == 0 && ins >= 2 && ins <= MAX_INPUTS, "forge leads up to seven coins");
+    require(!tx.proof.has("type"), "not in a proof");
+    require(!checkTime(this.expiry - FORGE_FLOOR), "forge too near expiry");
+    let me = tx.input.current.script;
+    for (i) in 1..MAX_INPUTS {
+      if (i < ins) {
+        require(tx.inputs[i].script != me, "one forge");
+      }
+    }
+    require(tx.outputs.length == 4 || tx.outputs.length == 5, "forge, item and change");
+    require(kind >= 1 && kind <= KINDS, "a kind of the catalog");
+
+    let ctrl = tx.inputs[0].assets[0];
+    require(tx.inputs[0].assets.length == 1 && ctrl.amount == 1 && ctrl.assetId.gidx == 0, "one control unit");
+    require(tx.outputs[0].script == me && tx.outputs[0].value >= tx.input.current.value, "forge continues");
+    require(tx.outputs[0].assets.length == 1 && tx.outputs[0].assets.lookup(ctrl.assetId) == 1, "control stays");
+
+    require(tx.assetGroups.lookup({ txid: ctrl.assetId.txid, gidx: kind }).delta == 1, "one item forged");
+    int at = kind - 1;
+    int paid = pays(prices[at]);
+    int n = tx.assetGroups.length;
+    require(n <= MAX_GROUPS, "at most eight asset groups");
+    int moved = 0;
+    for (k) in 0..MAX_GROUPS {
+      if (k < n) {
+        if (tx.assetGroups[k].delta != 0) {
+          moved = moved + 1;
+        }
+      }
+    }
+    require(moved == 1 + paid, "nothing else made or destroyed");
+  }
+
+  function renew(signature sig) {
+    requireRenewal();
+    require(checkSig(sig, publisher), "publisher");
+    int n = tx.assetGroups.length;
+    require(n <= 4, "at most four asset groups");
+    for (k) in 0..4 {
+      if (k < n) {
+        require(tx.assetGroups[k].delta == 0, "nothing made or destroyed");
+      }
+    }
+  }
+
+  @allow(unsigned-spend-path, "only answers get-pending-tx")
+  function pending() {
+    require(tx.proof.field("type") == "get-pending-tx", "pending only");
+  }
+}

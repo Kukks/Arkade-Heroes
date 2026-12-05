@@ -75,6 +75,18 @@ test("the witness keeps its own signature bytes: changing the caller's array aft
   assert.deepEqual(back.sig, sigBytes);
 });
 
+test("encodeWitness and decodeWitness return fresh Uint8Arrays that share no memory with a Buffer argument", () => {
+  const sig = Buffer.from(sigBytes);
+  const items = encodeWitness({ round: BigInt(V.round), sig });
+  const wire = items.map((b) => Buffer.from(b));
+  const back = decodeWitness(wire);
+  for (const out of [...items, back.sig]) assert.equal(Object.getPrototypeOf(out), Uint8Array.prototype);
+  sig.fill(0);
+  for (const b of wire) b.fill(0);
+  assert.deepEqual(items[0], sigBytes);
+  assert.deepEqual(back.sig, sigBytes);
+});
+
 test("outside 1 <= round < 2^63, verifyBeacon is false and encodeWitness throws", () => {
   const r = BigInt(V.round);
   for (const round of [r + (1n << 64n), r - (1n << 64n), r + (5n << 64n), 0n, 1n << 63n]) {
@@ -82,6 +94,15 @@ test("outside 1 <= round < 2^63, verifyBeacon is false and encodeWitness throws"
     assert.throws(() => encodeWitness({ round, sig: sigBytes }), RangeError);
   }
   assert.equal(encodeWitness({ round: (1n << 63n) - 1n, sig: sigBytes })[1]!.length, 8);
+});
+
+test("decodeWitness refuses a round that is not minimally encoded, as the script does", () => {
+  const [sig, round] = encodeWitness({ round: BigInt(V.round), sig: sigBytes });
+  const eightBytes = new Uint8Array(8);
+  eightBytes.set(round!);
+  for (const encoded of [Uint8Array.of(...round!, 0), eightBytes]) {
+    assert.throws(() => decodeWitness([sig!, encoded]), /round is not minimally encoded/);
+  }
 });
 
 test("encodeWitness refuses a bad signature length", () => {
@@ -103,7 +124,8 @@ test("fetchRound rejects a relay whose signature does not verify", async () => {
   );
 });
 
-test("fetchLatest asks each relay for latest and skips one whose signature does not verify", async () => {
+test("fetchLatest asks each relay for latest and skips one whose signature does not verify", async (t) => {
+  t.mock.method(Date, "now", () => timeOfRound(V.round, chain) * 1000);
   const asked: string[] = [];
   const fetch = async (url: string) => {
     asked.push(url);
@@ -115,6 +137,27 @@ test("fetchLatest asks each relay for latest and skips one whose signature does 
   assert.equal(beacon.round, V.round);
   assert.equal(beacon.signature, V.signature);
   assert.deepEqual(asked, relays.map((r) => `${r}/${V.chainHash}/public/latest`));
+});
+
+test("fetchLatest counts a round more than maxAgeSeconds, 30 by default, behind the local clock as that relay failing", async (t) => {
+  const asked: string[] = [];
+  const fetch = async (url: string) => {
+    asked.push(url);
+    return { ok: true, json: async () => ({ round: V.round, signature: V.signature }) };
+  };
+  const relays = ["https://a.invalid", "https://b.invalid"];
+  const opts = { fetch, publicKey: V.publicKey, chainHash: V.chainHash, relays };
+  let now = timeOfRound(V.round, chain) + 30;
+  t.mock.method(Date, "now", () => now * 1000);
+  assert.equal((await fetchLatest(opts)).round, V.round);
+  now += 1;
+  asked.length = 0;
+  const stale = `round ${V.round} is more than 30 s old`;
+  await assert.rejects(fetchLatest(opts), { message: `no relay returned a valid round latest: https://a.invalid: ${stale}; https://b.invalid: ${stale}` });
+  assert.deepEqual(asked, relays.map((r) => `${r}/${V.chainHash}/public/latest`));
+  assert.equal((await fetchLatest({ ...opts, maxAgeSeconds: 31 })).round, V.round);
+  assert.equal((await fetchLatest({ ...opts, chainInfo: { genesis: chain.genesis + 1, period: chain.period } })).round, V.round);
+  assert.equal((await fetchRound(V.round, opts)).round, V.round);
 });
 
 test("fetchLatest rejects when no relay verifies", async () => {
@@ -139,6 +182,7 @@ test("fetchRound leaves a relay that does not answer within timeoutMs for the ne
 });
 
 test("fetchLatest names each relay past its deadline, and a relay has 5 000 ms by default", { timeout: 2_000 }, async (t) => {
+  t.mock.method(Date, "now", () => timeOfRound(V.round, chain) * 1000);
   const timeout = t.mock.method(AbortSignal, "timeout");
   const answer = async () => ({ ok: true, json: async () => ({ round: V.round, signature: V.signature }) });
   await fetchLatest({ fetch: answer, publicKey: V.publicKey, chainHash: V.chainHash, relays: ["https://relay.invalid"] });

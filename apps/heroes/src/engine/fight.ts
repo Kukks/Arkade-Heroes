@@ -136,6 +136,27 @@ export function block(genome: Uint8Array, level: number): FighterBlock {
   };
 }
 
+type GearStat = "atk" | "def" | "init" | "fortune";
+
+/**
+ * Kind k of the gear catalog raises one stat by `pct` percent of it plus `flat`. Initiative and fortune act
+ * through a gap of fixed width, so a flat bonus weighs the same at every level; attack and defence scale.
+ */
+export const GEAR: readonly { readonly stat: GearStat; readonly pct: number; readonly flat: number }[] = [
+  { stat: "atk", pct: 4, flat: 0 },
+  { stat: "def", pct: 8, flat: 0 },
+  { stat: "init", pct: 0, flat: 2 },
+  { stat: "fortune", pct: 0, flat: 2 },
+];
+
+/** The fighter with item `kind` equipped; a kind outside the catalog changes nothing. */
+export function equip(fighter: FighterBlock, kind: number): FighterBlock {
+  const g = Number.isInteger(kind) ? GEAR[kind - 1] : undefined;
+  if (!g) return fighter;
+  const v = fighter[g.stat];
+  return { ...fighter, [g.stat]: Math.min(0xffff, v + div(v * g.pct, K.PERCENT) + g.flat) };
+}
+
 export const BLOCK_BYTES = 25;
 export const STATE_BYTES = 10;
 

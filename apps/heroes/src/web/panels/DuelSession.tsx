@@ -12,7 +12,7 @@ import type { World } from "../../world/world.ts";
 import { listOrders } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
 import {
-  REFUSED, autoConcede, challenge, decided, engagementOf, forgetEngagement, freedNow, liveOf, onEngagement, pairBefore, rangeOf, rangeText,
+  REFUSED, autoConcede, challenge, decided, engagementOf, forgetEngagement, freedNow, kindOf, liveOf, onEngagement, pairBefore, rangeOf, rangeText,
   rememberDuel, settledOf, when, type Engagement, type Settled,
 } from "../duels.ts";
 import { fightPath } from "../fight-link.ts";
@@ -42,7 +42,7 @@ function replayOf(pair: Pair, sig: Uint8Array): string {
   return `#${fightPath({ seed: duelSeed(sig, sidOf(pair)), a: side(pair[c]), b: side(pair[1 - c]!), rounds: ROUND_CAP })}`;
 }
 
-function useBeacon(round: number | undefined): Beacon {
+export function useBeacon(round: number | undefined): Beacon {
   const [got, setGot] = useState<Beacon>(null);
   useEffect(() => {
     setGot(null);
@@ -57,7 +57,7 @@ function useBeacon(round: number | undefined): Beacon {
   return got;
 }
 
-const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) =>
+export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) =>
   <p className="status-line" role={tone === "bad" ? "alert" : "status"}><span className={`dot ${tone}`} /><span>{children}</span></p>;
 
 const Panel = ({ title, children }: { title: string; children: ReactNode }) =>
@@ -149,14 +149,14 @@ async function afterOf(world: World, hero: Hero): Promise<After> {
   return { kind: "settled", settled: settledOf(pair, hero, sig), round, sig };
 }
 
-async function listedUntil(world: World, hero: Hero): Promise<bigint | undefined> {
+export async function listedUntil(world: World, hero: Hero, kind: "duel" | "deathMatch" = "duel"): Promise<bigint | undefined> {
   if (!(await worldServer())) return undefined;
   const listed = await listOrders();
   if ("error" in listed) return undefined;
   for (const text of listed.items) {
     try {
       const o = decodeOrder(text);
-      if (o.serial === hero.serial && "order" in challenge(world, o, hero, BigInt(nowSeconds()))) return o.expiry;
+      if (o.serial === hero.serial && kindOf(world, o) === kind && "order" in challenge(world, o, hero, BigInt(nowSeconds()))) return o.expiry;
     } catch {}
   }
   return undefined;

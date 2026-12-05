@@ -10,7 +10,8 @@ import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packe
 import { gen0Genome } from "../engine/genome.ts";
 import type { Spend } from "../world/actions.ts";
 import type { ClosedLanes } from "../world/audit.ts";
-import { revealed } from "../world/duel.ts";
+import * as DM from "../world/death-match.ts";
+import { revealed, type Pair } from "../world/duel.ts";
 import { cleared, eggSheet, eggState, entered, serialOf, sessionId } from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import type { World } from "../world/world.ts";
@@ -379,6 +380,37 @@ test("a duel with another player's hero: the partner is read from the transactio
     const sent = submitted(g);
     await g.tick();
     assert.deepEqual(sent.map((s) => s.legs.map((l) => [l.fn, `${l.coin.txid}:${l.coin.vout}`])), [[["run", "ee".repeat(32) + ":0"], ["obey", `${held.txid}:0`], ["obey", `${held.txid}:1`]]], `${heroes.length} own`);
+    assert.equal(g.snapshot.problems.size, 0);
+  }
+});
+
+test("a decided death match is buried by the page that holds either hero, the winner's or the loser's, with no concession to wait for", async (t) => {
+  const DEATH = keeping.deathMatch.pkScript, start = now() - 600;
+  const dying = (h: Hero): Hero => ({ ...h, state: { ...h.state, sessionFlags: 1n } });
+  const pair: Pair = [dying(entrant(1n, DEATH, start, 3_600, serialOf(0n, 2n), 0)), dying(entrant(2n, DEATH, start, 3_600, serialOf(0n, 1n), 1))];
+  const raw = (rolls: readonly RecordData[]) => rolls.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
+  let rolls: readonly RecordData[] = revealed(pair, sha256(Uint8Array.of(9)));
+  for (let next = DM.nextStep(pair, raw(rolls)); next.fn !== "bury"; next = DM.nextStep(pair, raw(rolls))) {
+    assert.ok(next.fn === "run");
+    rolls = next.next;
+  }
+  const held = holding(pair, rolls);
+  const loser = DM.loserOf(pair, raw(rolls));
+  const pool = { outpoint: { txid: "ee".repeat(32), vout: 0 }, amount: "330", script: hex.encode(DEATH), isSpent: false, expiresAt: String(start + 3_600 + 43_200), assets: [] };
+  serve(t, (url) => {
+    if (url.includes(`/virtualTx/${held.txid}`)) return json({ txs: [held.psbt] });
+    const at = held.heroes.find((h) => url.includes(`outpoints=${held.txid}:${h.coin.vout}`));
+    if (at) return json({ vtxos: [{ ...at.coin, outpoint: { txid: held.txid, vout: at.coin.vout }, amount: "330", expiresAt: "4000000000" }] });
+    return url.includes(`scripts=${hex.encode(DEATH)}`) ? json({ vtxos: [pool] }) : undefined;
+  });
+  for (const own of [held.heroes[1 - loser]!, held.heroes[loser]!]) {
+    const g = game({}, false, keeping);
+    roster(g, [own]);
+    const sent = submitted(g);
+    await g.tick();
+    assert.deepEqual(sent.map((s) => s.legs.map((l) => [l.fn, `${l.coin.txid}:${l.coin.vout}`])), [[
+      ["bury", "ee".repeat(32) + ":0"], ...held.heroes.map((h, i) => [i === loser ? "obeyDeath" : "obeyAbsorb", `${held.txid}:${h.coin.vout}`]),
+    ]], own === held.heroes[loser] ? "the loser's page" : "the winner's page");
     assert.equal(g.snapshot.problems.size, 0);
   }
 });

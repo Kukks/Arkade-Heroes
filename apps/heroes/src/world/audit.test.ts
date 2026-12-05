@@ -5,9 +5,9 @@ import { base64, hex } from "@scure/base";
 import { CSVMultisigTapscript, Extension, Transaction, asset } from "@arkade-os/sdk";
 import { p2tr } from "./address.ts";
 import { audit } from "./audit.ts";
-import { planManifest, type LanePlan } from "./genesis.ts";
+import { CATALOG, planManifest, type LanePlan } from "./genesis.ts";
 import { LANE_STRIDE } from "./kernel.ts";
-import { connect, openWorld, programsOf, type Deps, type World } from "./world.ts";
+import { connect, forgeContract, openWorld, programsOf, type Deps, type World } from "./world.ts";
 import { bindKey, signBind } from "../../test/bind-signature.ts";
 
 const operator = "http://operator";
@@ -26,10 +26,16 @@ type Outs = [number, bigint][];
 const issued = (ctrl: number | null, outs: Outs) =>
   asset.AssetGroup.create(null, ctrl === null ? null : asset.AssetRef.fromGroupIndex(ctrl), [], outs.map(([v, n]) => asset.AssetOutput.create(v, n)), []);
 
-interface Fixture { readonly tx: Transaction; readonly trophy: Transaction; readonly vault: string; readonly world: World }
+interface Fixture { readonly tx: Transaction; readonly trophy: Transaction; readonly gear?: Transaction; readonly vault: string; readonly world: World }
 
-/** A genesis like issueGenesis's, one vault per lane, unless `seq` or `gen0` places those units elsewhere; `nonce` makes its txid another; TROPHY is the last group of its own transaction. */
-async function genesis(lanes: readonly LanePlan[], o: { seq?: Outs; gen0?: Outs; trophy?: asset.AssetGroup[]; nonce?: number } = {}): Promise<Fixture> {
+/** A gear genesis's groups: GEAR_CTRL on `ctrl`, then each kind of the catalog on `kind`, under GEAR_CTRL. */
+const gearGroups = (ctrl: Outs = [[0, 1n], [1, 1n]], kind: Outs = [[2, 1n]]) => [issued(null, ctrl), ...CATALOG.map(() => issued(0, kind))];
+
+/**
+ * A genesis like issueGenesis's, one vault per lane, unless `seq` or `gen0` places those units elsewhere; `nonce` makes its txid another; TROPHY is the last group of its own transaction.
+ * `gear` makes the world sell the default catalog: its groups go in a gear genesis paying outputs 0 and 1 to the Forge.
+ */
+async function genesis(lanes: readonly LanePlan[], o: { seq?: Outs; gen0?: Outs; trophy?: asset.AssetGroup[]; gear?: asset.AssetGroup[]; nonce?: number } = {}): Promise<Fixture> {
 
   const vault = (await connect(deps)).contract(programsOf(deps).vault, { publisherKey: key }).pkScript;
   const tx = new Transaction();
@@ -48,7 +54,19 @@ async function genesis(lanes: readonly LanePlan[], o: { seq?: Outs; gen0?: Outs;
   const groups = o.trophy ?? [issued(null, [[0, 100n]])];
   trophy.addOutput(Extension.create([asset.Packet.create(groups)]).txOut());
   const wilds = { trophy: asset.AssetId.create(trophy.id, groups.length - 1).toString(), stockWindow: 50_400 };
-  return { tx, trophy, vault: hex.encode(vault), world: await openWorld(await planManifest(deps, operator, tx.id, key, lanes, 43_200, wilds), deps) };
+  let gear: Transaction | undefined;
+  if (o.gear) {
+    const forge = forgeContract(await connect(deps), wilds.trophy, CATALOG.map((k) => k.price), key).pkScript;
+    gear = new Transaction();
+    gear.addInput({ txid: new Uint8Array(32).fill(7), index: 0 });
+    gear.addOutput({ script: forge, amount: 330n });
+    gear.addOutput({ script: forge, amount: 330n });
+    gear.addOutput({ script: p2tr(key), amount: 2_000n });
+    gear.addOutput(Extension.create([asset.Packet.create(o.gear)]).txOut());
+  }
+  const plan = gear && { txid: gear.id, ctrl: asset.AssetId.create(gear.id, 0).toString(), kinds: CATALOG };
+  const manifest = await planManifest(deps, operator, tx.id, key, lanes, 43_200, wilds, undefined, undefined, plan);
+  return { tx, trophy, ...(gear && { gear }), vault: hex.encode(vault), world: await openWorld(manifest, deps) };
 }
 
 interface Bind { readonly checkpoint: Transaction; readonly tx: Transaction }
@@ -84,9 +102,14 @@ const listedBy = (q: URLSearchParams) => (r: Row) =>
   q.has("spendableOnly") ? !(r.isSpent || r.isSwept || r.isUnrolled) : q.has("renewableOnly") ? !(r.isSpent || r.isUnrolled) : true;
 const unspendable: Row = { isUnrolled: true };
 
-/** Serves the transactions; its rows report vault v spent by binds[v] to lane v, whatever the transactions say, lane v's coin with `flags[v]`, and `more` beside them. */
-function serve(t: TestContext, f: Fixture, binds: readonly Bind[], o: { flags?: readonly Row[]; more?: readonly Row[] } = {}) {
-  const txs = new Map([f.tx, f.trophy, ...binds.flatMap((b) => [b.checkpoint, b.tx])].map((tx) => [tx.id, tx]));
+/** Gear genesis output `vout` listed as a Forge coin holding one GEAR_CTRL unit, unless `more` says otherwise. */
+const forgeRow = (f: Fixture, vout: number, more: object = {}) =>
+  row(f.gear!.id, vout, f.world.manifest.gear!.script, { amount: "330", assets: [{ assetId: f.world.manifest.gear!.ctrl, amount: "1" }], ...more });
+
+/** Serves the transactions; its rows report vault v spent by binds[v] to lane v, whatever the transactions say, lane v's coin with `flags[v]`, `more` beside them, and `forges` as the GEAR_CTRL holders. */
+function serve(t: TestContext, f: Fixture, binds: readonly Bind[], o: { flags?: readonly Row[]; more?: readonly Row[]; forges?: readonly Row[] } = {}) {
+  const forges = o.forges ?? (f.gear ? [forgeRow(f, 0), forgeRow(f, 1)] : []);
+  const txs = new Map([f.tx, f.trophy, ...(f.gear ? [f.gear] : []), ...binds.flatMap((b) => [b.checkpoint, b.tx])].map((tx) => [tx.id, tx]));
   const lane = (v: number) => row(binds[v]!.tx.id, 0, f.world.manifest.lanes[v]!.script, { ...ctrl(f), ...o.flags?.[v] });
   const asked: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: string) => {
@@ -97,6 +120,7 @@ function serve(t: TestContext, f: Fixture, binds: readonly Bind[], o: { flags?: 
       const tx = txs.get(id);
       return tx ? Response.json({ txs: [base64.encode(tx.toPSBT())] }) : new Response("not found", { status: 404 });
     }
+    if (f.gear && u.searchParams.get("assetIds") === f.world.manifest.gear!.ctrl) return Response.json({ vtxos: forges.filter(listedBy(u.searchParams)) });
     const [txid, vout] = (u.searchParams.get("outpoints") ?? "").split(":");
     if (txid === f.tx.id) return Response.json({ vtxos: [row(txid, Number(vout), f.vault, { isSpent: true, arkTxid: binds[Number(vout)]!.tx.id })] });
     const v = binds.findIndex((b) => b.tx.id === txid);
@@ -218,5 +242,52 @@ test("check 4 still fails a HERO_CTRL coin anywhere but a lane, whether or not i
   for (const flags of [{}, unspendable]) {
     serve(t, f, toLanes(f), { more: [row("cd".repeat(32), 0, at, { ...ctrl(f), ...flags })] });
     await assert.rejects(audit(f.world), new RegExp(`audit failed: 4 .*: ${"cd".repeat(32)}:0 at ${at}$`));
+  }
+});
+
+test("the audit passes a world whose GEAR_CTRL sits on its two Forge coins, reading the gear genesis and its holders", async (t) => {
+  const f = await genesis([plan(1000n)], { gear: gearGroups() });
+  const asked = serve(t, f, toLanes(f));
+  await audit(f.world);
+  assert.ok(asked.includes(`/v1/indexer/virtualTx/${f.gear!.id}`));
+});
+
+test("check 7 counts a Forge coin that is swept or can no longer be spent, and the world passes", async (t) => {
+  const f = await genesis([plan(1000n)], { gear: gearGroups() });
+  for (const flags of [{ isSwept: true }, unspendable]) {
+    serve(t, f, toLanes(f), { forges: [forgeRow(f, 0), forgeRow(f, 1, flags)] });
+    assert.deepEqual(await audit(f.world), new Set());
+  }
+});
+
+test("check 6 fails a gear genesis that puts GEAR_CTRL off the Forge, issues a kind twice or outside GEAR_CTRL, or issues anything more", async (t) => {
+  const cases: [asset.AssetGroup[], RegExp][] = [
+    [gearGroups([[0, 1n], [2, 1n]]), /audit failed: 6 .*: GEAR_CTRL output 2 is not at the Forge$/],
+    [gearGroups([[0, 2n], [1, 1n]]), /audit failed: 6 .*: GEAR_CTRL is not one unit on each of 2 outputs$/],
+    [gearGroups([[0, 1n]]), /audit failed: 6 .*: GEAR_CTRL is not one unit on each of 2 outputs$/],
+    [[issued(0, [[0, 1n], [1, 1n]]), ...gearGroups().slice(1)], /audit failed: 6 .*: GEAR_CTRL is not a fresh issuance with no control asset$/],
+    [gearGroups(undefined, [[2, 2n]]), /audit failed: 6 .*: kind 1 is not one unit issued under GEAR_CTRL$/],
+    [[...gearGroups().slice(0, 4), issued(null, [[2, 1n]])], /audit failed: 6 .*: kind 4 is not one unit issued under GEAR_CTRL$/],
+    [gearGroups().slice(0, 4), /audit failed: 6 .*: 3 kinds$/],
+    [[...gearGroups(), issued(0, [[2, 1n]])], /audit failed: 6 .*: group 5 is a further issuance$/],
+  ];
+  for (const [gear, why] of cases) {
+    const f = await genesis([plan(1000n)], { gear });
+    await refused(t, f, toLanes(f), why);
+  }
+});
+
+test("check 7 fails a GEAR_CTRL unit off the Forge, a Forge coin holding two, or a count other than two", async (t) => {
+  const f = await genesis([plan(1000n)], { gear: gearGroups() });
+  const ctrl = f.world.manifest.gear!.ctrl;
+  const cases: [Row[], RegExp][] = [
+    [[forgeRow(f, 0), forgeRow(f, 2, { script: hex.encode(p2tr(key)) })], /audit failed: 7 .*: [0-9a-f]{64}:2 at 5120/],
+    [[forgeRow(f, 0), forgeRow(f, 1, { assets: [{ assetId: ctrl, amount: "2" }] })], /audit failed: 7 .*: [0-9a-f]{64}:1 at 5120/],
+    [[forgeRow(f, 0), forgeRow(f, 1), forgeRow(f, 2)], /audit failed: 7 .*: 3 coins hold GEAR_CTRL, not 2$/],
+    [[forgeRow(f, 0)], /audit failed: 7 .*: 1 coins hold GEAR_CTRL, not 2$/],
+  ];
+  for (const [forges, why] of cases) {
+    serve(t, f, toLanes(f), { forges });
+    await assert.rejects(audit(f.world), why);
   }
 });

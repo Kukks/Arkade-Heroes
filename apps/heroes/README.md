@@ -18,7 +18,7 @@ The app also uses four workspace packages from `packages/`: `@arkade/beacon` (dr
 The Arkade Script sources are in `contracts/`:
 
 - `contracts/kernel`: the world's own coins.
-- `contracts/modules`: what a hero can enter: hunts, duels and death matches.
+- `contracts/modules`: what a hero can enter (hunts, duels and death matches) and the Forge, which sells items for TROPHY.
 - `contracts/lib`: `fight.ark` and `genetics.ark`, libraries the contracts import, beside `auth.ark` from `packages/signed-actions/contracts` and `drand.ark` from `packages/beacon/contracts`.
 
 | Contract | Source | Its coins |
@@ -31,6 +31,7 @@ The Arkade Script sources are in `contracts/`:
 | `Wilds` | `modules/wilds.ark` | Stock coins of sats and TROPHY: each hunt spends one beside the hero and pays a win's TROPHY to the hero's owner. |
 | `Duel` | `modules/duel.ark` | Pool coins, 330 sats each at genesis: each step of a duel spends one ahead of the two heroes and recreates it, and a settled duel pays the stake to the winner. |
 | `DeathMatch` | `modules/death_match.ark` | Pool coins like the Duel's, for a duel whose owners both signed death: the loser of a decided fight is buried. |
+| `Forge` | `modules/forge.ark` | Two per world that sells gear, each holding one GEAR_CTRL unit: a forge spends one beside the buyer's coins, mints one item of the kind asked for and burns that kind's price in TROPHY. |
 
 Coin life rules the contracts enforce:
 
@@ -52,6 +53,16 @@ pnpm artifacts:check    # compile and fail, one DRIFT line per file, on any diff
 ```
 
 Both run the compiler that `ARKADEC` names, or `arkadec` on the `PATH`. CI builds `arkadec` at the commit pinned as `ARKADEC_REV` in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), the compiler the committed artifacts come from; another compiler revision can produce other artifacts, and so other addresses. Inside the app the same scripts are `pnpm --filter @heroes/app artifacts` and `artifacts:check`.
+
+### Gear
+
+A world may sell gear: four kinds of item, bought with TROPHY at the Forge. The manifest's optional `gear` section names the gear genesis `txid`, which issues the control asset GEAR_CTRL as its group 0 (`ctrl`) and kind k as its group k; the four `kinds`, each a `name` and a `price` in whole TROPHY; and the Forge's `script`. `openWorld` refuses a `ctrl` that is not group 0 of `txid`, and recomputes the Forge from the world's TROPHY and the four prices, refusing a manifest whose `script` differs. The audit adds two checks: the gear genesis puts one GEAR_CTRL unit on each of the two Forge coins, issues one unit of each kind under it and nothing else; and every unspent GEAR_CTRL coin is a Forge coin holding one unit.
+
+`Forge.forge(kind)` takes the Forge coin at input 0, then one to seven of the buyer's coins, which consent by their own signatures, and makes two or three outputs before the extension: the Forge again at output 0 with its GEAR_CTRL unit and at least its sats, then whatever the buyer names. It mints exactly one unit of `kind`, burns exactly that kind's price in TROPHY and lets no other asset group change. No second coin at the Forge's script may be an input, and the Forge refuses to forge in the hour before its coin expires, which the publisher renews through `Forge.renew` as it renews a lane.
+
+[`src/world/forge.ts`](src/world/forge.ts) builds the spend: `forgeSpec` and `buildForge` lay out a forge from a Forge coin and the buyer's coins, with the item, the buyer's sats and every unit not burned at output 1; `forgeItem` signs the buyer's inputs with their identity and submits it; `itemsOf` reads the catalog items a coin holds; `forgeCoins` lists the world's Forge coins and `renewForge` renews one. In `genesis.ts`, `issueGear` issues a catalog onto the Forge coins, `createWorld` does so when given `gear`, and `CATALOG` is the default catalog: Iron Blade, Oak Ward, Swift Boots and Lucky Charm for 6, 6, 4 and 9 TROPHY.
+
+In the engine, `equip(block, kind)` in [`src/engine/fight.ts`](src/engine/fight.ts) returns the fighter block with the stat of `kind` raised: attack by 4% and defence by 8%, rounded down, and initiative and fortune by 2; any other kind changes nothing. [`src/engine/gear-vectors.json`](src/engine/gear-vectors.json) holds 91 `equip` vectors, each a block, a kind and the equipped block as 25-byte hex, for any implementation to check against. A unit test holds every kind, at levels 0, 10, 40 and 98, to beating the same hero unequipped more than half the time and at most 55% of the time, both seats averaged.
 
 ### Fixtures
 
@@ -122,7 +133,7 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 pnpm --filter @heroes/app genesis --stack <stack.json> --out apps/heroes/.world
 ```
 
-[`tools/genesis.ts`](tools/genesis.ts) refuses an operator whose network is not regtest. It funds a fresh wallet with an operator note and creates a one-lane world on the operator the [stack file](#the-stack-file) names: the genesis issuance on the lane's vault, the vault bound to lane 0 (SEQ and GEN0 supplies of 1000, a price of 10,000 sats, a breeding price of 5,000 sats, the funding wallet as treasury), TROPHY on two Wilds stock coins of 100 units each, and two pool coins each for `Duel` and `DeathMatch`, with a renewal window of 43,200 seconds. `--stock-coins <n>`, `--stock-sats <sats>` and `--stock-trophy <units>` change the stock. It writes three files to `--out`:
+[`tools/genesis.ts`](tools/genesis.ts) refuses an operator whose network is not regtest. It funds a fresh wallet with an operator note and creates a one-lane world on the operator the [stack file](#the-stack-file) names: the genesis issuance on the lane's vault, the vault bound to lane 0 (SEQ and GEN0 supplies of 1000, a price of 10,000 sats, a breeding price of 5,000 sats, the funding wallet as treasury), TROPHY on two Wilds stock coins of 100 units each, the default gear catalog on two Forge coins, and two pool coins each for `Duel` and `DeathMatch`, with a renewal window of 43,200 seconds. `--stock-coins <n>`, `--stock-sats <sats>` and `--stock-trophy <units>` change the stock. It writes three files to `--out`:
 
 - `manifest.json`, the world's manifest;
 - `publisher.key`, the publisher's secret key, with which the coordination server renews the world's coins;
@@ -145,7 +156,7 @@ pnpm runs the script in `apps/heroes`, so relative paths in these variables reso
 4. summons each registered offer once an open lane's price plus the 330-sat carrier sits at its Arkade address;
 5. hatches each egg once its drand round is out;
 6. takes the next step nobody else needs to sign for in each hunt, duel and death match: a hunt's beacon step, a fight's forfeit, reveal and run, a death match's burial, and the release of heroes whose session passed its deadline;
-7. with the publisher's key, renews the spendable lane, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction. Each round renews lane coins holding the control unit first, then stock coins holding TROPHY, then at most four other coins, soonest to expire first.
+7. with the publisher's key, renews the spendable lane, Forge, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction. Each round renews lane and Forge coins holding their control unit first, then stock coins holding TROPHY, then at most four other coins, soonest to expire first.
 
 | Route | Answer |
 | --- | --- |
@@ -169,7 +180,9 @@ HEROES_SERVER=http://localhost:5310 VITE_EXPLORER=<esploraUrl> pnpm --filter @he
 
 The page fetches `/world.json` from its own origin, checks that world against the operator its manifest names, audits it, and only then shows the game. It summons on the first lane the audit did not find closed and shows each closed lane as closed; with every lane closed the game still opens, with nothing to summon. With `HEROES_SERVER` set, Vite proxies `/world.json` and `/api` to that coordination server, and the page registers its offers there and reads the boards. Without a coordination server, put a manifest at `apps/heroes/public/world.json`, which Vite serves as `/world.json`. On regtest, `VITE_EXPLORER` is the stack file's `esploraUrl`.
 
-Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches, not open yet), `#/breed` (your pairs and the stud board), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
+Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches), `#/breed` (your pairs and the stud board), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
+
+The arena has a tab for duels, `#/arena`, and one for death matches, `#/arena?mode=death`. Each lists the open challenges of its kind, your own with a copy link and Withdraw all, and a form to post one that stays open for up to 24 hours, as long as the hero's coin allows. A challenge link, `#/arena/accept?o=<order>`, opens on the tab of the challenge's kind. A death match takes only a hero with at most six kinds of assets in its bag besides HERO, and its sign sheets say what the hero can lose, that it can die, and what it can take from the loser. The hero page follows the match from its start to the burial and shows what the winner took. The page takes each step of a match while it is open, and the coordination server takes any step no page took within its grace.
 
 `pnpm --filter @heroes/app build` writes the page to `apps/heroes/dist`, with the `VITE_*` variables fixed at build time. A coordination server started with `HEROES_WEB=dist` serves that build, `/world.json` and the API from one origin.
 
@@ -200,7 +213,7 @@ The other tests need a regtest operator on this machine, the stack file that des
   - `test:web` (`walkthrough.ts`): two players in two browser contexts create and fund wallets, summon across a reload and give a hero, then go through the cancel and the refusals; a second part runs with a coordination server.
   - `test:web:spend` (`spend.ts`): one summon and one hatch submitted from a page through the world layer.
   - `test:web:replay` (`replay.ts`): the fight replay page at 1280 and 390 pixels, against the engine; no operator.
-  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `fight`, `graves`, `hero`, `hunt`, `ln`, `purse`, `shell` and `wallet`; `arena`, `breed`, `graves`, `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. One act: `pnpm --filter @heroes/app test:web:act purse`.
+  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `death`, `fight`, `graves`, `hero`, `hunt`, `ln`, `purse`, `shell` and `wallet`; `arena`, `breed`, `death`, `graves`, `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. One act: `pnpm --filter @heroes/app test:web:act purse`.
 
 #### The stack file
 

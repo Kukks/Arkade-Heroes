@@ -64,7 +64,7 @@ export function minimalBytes(v: bigint): Uint8Array {
 
 // Fixed-width form of minimalBytes, padded to `size`; fails when the value does not fit.
 export function int2bytes(v: bigint, size: number): Uint8Array {
-  if (size < 0 || size > 520) throw new RangeError(`size ${size} out of range`);
+  if (!Number.isInteger(size) || size < 0 || size > 520) throw new RangeError(`size ${size} out of range`);
   const m = minimalBytes(v);
   if (m.length > size) throw new RangeError(`int ${v} does not fit ${size} bytes`);
   const out = new Uint8Array(size);

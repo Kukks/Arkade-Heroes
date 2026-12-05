@@ -43,11 +43,11 @@ export const inRange = (r: { low: number; high: number }, h: Hero) => r.low <= r
 const termsOf = (roll: RecordData) => bytes(roll.data).subarray(1, 33);
 
 const autoKey = (sid: Uint8Array) => `heroes.autoConcede.${hex.encode(sid)}`;
-/** Whether this browser agreed, on the sheet that started session `sid`, to concede it without asking again. */
-export const autoConcede = (sid: Uint8Array): boolean => store()?.getItem(autoKey(sid)) === "1";
+/** Whether every sheet this browser signed for session `sid` agreed to concede it without asking again; unknown is no. */
+export const autoConcede = (sid: Uint8Array): boolean => /^1+$/.test(store()?.getItem(autoKey(sid)) ?? "");
+/** Adds one sheet's choice for `sid`: all of a hero's open orders share the next session id, so no choice replaces another. */
 export function setAutoConcede(sid: Uint8Array, on: boolean): void {
-  if (on) store()?.setItem(autoKey(sid), "1");
-  else store()?.removeItem(autoKey(sid));
+  store()?.setItem(autoKey(sid), `${store()?.getItem(autoKey(sid)) ?? ""}${on ? "1" : "0"}`);
 }
 
 const duelProgram = (world: World) => hex.encode(world.duel.pkScript.slice(2));

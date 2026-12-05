@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
-import { CSVMultisigTapscript } from "@arkade-os/sdk";
+import { CSVMultisigTapscript, asset } from "@arkade-os/sdk";
 import { renewPool } from "../world/duel.ts";
-import { planManifest } from "../world/genesis.ts";
+import { CATALOG, planManifest } from "../world/genesis.ts";
 import { serialOf } from "../world/kernel.ts";
 import type { Coin } from "../world/ledger.ts";
 import { openWorld, type Contract, type Deps, type World } from "../world/world.ts";
@@ -20,8 +20,10 @@ const deps: Deps = {
   }) } as Deps["operator"],
   indexer: {} as Deps["indexer"],
 };
-const worldOf = async (renewWindow: number, deathMatchWindow?: number) => openWorld(await planManifest(deps, "http://operator", "41".repeat(32), publisher,
-  [{ seqSupply: 2n, gen0: 2n, treasury: signer, price: 10_000n }], renewWindow, { trophy: "ab".repeat(32) + "0000", stockWindow: renewWindow + 7_200 }, undefined, deathMatchWindow), deps);
+const gearTxid = "12".repeat(32);
+const worldOf = async (renewWindow: number, deathMatchWindow?: number, withGear = false) => openWorld(await planManifest(deps, "http://operator", "41".repeat(32), publisher,
+  [{ seqSupply: 2n, gen0: 2n, treasury: signer, price: 10_000n }], renewWindow, { trophy: "ab".repeat(32) + "0000", stockWindow: renewWindow + 7_200 },
+  undefined, deathMatchWindow, withGear ? { txid: gearTxid, ctrl: asset.AssetId.create(gearTxid, 0).toString(), kinds: CATALOG } : undefined), deps);
 const now = 1_800_000_000;
 const at = (script: string, left: number | undefined, isSpent = false): Coin => ({
   txid: "aa".repeat(32), vout: 0, value: 330, script, isSpent, isUnrolled: false, arkTxId: "", expiresAt: left === undefined ? undefined : now + left, assets: [], commitmentTxids: [],
@@ -70,8 +72,8 @@ test("each kind renews through its own contract's renew, whose script checks the
   }
 });
 
-test("among every contract the world names, the publisher's key is in five leaves only: the vault's bind and the lane's, stock's and both pools' renew", async () => {
-  const world = await worldOf(43_200);
+test("among every contract a world with a Forge names, the publisher's key is in six leaves only: the vault's bind and the lane's, Forge's, stock's and both pools' renew", async () => {
+  const world = await worldOf(43_200, undefined, true);
   const other = schnorr.getPublicKey(new Uint8Array(32).fill(3));
   const made: Record<string, Contract> = { lane: world.lane(0n), hero: world.hero(serialOf(0n, 0n)), offer: world.offer(other, other), fund: world.fund(other) };
   const plain = ["manifest", "worldId", "assets", "heroScript", "heroConstants", "client", "operator", "indexer"];
@@ -82,7 +84,7 @@ test("among every contract the world names, the publisher's key is in five leave
     return c.vtxoScript.compiled.filter((f) => [f.leafScript, f.arkadeScript ?? new Uint8Array(0), ...f.signerKeys]
       .some((b) => hex.encode(b).includes(world.manifest.publisher))).map((f) => `${name}.${f.name}`);
   });
-  assert.deepEqual(holding.sort(), ["deathMatch.renew", "duel.renew", "lane.renew", "vault.bind", "wilds.renew"]);
+  assert.deepEqual(holding.sort(), ["deathMatch.renew", "duel.renew", "forge.renew", "lane.renew", "vault.bind", "wilds.renew"]);
 });
 
 test("the DeathMatch pool's coins, whose renew checks the publisher's key as the Duel pool's does, are renewed like the Duel pool's, inside their own window", async () => {
@@ -97,6 +99,22 @@ test("the DeathMatch pool's coins, whose renew checks the publisher's key as the
   assert.deepEqual(due.map((d) => [d.coin.script === match ? "deathMatch" : d.kind, d.coin.vout]), [["deathMatch", 0], ["pool", 5], ["deathMatch", 4], ["deathMatch", 2]]);
   const sign = async () => new Uint8Array(64);
   assert.deepEqual(renewal(world, due[0]!, sign).legs, [{ coin: coins[0], contract: world.deathMatch, fn: "renew", signer: sign }]);
+});
+
+test("Forge coins holding their GEAR_CTRL unit renew in the lanes' first rank and window through Forge.renew; a Forge-address coin without one unit is left out", async () => {
+  const world = await worldOf(43_200, undefined, true);
+  const gear = world.manifest.gear!;
+  const lane = world.manifest.lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript);
+  const holding = (units: string) => (c: Coin): Coin => ({ ...c, assets: [{ assetId: gear.ctrl, amount: units }] });
+  const forge = holding("1");
+  const coins = vouts([
+    { ...at(stock, 9_000), assets: [{ assetId: world.manifest.wilds.trophy, amount: "5" }] }, forge(at(gear.script, 43_199)), forge(at(gear.script, 43_200)),
+    at(gear.script, 0), control(world, at(lane, 20_000)), forge(at(gear.script, 10)), holding("2")(at(gear.script, 5)), at(pool, 100),
+  ]);
+  assert.deepEqual(dueRenewals(world, coins, now).map((d) => [d.kind, d.coin.vout]), [["forge", 5], ["lane", 4], ["forge", 1], ["stock", 0], ["pool", 7]]);
+  const sign = async () => new Uint8Array(64);
+  const [coin] = coins.slice(5);
+  assert.deepEqual(renewal(world, { kind: "forge", coin: coin! }, sign).legs, [{ coin, contract: world.forge, fn: "renew", signer: sign }]);
 });
 
 test("the publisher's renewals take the lane's own coin first, ahead of coins anyone pays to the lane's, the stock's or the pool's address, and leave out a lane-address coin without the control unit", async () => {

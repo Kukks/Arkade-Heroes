@@ -28,7 +28,7 @@ Integers are `bigint`; sizes, offsets and counts are `number`. Every error is a 
 | `shr` | `(a: bigint, n: bigint) => bigint` | arithmetic shift, rounding toward negative infinity: `shr(-7n, 1n)` is `-4n` | `negative shift` |
 | `modExp` | `(base: bigint, exp: bigint, m: bigint) => bigint` | `base` to the power `exp`, modulo `m`, in `[0, m)`; `modExp(b, e, 1n)` is `0n` | `modulus must be positive`, `negative exponent` |
 | `minimalBytes` | `(v: bigint) => Uint8Array` | the minimal little-endian sign-magnitude Script number: `0n` is empty, `128n` is `0x8000`, `-128n` is `0x8080` | |
-| `int2bytes` | `(v: bigint, size: number) => Uint8Array` | `minimalBytes(v)` padded to `size` bytes, the sign in the top bit of the last byte | `size <n> out of range` (outside 0 to 520), `int <v> does not fit <size> bytes` |
+| `int2bytes` | `(v: bigint, size: number) => Uint8Array` | `minimalBytes(v)` padded to `size` bytes, the sign in the top bit of the last byte | `size <n> out of range` (not an integer from 0 to 520, `NaN` included), `int <v> does not fit <size> bytes` |
 | `bytes2int` | `(b: Uint8Array) => bigint` | Script-number bytes; the top bit of the last byte is the sign | |
 | `bytes2uint` | `(b: Uint8Array) => bigint` | unsigned little-endian bytes | |
 | `reverseBytes` | `(b: Uint8Array) => Uint8Array` | a reversed copy | |
@@ -47,7 +47,7 @@ From the repository root:
 pnpm --filter @arkade/script-math test
 ```
 
-11 tests against fixed vectors, among them the Script-number examples of the Arkade Script language documentation. They cover the signs of division and modulo, both shifts, minimal encodings, `int2bytes` padding and sign, `bytes2int` against `bytes2uint`, the `cat` limit, fresh byte results, `modExp`, and the 520-byte limit on integer results.
+12 tests against fixed vectors, among them the Script-number examples of the Arkade Script language documentation. They cover the signs of division and modulo, both shifts, minimal encodings, `int2bytes` padding and sign and its refusal of a size that is not an integer from 0 to 520, `bytes2int` against `bytes2uint`, the `cat` limit, fresh byte results, `modExp`, and the 520-byte limit on integer results.
 
 ## Limits
 

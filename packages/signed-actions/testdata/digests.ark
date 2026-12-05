@@ -1,0 +1,16 @@
+pragma arkade ^0.2.0;
+
+import "../contracts/auth.ark";
+
+contract Digests() {
+  @allow(unsigned-spend-path, "test contract")
+  function action(bytes32 want, bytes32 worldId, int code, int serial, int seq, bytes32 key, int amount, int energy, int notAfter) {
+    bytes body = worldId + int2bytes(code, 1) + int2bytes(serial, 8) + int2bytes(seq, 4) + key + int2bytes(amount, 8) + int2bytes(energy, 2) + int2bytes(notAfter, 5);
+    require(Auth.actionDigest(body) == want, "action digest");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function card(bytes32 want, bytes32 worldId, bytes32 program) {
+    require(Auth.cardDigest(worldId + program) == want, "card digest");
+  }
+}

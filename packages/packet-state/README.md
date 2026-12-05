@@ -22,7 +22,7 @@ Codec, `src/codec.ts`:
 
 | Export | Signature | What it does | Refuses or throws |
 |---|---|---|---|
-| `schema` | `(type: number, name: string, fields: readonly Field[]) => Schema` | a schema whose `size` is the sum of its field sizes | checks nothing: duplicate names and any size are accepted |
+| `schema` | `(type: number, name: string, fields: readonly Field[]) => Schema` | a schema whose `size` is the sum of its field sizes | `Error` `<name>: duplicate field <f>`; field sizes are not checked |
 | `Fields` | `{ int(name: string, size: number): Field; bytes(name: string, size: number): Field }` | field constructors | |
 | `encode` | `(s: Schema, rec: RecordData) => Uint8Array` | writes the fields in order: an int as unsigned little-endian at its width, bytes as given. Keys the schema does not name are ignored | `Error` `<Schema>: missing field <f>`; `TypeError` `<Schema>.<f> must be bigint`; `RangeError` `negative int <v>` or `int <v> overflows <n> bytes`; `TypeError` `<Schema>.<f> must be <n> bytes` |
 | `decode` | `(s: Schema, b: Uint8Array) => RecordData` | reads the fields back; bytes fields are copies | `Error` `<Schema>: expected <n> bytes, got <m>` |
@@ -49,7 +49,7 @@ From the repository root:
 pnpm --filter @arkade/packet-state test
 ```
 
-8 tests: the three widths (122, 111 and 96 bytes) and packet types; round trips of all three records, with `serial` little-endian and `stage` at offset 8; `decode` copying bytes out of a `Buffer`; and the refusal of an overflowing int, a bytes field of the wrong length, and input of the wrong total length.
+9 tests: the three widths (122, 111 and 96 bytes) and packet types; round trips of all three records, with `serial` little-endian and `stage` at offset 8; `decode` copying bytes out of a `Buffer`; and the refusal of an overflowing int, a bytes field of the wrong length, input of the wrong total length, and a schema with a duplicate field name.
 
 ## Limits
 

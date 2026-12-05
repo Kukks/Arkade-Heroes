@@ -1,6 +1,6 @@
 import { bytesToHex as hex } from "@noble/hashes/utils.js";
 import { verifyBeacon, randomness } from "./verify.ts";
-import type { ChainInfo } from "./rounds.ts";
+import { timeOfRound, type ChainInfo } from "./rounds.ts";
 
 export interface EvmnetChain extends ChainInfo {
   readonly chainHash: string;
@@ -47,7 +47,7 @@ function normalize(body: unknown): Beacon {
   return { round, signature: b.signature, randomness: hex(randomness(b.signature)) };
 }
 
-async function fromRelays(which: number | "latest", opts: FetchOptions): Promise<Beacon> {
+async function fromRelays(which: number | "latest", opts: FetchOptions, maxAge?: { seconds: number; chain: ChainInfo }): Promise<Beacon> {
   const relays = opts.relays ?? EVMNET_RELAYS;
   const chainHash = opts.chainHash ?? EVMNET.chainHash;
   const publicKey = opts.publicKey ?? EVMNET.publicKey;
@@ -63,6 +63,9 @@ async function fromRelays(which: number | "latest", opts: FetchOptions): Promise
       const beacon = normalize(await res.json());
       if (which !== "latest" && beacon.round !== which) throw new Error("round mismatch");
       if (!verifyBeacon(publicKey, BigInt(beacon.round), beacon.signature)) throw new Error("verify failed");
+      if (maxAge && Date.now() / 1000 - timeOfRound(beacon.round, maxAge.chain) > maxAge.seconds) {
+        throw new Error(`round ${beacon.round} is more than ${maxAge.seconds} s old`);
+      }
       return beacon;
     })();
     try {
@@ -78,5 +81,9 @@ async function fromRelays(which: number | "latest", opts: FetchOptions): Promise
 /** Fetch a round, trying each relay and returning the first that verifies against the key. */
 export const fetchRound = (round: number, opts: FetchOptions = {}): Promise<Beacon> => fromRelays(round, opts);
 
-/** The newest round a relay serves, checked like {@link fetchRound}. */
-export const fetchLatest = (opts: FetchOptions = {}): Promise<Beacon> => fromRelays("latest", opts);
+/**
+ * The newest round a relay serves, checked like {@link fetchRound}. A round whose time on `chainInfo`'s schedule
+ * (EVMNET by default) is more than `maxAgeSeconds` (30 by default) behind the local clock fails that relay.
+ */
+export const fetchLatest = (opts: FetchOptions & { readonly maxAgeSeconds?: number; readonly chainInfo?: ChainInfo } = {}): Promise<Beacon> =>
+  fromRelays("latest", opts, { seconds: opts.maxAgeSeconds ?? 30, chain: opts.chainInfo ?? EVMNET });

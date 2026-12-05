@@ -15,6 +15,19 @@ export interface WildsSection {
   readonly stockWindow: number;
 }
 
+export interface GearKind {
+  readonly name: string;
+  readonly price: bigint;
+}
+
+/** The gear genesis `txid` issues GEAR_CTRL as group 0 and kind k as group k; `script` is the Forge's. */
+export interface GearSection {
+  readonly txid: string;
+  readonly ctrl: string;
+  readonly kinds: readonly GearKind[];
+  readonly script: string;
+}
+
 export interface Manifest {
   readonly network: string;
   readonly operator: string;
@@ -26,12 +39,13 @@ export interface Manifest {
   readonly wilds: WildsSection;
   readonly duel: { readonly poolWindow: number };
   readonly deathMatch: { readonly poolWindow: number };
+  readonly gear?: GearSection;
 }
 
-function fields(v: unknown, keys: readonly string[], where: string): Record<string, unknown> {
+function fields(v: unknown, keys: readonly string[], where: string, optional: readonly string[] = []): Record<string, unknown> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error(`${where}: not an object`);
   const o: Record<string, unknown> = Object.fromEntries(Object.entries(v));
-  for (const k of Object.keys(o)) if (!keys.includes(k)) throw new Error(`${where}: unknown field ${k}`);
+  for (const k of Object.keys(o)) if (!keys.includes(k) && !optional.includes(k)) throw new Error(`${where}: unknown field ${k}`);
   for (const k of keys) if (!(k in o)) throw new Error(`${where}: missing field ${k}`);
   return o;
 }
@@ -89,8 +103,30 @@ function wildsSection(v: unknown, renewWindow: number): WildsSection {
   return { trophy: hexField(w.trophy, "manifest.wilds.trophy", 34), stockWindow: validateStockWindow(w.stockWindow, renewWindow) };
 }
 
+/** The Forge's constructor holds one price per kind, four kinds. */
+export const GEAR_KINDS = 4;
+
+function gearSection(v: unknown): GearSection {
+  const g = fields(v, ["txid", "ctrl", "kinds", "script"], "manifest.gear");
+  if (!Array.isArray(g.kinds) || g.kinds.length !== GEAR_KINDS) throw new Error(`manifest.gear.kinds: not a list of ${GEAR_KINDS} kinds`);
+  return {
+    txid: hexField(g.txid, "manifest.gear.txid", 32),
+    ctrl: hexField(g.ctrl, "manifest.gear.ctrl", 34),
+    kinds: g.kinds.map((v: unknown, i: number) => {
+      const at = `manifest.gear.kinds[${i}]`;
+      const k = fields(v, ["name", "price"], at);
+      const name = str(k.name, `${at}.name`);
+      if (name.trim() === "") throw new Error(`${at}.name: empty`);
+      const price = int(k.price, `${at}.price`);
+      if (price < 1n) throw new Error(`${at}.price: below 1 TROPHY`);
+      return { name, price };
+    }),
+    script: hexField(g.script, "manifest.gear.script"),
+  };
+}
+
 export function parseManifest(json: unknown): Manifest {
-  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel", "deathMatch"], "manifest");
+  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel", "deathMatch"], "manifest", ["gear"]);
   if (!Array.isArray(m.lanes)) throw new Error("manifest.lanes: not an array");
   const renewWindow = validateRenewWindow(m.renewWindow);
   const duel = fields(m.duel, ["poolWindow"], "manifest.duel");
@@ -117,6 +153,7 @@ export function parseManifest(json: unknown): Manifest {
     wilds: wildsSection(m.wilds, renewWindow),
     duel: { poolWindow: validatePoolWindow(duel.poolWindow, renewWindow) },
     deathMatch: { poolWindow: validatePoolWindow(deathMatch.poolWindow, renewWindow, "manifest.deathMatch.poolWindow") },
+    ...(m.gear !== undefined && { gear: gearSection(m.gear) }),
   };
 }
 

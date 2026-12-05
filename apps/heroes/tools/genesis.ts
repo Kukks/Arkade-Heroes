@@ -1,4 +1,4 @@
-// Creates a one-lane development world on a regtest operator and writes its manifest, its own publisher key and the funding wallet's key.
+// Creates a one-lane development world, with the default gear catalog, on a regtest operator and writes its manifest, its own publisher key and the funding wallet's key.
 // pnpm --filter @heroes/app genesis -- --stack <stack.json> --out <dir> [--stock-coins <n>] [--stock-sats <sats>] [--stock-trophy <units>]
 // funding.key is the funding wallet's private key in hex, which also holds the lane's treasury: a development key, mode 0600 where supported; the server never reads it.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -44,6 +44,7 @@ const manifest = await createWorld(deps, {
   operator: stack.arkdUrl,
   wallet,
   stock,
+  gear: {},
   renewWindow: 43_200,
   publisher: { key: schnorr.getPublicKey(publisher), sign: keySigner(publisher) },
   lanes: [{ seqSupply: 1000n, gen0: 1000n, treasury: walletScript.slice(2), price: 10_000n, breedPrice: 5_000n }],

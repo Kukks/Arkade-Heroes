@@ -40,7 +40,7 @@ export const State = schema(STATE, "State", [
   F.int("sessionEnergy", 2),
 ]);
 
-// Roll — data a pending roll needs. First byte is the stage; stage 0 is the kernel's own.
+// Roll — data a pending roll needs. The stage sits at offset 8, after the serial; stage 0 is the kernel's own.
 export const Roll = schema(ROLL, "Roll", [
   F.int("serial", 8),
   F.int("stage", 1),

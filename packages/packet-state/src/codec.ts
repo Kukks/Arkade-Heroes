@@ -17,6 +17,8 @@ const int = (name: string, size: number): Field => ({ name, size, kind: "int" })
 const bytes = (name: string, size: number): Field => ({ name, size, kind: "bytes" });
 
 export function schema(type: number, name: string, fields: readonly Field[]): Schema {
+  const dup = fields.find((f, i) => fields.findIndex((g) => g.name === f.name) !== i);
+  if (dup) throw new Error(`${name}: duplicate field ${dup.name}`);
   const size = fields.reduce((n, f) => n + f.size, 0);
   return { type, name, fields, size };
 }

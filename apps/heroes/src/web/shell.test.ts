@@ -28,12 +28,13 @@ test("the signer signs the digest it was given and refuses any other before the 
   assert.deepEqual(signed, ["05".repeat(32)]);
 });
 
-const WILDS = new Uint8Array(32).fill(0xa1), DUEL = new Uint8Array(32).fill(0xd1), OTHER = new Uint8Array(32).fill(0x0f);
-const world = { manifest: { renewWindow: 43_200 }, wilds: { pkScript: p2tr(WILDS) }, duel: { pkScript: p2tr(DUEL) } } as unknown as World;
+const WILDS = new Uint8Array(32).fill(0xa1), DUEL = new Uint8Array(32).fill(0xd1), DEATH = new Uint8Array(32).fill(0xde), OTHER = new Uint8Array(32).fill(0x0f);
+const world = { manifest: { renewWindow: 43_200 }, wilds: { pkScript: p2tr(WILDS) }, duel: { pkScript: p2tr(DUEL) }, deathMatch: { pkScript: p2tr(DEATH) } } as unknown as World;
 
-test("moduleOf names the hunt and the duel by their programs, and nothing else", () => {
+test("moduleOf names the hunt, the duel and the death match by their programs, and nothing else", () => {
   assert.equal(moduleOf(world, WILDS), "hunt");
   assert.equal(moduleOf(world, DUEL), "duel");
+  assert.equal(moduleOf(world, DEATH), "deathMatch");
   assert.equal(moduleOf(world, OTHER), undefined);
   assert.equal(moduleOf(world, new Uint8Array(32)), undefined);
 });
@@ -63,6 +64,7 @@ test("a roster card's next action, for each state a hero can be in", () => {
     ["a hunt past its round", session(WILDS), at(hunt, -1), `Hunting round ${hunt} drawn`, "wait"],
     ["a duel", session(DUEL), NOW, "In a duel", "wait"],
     ["a session whose hero can die", session(OTHER, { sessionFlags: 1n }), NOW, "In a death match", "bad"],
+    ["a death match", session(DEATH, { sessionFlags: 1n }), NOW, "In a death match", "bad"],
     ["a session in a module the page does not know", session(OTHER), NOW, "In a session", "wait"],
     ["a coin of unknown expiry", hero({}, { expiresAt: undefined }), NOW, "Renewal due", "wait"],
   ];
@@ -80,6 +82,7 @@ test("the session strip names the module and the round the session waits for", (
   assert.equal(sessionLine(world, session(DUEL), at(duel, 30)), `is in a duel, drand round ${duel} in 30 s`);
   assert.equal(sessionLine(world, session(WILDS), at(huntRound(NOW), 0)), `is hunting, drand round ${huntRound(NOW)} drawn`);
   assert.equal(sessionLine(world, session(OTHER, { sessionFlags: 1n }), NOW), "is in a death match");
+  assert.equal(sessionLine(world, session(DEATH, { sessionFlags: 1n }), at(duel, 30)), `is in a death match, drand round ${duel} in 30 s`);
   assert.equal(sessionLine(world, hero({}), NOW), undefined);
 });
 

@@ -29,14 +29,14 @@ A contract imports the library by its path relative to the contract file, for ex
 | Export | Signature | What it does | Refuses or throws |
 |---|---|---|---|
 | `fetchRound` | `(round: number, opts?: FetchOptions) => Promise<Beacon>` | GETs `<relay>/<chainHash>/public/<round>` from each relay in order; resolves with the first answer for that round whose signature verifies | rejects with `no relay returned a valid round <round>: <relay>: <reason>; ...` when none does |
-| `fetchLatest` | `(opts?: FetchOptions) => Promise<Beacon>` | the same with `/public/latest`; accepts any round whose signature verifies | as `fetchRound` |
+| `fetchLatest` | `(opts?: FetchOptions & { maxAgeSeconds?: number; chainInfo?: ChainInfo }) => Promise<Beacon>` | the same with `/public/latest`; a round whose signature verifies but whose time on `chainInfo`'s schedule (`EVMNET` by default) is more than `maxAgeSeconds` (30 by default) behind the local clock counts as that relay failing, and the next relay is asked | as `fetchRound` |
 | `verifyBeacon` | `(pk: Uint8Array \| string, round: bigint, sig: Uint8Array \| string) => boolean` | checks a `bls-bn254-unchained-on-g1` signature of `round` against the 128-byte group key | `TypeError` when `pk` is not 128 bytes or `sig` not 64; `RangeError` when a string is not even-length hex; `false` for a wrong signature, a signature that is not a curve point, or a round outside 1 ≤ round < 2^63 |
 | `randomness` | `(sig: Uint8Array \| string) => Uint8Array` | `sha256(sig)`, the round's randomness | `RangeError` on a string that is not hex |
 | `publicKeyFields` | `(pk: Uint8Array \| string) => G2Fields` | splits the group key, `xC1 ‖ xC0 ‖ yC1 ‖ yC0` as 32-byte big-endian numbers, into the fields of a contract's `G2Point` | `TypeError` `pk must be 128 bytes, got <n>`; `RangeError` on a string that is not hex |
 | `timeOfRound` | `(round: number, info: ChainInfo) => number` | Unix seconds of `round`: `genesis + (round - 1) * period` | `RangeError` `round <n> < 1` |
 | `roundAt` | `(time: number, info: ChainInfo) => number` | the latest round whose time is at or before Unix second `time` | returns 1 for any time before `genesis` |
-| `encodeWitness` | `(w: Witness) => Uint8Array[]` | `[sig, round]`, the round as a minimal Script number | `RangeError` outside 1 ≤ round < 2^63; `TypeError` `sig must be 64 bytes, got <n>` |
-| `decodeWitness` | `(items: readonly Uint8Array[]) => Witness` | the reverse of `encodeWitness` | `Error` `expected 2 witness items, got <n>`, then as `encodeWitness` |
+| `encodeWitness` | `(w: Witness) => Uint8Array[]` | `[sig, round]`, the round as a minimal Script number; both are fresh `Uint8Array`s | `RangeError` outside 1 ≤ round < 2^63; `TypeError` `sig must be 64 bytes, got <n>` |
+| `decodeWitness` | `(items: readonly Uint8Array[]) => Witness` | the reverse of `encodeWitness`; `sig` is a fresh `Uint8Array` | `Error` `expected 2 witness items, got <n>`; `RangeError` `round is not minimally encoded`, an encoding the script refuses too; then as `encodeWitness` |
 | `EVMNET` | `EvmnetChain` | evmnet: `genesis` 1727521075, `period` 3, its `chainHash` and its 128-byte `publicKey`, both hex | |
 | `EVMNET_RELAYS` | four URLs, `as const` | `https://api.drand.sh`, `https://api2.drand.sh`, `https://api3.drand.sh`, `https://drand.cloudflare.com` | |
 
@@ -45,11 +45,11 @@ Types:
 - `ChainInfo { genesis: number; period: number }`: Unix seconds of round 1, and seconds between rounds.
 - `EvmnetChain extends ChainInfo { chainHash: string; publicKey: string }`.
 - `Beacon { round: number; signature: string; randomness: string }`: `signature` as the relay sent it, `randomness` as lowercase hex.
-- `FetchOptions { relays?: readonly string[]; chainHash?: string; publicKey?: string; fetch?: ...; timeoutMs?: number }`. The defaults are `EVMNET_RELAYS`, `EVMNET.chainHash`, `EVMNET.publicKey`, `globalThis.fetch` and 5 000 ms per relay. `fetch` takes the shape `(url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; json: () => Promise<unknown> }>`; with no `fetch` at all, the call rejects with `no fetch available; pass opts.fetch`.
+- `FetchOptions { relays?: readonly string[]; chainHash?: string; publicKey?: string; fetch?: ...; timeoutMs?: number }`. The defaults are `EVMNET_RELAYS`, `EVMNET.chainHash`, `EVMNET.publicKey`, `globalThis.fetch` and 5 000 ms per relay. `fetch` takes the shape `(url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; json: () => Promise<unknown> }>`; with no `fetch` at all, the call rejects with `no fetch available; pass opts.fetch`. `fetchLatest` also takes `maxAgeSeconds` and `chainInfo`.
 - `G2Fields { xC1: bigint; xC0: bigint; yC1: bigint; yC0: bigint }`.
 - `Witness { round: bigint; sig: Uint8Array }`.
 
-A relay's `<reason>` is the message of what failed for it: `http error`, `missing signature`, `missing round`, `round mismatch`, `verify failed`, the error `verifyBeacon` throws for a malformed signature, the deadline's timeout error, or an error from the `fetch` call or from reading its JSON.
+A relay's `<reason>` is the message of what failed for it: `http error`, `missing signature`, `missing round`, `round mismatch`, `verify failed`, `round <n> is more than <maxAgeSeconds> s old` (`fetchLatest` only), the error `verifyBeacon` throws for a malformed signature, the deadline's timeout error, or an error from the `fetch` call or from reading its JSON.
 
 ### Arkade Script: `contracts/drand.ark`
 
@@ -57,7 +57,7 @@ A relay's `<reason>` is the message of what failed for it: `http error`, `missin
 
 | Member | What it does | Fails the spend when |
 |---|---|---|
-| `function verify(G2Point pk, int round, bytes sig)` | checks `sig`, the 32-byte big-endian `x` then `y` of a BN254 G1 point, as the signature of `round` under `pk`, with a pairing check | `size(sig) != 64` (`"sig length"`); the signature does not verify; `round` does not fit 8 bytes (`OP_NUM2BIN`) |
+| `function verify(G2Point pk, int round, bytes sig)` | checks `sig`, the 32-byte big-endian `x` then `y` of a BN254 G1 point, as the signature of `round` under `pk`, with a pairing check | `size(sig) != 64` (`"sig length"`); the signature does not verify; `round` does not fit 8 bytes (`OP_NUM2BIN`) or is not minimally encoded (`is not minimally encoded`) |
 | `function requireFuture(int genesis, int period, int round)` | passes while the operator's clock (`checkTime`) has not reached `genesis + (round - 1) * period` | `round < 1` (`"round"`); the clock has reached that time (`"round elapsed"`) |
 | `const int N`, `C1`, `C2`, `C3`, `C4`, `C5`, `INV_EXP`, `SQRT_EXP` | the BN254 base-field modulus and the constants of the map to the curve, read as `Drand.N` and so on | |
 
@@ -70,15 +70,14 @@ pnpm --filter @arkade/beacon test
 go test ./packages/beacon/ -count=1
 ```
 
-The first runs `src/beacon.test.ts`, 19 tests with the relays stubbed (no network). They cover the committed vector `vectors/evmnet.json` (round 22936000) against tampered and wrong-round signatures, `randomness`, round and time conversion at the period boundary, the witness round trip and its range checks, relay fallback, rejection and the per-relay deadline, `publicKeyFields`, and that the vector matches `EVMNET`.
+The first runs `src/beacon.test.ts`, 22 tests with the relays stubbed (no network). They cover the committed vector `vectors/evmnet.json` (round 22936000) against tampered and wrong-round signatures, `randomness`, round and time conversion at the period boundary, the witness round trip, its range checks, its fresh copies of a `Buffer` and its refusal of a round that is not minimally encoded, relay fallback, rejection and the per-relay deadline, `fetchLatest`'s age limit at exactly `maxAgeSeconds` and one second past it, `publicKeyFields`, and that the vector matches `EVMNET`. The tests that expect `fetchLatest` to accept the vector set `Date.now` to the vector round's time.
 
-The second needs `arkadec` on `PATH`, or its path in `ARKADEC`. `witness_test.go` compiles `contracts/example.ark` with the Go `vmtest` package and runs `reveal` on the VM with the vector. It accepts the order `encodeWitness` writes and refuses the reversed order and round 2^63.
+The second needs `arkadec` on `PATH`, or its path in `ARKADEC`. `witness_test.go` compiles `contracts/example.ark` with the Go `vmtest` package. It runs `reveal` on the VM with the vector: the order `encodeWitness` writes is accepted, and the reversed order, round 2^63 and a round that is not minimally encoded (a trailing zero byte, or zero-padded to 8 bytes) are refused. It runs `commit` under `vmtest.WithClock`: accepted one second before the round's time, refused at that time, after it, and for round 0. The debug map places inlined library code at its call, so each refusal is pinned by its VM error: `round >= 1` fails at `commit`'s only `OP_VERIFY`, and `"round elapsed"` leaves a false at the end of the script.
 
 ## Limits
 
 - Only drand's `bls-bn254-unchained-on-g1` scheme. evmnet is the default and the only chain tested; another chain of that scheme needs its own `chainHash` and `publicKey`, and its own `ChainInfo` for round times.
 - Times are Unix seconds. Rounds run from 1 to 2^63 − 1, the range the contract hashes as 8 bytes.
-- `fetchLatest` checks the signature, not how recent the round is: compare `beacon.round` with `roundAt(now, EVMNET)` when that matters.
+- `fetchLatest` dates a round against the local clock (`Date.now()`): with a clock more than `maxAgeSeconds` ahead of the chain, every relay fails. Another chain needs its own `chainInfo` as well as its `chainHash` and `publicKey`.
 - Relays are asked one at a time, each with `timeoutMs`. The request receives an abort signal; a `fetch` that ignores it is no longer awaited but keeps running.
-- `encodeWitness` and `decodeWitness` copy with `.slice()`, which on a Node `Buffer` returns a view of the same memory: pass a plain `Uint8Array` when the witness must not share it. `decodeWitness` does not require the round to be minimally encoded.
 - `Drand.requireFuture` reads the operator's clock through `checkTime`, not the transaction's locktime.

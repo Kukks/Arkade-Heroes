@@ -36,6 +36,10 @@ test("int2bytes pads to width and keeps the sign in the top byte", () => {
   assert.throws(() => int2bytes(128n, 1), /does not fit/);
 });
 
+test("int2bytes refuses a size that is not a non-negative integer with the size message", () => {
+  for (const size of [NaN, 1.5, -1, 521, Infinity]) assert.throws(() => int2bytes(5n, size), { message: `size ${size} out of range` });
+});
+
 test("bytes2int reads the sign bit; bytes2uint is unsigned", () => {
   assert.equal(bytes2int(B(0xff)), -127n);
   assert.equal(bytes2int(B(0x80)), 0n);

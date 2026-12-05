@@ -70,6 +70,47 @@ test("pending queries by scripts", async (t) => {
   assert.equal(asked.length, 1);
 });
 
+test("pending with no scripts returns no rows without asking the indexer", async (t) => {
+  const asked = serve(t, {});
+  assert.deepEqual(await pending(URL_, { scripts: [] }), []);
+  assert.equal(asked.length, 0);
+});
+
+test("pending escapes each query value, so the indexer reads it as given", async (t) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (u: string) => (asked.push(u), new Response(JSON.stringify({ vtxos: [] }))));
+  const scripts = ["a&b=c", "x y#z", "1+2/?"];
+  await pending(URL_, { scripts });
+  await pending(URL_, { assetId: "a1&pendingOnly=false" });
+  const [byScripts, byAsset] = asked.map((u) => new URL(u).searchParams);
+  assert.deepEqual(byScripts!.getAll("scripts"), scripts);
+  assert.deepEqual(byAsset!.getAll("assetIds"), ["a1&pendingOnly=false"]);
+  for (const q of [byScripts!, byAsset!]) assert.deepEqual(q.getAll("pendingOnly"), ["true"]);
+});
+
+test("pending follows the indexer's page cursor, and rejects after 1 000 pages or at a cursor that does not advance", async (t) => {
+  const asked: number[] = [];
+  let page = (_i: number): object => ({ current: 1, total: 2 });
+  t.mock.method(globalThis, "fetch", async (u: string) => {
+    const i = Number(new URL(u).searchParams.get("page.index"));
+    asked.push(i);
+    if (asked.length > 1_001) throw new Error("the listing did not stop");
+    return new Response(JSON.stringify({ vtxos: [], page: page(i) }));
+  });
+  await assert.rejects(pending(URL_, { assetId: "a1" }), /did not end after 1000 pages/);
+  assert.equal(asked.length, 1_000);
+
+  asked.length = 0;
+  page = (i) => ({ current: i, next: i + 2, total: 5 });
+  assert.deepEqual(await pending(URL_, { assetId: "a1" }), []);
+  assert.deepEqual(asked, [1, 3, 5]);
+
+  asked.length = 0;
+  page = (i) => ({ current: i, next: i, total: 3 });
+  await assert.rejects(pending(URL_, { assetId: "a1" }), /page cursor does not advance from 1/);
+  assert.deepEqual(asked, [1]);
+});
+
 test("finish sends the served checkpoints, in input order, to the operator", async (t) => {
   const w = world();
   serve(t, w.routes);

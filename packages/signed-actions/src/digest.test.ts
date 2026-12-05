@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { actionDigest, loginChallenge, payoutCard, DOMAIN, Kind } from "./digest.ts";
 
 const fill = (n: number, b: number) => new Uint8Array(n).fill(b);
@@ -74,4 +75,23 @@ test("a field value that overflows its width is refused", () => {
     () => actionDigest({ worldId: world, action: 1, serial: 0n, params: [{ size: 1, value: 256n }] }),
     /overflows 1 bytes/,
   );
+});
+
+interface AuthVector {
+  worldId: string;
+  action: { code: string; serial: string; seq: string; key: string; amount: string; energy: string; notAfter: string; digest: string };
+  card: { program: string; digest: string };
+}
+
+test("the committed vector holds the digests actionDigest and payoutCard compute", () => {
+  const v = JSON.parse(readFileSync(new URL("../vectors/auth.json", import.meta.url), "utf8")) as AuthVector;
+  const unhex = (s: string) => new Uint8Array(Buffer.from(s, "hex"));
+  const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+  const a = v.action, worldId = unhex(v.worldId);
+  const action = actionDigest({
+    worldId, action: Number(a.code), serial: BigInt(a.serial), counter: { size: 4, value: BigInt(a.seq) },
+    params: [{ size: 32, value: unhex(a.key) }, { size: 8, value: BigInt(a.amount) }, { size: 2, value: BigInt(a.energy) }, { size: 5, value: BigInt(a.notAfter) }],
+  });
+  assert.equal(hex(action), a.digest);
+  assert.equal(hex(payoutCard({ worldId, program: unhex(v.card.program) })), v.card.digest);
 });

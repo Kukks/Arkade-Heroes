@@ -11,6 +11,7 @@ import fundArtifact from "../../contracts/artifacts/fund.json" with { type: "jso
 import wildsArtifact from "../../contracts/artifacts/wilds.json" with { type: "json" };
 import duelArtifact from "../../contracts/artifacts/duel.json" with { type: "json" };
 import deathMatchArtifact from "../../contracts/artifacts/death_match.json" with { type: "json" };
+import forgeArtifact from "../../contracts/artifacts/forge.json" with { type: "json" };
 import { heroConstants, heroOutput, serialBytes, type LaneConstants } from "./address.ts";
 import { serialOf } from "./kernel.ts";
 import { validateRenewWindow, validateStockWindow, type Manifest } from "./manifest.ts";
@@ -43,6 +44,7 @@ export interface World {
   readonly wilds: Contract;
   readonly duel: Contract;
   readonly deathMatch: Contract;
+  readonly forge?: Contract;
   readonly heroConstants: LaneConstants;
   readonly client: arkade.Arkade;
   readonly operator: ArkProvider;
@@ -90,6 +92,11 @@ export const programsOf = (deps: Deps): Programs => deps.programs ?? COMMITTED;
 const FUND = program(fundArtifact);
 const DUEL = program(duelArtifact);
 const DEATH_MATCH = program(deathMatchArtifact);
+const FORGE = program(forgeArtifact);
+
+/** The Forge of a world whose TROPHY is `trophy`, selling kind k for `prices[k - 1]`. */
+export const forgeContract = (client: arkade.Arkade, trophy: string, prices: readonly bigint[], publisher: Uint8Array): Contract =>
+  client.contract(FORGE, { trophy: assetArg(trophy), prices: [...prices], publisher });
 
 /** With a network, addresses are built for it, and an operator that names another is refused. */
 export async function connect(deps: Deps, network?: string) {
@@ -191,6 +198,7 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
       heroAsset, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
       renewWindow, poolWindow: BigInt(manifest.deathMatch.poolWindow), publisher,
     }),
+    ...(manifest.gear && { forge: forgeContract(client, manifest.wilds.trophy, manifest.gear.kinds.map((k) => k.price), publisher) }),
     heroConstants: constants, client, operator: deps.operator, indexer: deps.indexer,
   };
 }
@@ -203,6 +211,13 @@ export async function openWorld(manifest: Manifest, deps: Deps): Promise<World> 
   for (const l of manifest.lanes) {
     const script = hex.encode(world.lane(l.id).pkScript);
     if (script !== l.script) throw new Error(`lane ${l.id}: recomputed script ${script} is not the manifest's ${l.script}`);
+  }
+  const { gear } = manifest;
+  if (gear && world.forge) {
+    const ctrl = asset.AssetId.create(gear.txid, 0).toString();
+    if (gear.ctrl !== ctrl) throw new Error(`gear: control asset ${gear.ctrl} is not group 0 of ${gear.txid}`);
+    const script = hex.encode(world.forge.pkScript);
+    if (script !== gear.script) throw new Error(`forge: recomputed script ${script} is not the manifest's ${gear.script}`);
   }
   return world;
 }

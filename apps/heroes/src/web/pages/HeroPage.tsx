@@ -141,7 +141,7 @@ export function HeroPage({ serial }: { serial: bigint }) {
   const allele = (a: number) => `${tierName(tierOf(a))} · ${variantOf(a)}`;
   const problem = snap.problems.get(serial);
   const module = sessionOf(game.world, hero)?.module;
-  const sessions = module ? [SESSIONS[module]] : [HuntSession, DuelSession];
+  const sessions = module ? [SESSIONS[module]] : [HuntSession, DuelSession, DeathSession];
   return (
     <>
       <p><a href="#/">← Roster</a></p>

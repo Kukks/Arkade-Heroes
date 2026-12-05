@@ -65,9 +65,12 @@ From the repository root:
 
 ```sh
 pnpm --filter @arkade/signed-actions test
+go test ./packages/signed-actions/ -count=1
 ```
 
-7 tests of the TypeScript side against the SHA-256 of `node:crypto`: the action preimage layout, the payout card layout, a login challenge that differs from a look-alike action, the action byte and the counter each changing the digest, the length of `worldId`, the 520-byte preimage limit (465 bytes of params fit), and int overflow.
+The first runs 8 tests of the TypeScript side. Against the SHA-256 of `node:crypto`: the action preimage layout, the payout card layout, a login challenge that differs from a look-alike action, the action byte and the counter each changing the digest, the length of `worldId`, the 520-byte preimage limit (465 bytes of params fit), and int overflow. And that `vectors/auth.json` holds the digests `actionDigest` and `payoutCard` compute from its fields.
+
+The second needs `arkadec` on `PATH`, or its path in `ARKADEC`. `auth_test.go` compiles `testdata/digests.ark` with the Go `vmtest` package and runs it on the VM with that vector. Its `action` rebuilds an action body from typed fields, one of each width `apps/heroes` passes to `actionDigest` (1, 2, 4, 5, 8 and 32 bytes), the ints with `int2bytes`; its `card` rebuilds a payout card body. `Auth.actionDigest` and `Auth.cardDigest` equal the vector's TypeScript digests, and changing any one field by one is refused at the digest check. The login kind, which `apps/heroes` does not sign, is not compared.
 
 ## Limits
 

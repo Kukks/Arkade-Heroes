@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encode, decode, type RecordData } from "./codec.ts";
+import { encode, decode, schema, Fields, type RecordData } from "./codec.ts";
 import { Sheet, State, Roll, SHEET, STATE, ROLL } from "./records.ts";
 
 const fill = (n: number, b: number) => new Uint8Array(n).fill(b);
@@ -63,4 +63,10 @@ test("a bytes field of the wrong length is refused", () => {
 
 test("decode refuses the wrong total length", () => {
   assert.throws(() => decode(Sheet, fill(121, 0)), /expected 122 bytes, got 121/);
+});
+
+test("schema refuses a duplicate field name", () => {
+  assert.throws(() => schema(0x50, "Ticket", [Fields.int("id", 8), Fields.bytes("owner", 32), Fields.int("id", 4)]), {
+    message: "Ticket: duplicate field id",
+  });
 });

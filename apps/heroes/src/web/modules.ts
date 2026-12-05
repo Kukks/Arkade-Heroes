@@ -13,6 +13,7 @@ export type Module = "hunt" | "duel" | "deathMatch";
 const MODULES: readonly { readonly module: Module; readonly contract: (w: World) => Contract; readonly round: (start: bigint) => number }[] = [
   { module: "hunt", contract: (w) => w.wilds, round: huntRound },
   { module: "duel", contract: (w) => w.duel, round: duelRound },
+  { module: "deathMatch", contract: (w) => w.deathMatch, round: duelRound },
 ];
 
 const entryOf = (world: World, program: Uint8Array) =>

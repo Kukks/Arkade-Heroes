@@ -1,1 +1,79 @@
-export const ArenaDeath = (_: { route: string }) => <section className="card narrow"><h1>Death match</h1><p className="muted">Death matches are not open yet.</p></section>;
+import { useState } from "react";
+import { BAG_KINDS, acceptDeathMatch, engageDeathMatch, orderDeathMatch } from "../../world/death-match.ts";
+import type { Signer } from "../../world/tx.ts";
+import { ANY, when } from "../duels.ts";
+import { nowSeconds } from "../game.ts";
+import { dangerLines, deathEntryRefusal, deathPostRefusal, engageInBackground } from "../panels/death.ts";
+import { go } from "../state.ts";
+import { serialLabel } from "../ui/HeroCard.tsx";
+import { SignSheet } from "../ui/SignSheet.tsx";
+import { ArenaBoard, ArenaTabs, useArena, type Posting } from "./ArenaBoard.tsx";
+import { clock, opponentLines, type Accepting } from "./challenges.ts";
+import "./ArenaDeath.css";
+
+interface Post extends Posting { readonly kind: "post" }
+interface Accept extends Accepting { readonly kind: "accept" }
+
+const PERMANENT = <span className="chip permanent">permanent</span>;
+const danger = (lines: string[]) => lines.map((l, i) => (i === 1 ? <b className="dies">{l}</b> : l));
+
+export function ArenaDeath({ route }: { route: string }) {
+  const arena = useArena("deathMatch", route, deathEntryRefusal);
+  const { game, world, say, served } = arena;
+  const [sheet, setSheet] = useState<Post | Accept | null>(null);
+
+  const accept = async (s: Accept, sign: Signer) => {
+    if (BigInt(nowSeconds()) >= s.acceptNotAfter) {
+      setSheet(null);
+      return say(s.row.text, "bad", "This sheet was open for more than a minute, so its signature could no longer start the death match. Accept again.");
+    }
+    const acceptance = await acceptDeathMatch(world, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()));
+    void engageInBackground(game, engageDeathMatch(world, s.orderer, s.acceptor, s.row.order, acceptance, BigInt(nowSeconds() - 2)), s.orderer, s.acceptor);
+    go(`/hero/${s.acceptor.serial}`);
+  };
+
+  const post = async (s: Post, sign: Signer) => {
+    await arena.publish(await orderDeathMatch(world, s.hero, s, sign), s.hero);
+    setSheet(null);
+  };
+
+  return (
+    <div className="death-board">
+      <header className="page-head"><h1>Death match</h1></header>
+      <ArenaTabs kind="deathMatch" />
+      <p className="muted arena-intro">
+        Both heroes stake the same sats from their purses, and the loser's hero is burned for good. The winner's wallet takes the stake, and the winner may
+        carry some of the loser's traits. A hero enters only with at most {BAG_KINDS} kinds of assets in its bag besides HERO.
+      </p>
+
+      <ArenaBoard arena={arena} post={deathPostRefusal} chip={PERMANENT}
+        onAccept={(a) => setSheet({ kind: "accept", ...a })} onPost={(p) => setSheet({ kind: "post", ...p })} />
+
+      {sheet?.kind === "post" && (() => {
+        const n = serialLabel(sheet.hero.serial);
+        const who = sheet.low === ANY.low && sheet.high === ANY.high ? "Anyone" : `Anyone whose hero rates ${sheet.low}–${sheet.high}`;
+        return (
+          <SignSheet action="Post a death match for" serial={sheet.hero.serial} expected={sheet.expected} failed="The death match was not posted" danger
+            lines={[
+              `${who} can start this death match with ${n} until ${when(sheet.expiry)}, until ${n} enters any session, or until you withdraw.`,
+              ...danger(dangerLines({ n, value: BigInt(sheet.hero.coin.value), stake: sheet.stake, endsBy: sheet.expiry + BigInt(sheet.length), served: served === true })),
+            ]}
+            onConfirm={(sign) => post(sheet, sign)} onCancel={() => setSheet(null)} />
+        );
+      })()}
+      {sheet?.kind === "accept" && (() => {
+        const k = serialLabel(sheet.acceptor.serial), n = serialLabel(sheet.orderer.serial), p = sheet.row.posted;
+        const latest = p.expiry < sheet.acceptNotAfter ? p.expiry : sheet.acceptNotAfter;
+        return (
+          <SignSheet action="Accept the death match with" serial={sheet.acceptor.serial} expected={sheet.expected} failed="The death match did not start" danger
+            lines={[
+              ...opponentLines(n, k, sheet),
+              ...danger(dangerLines({ n: k, value: BigInt(sheet.acceptor.coin.value), stake: p.stake, endsBy: latest + p.length, served: served === true })),
+              `Anyone holding both signatures can start ${k}'s death match against ${n} until ${clock(sheet.acceptNotAfter)}; this page starts it now.`,
+            ]}
+            onConfirm={(sign) => accept(sheet, sign)} onCancel={() => setSheet(null)} />
+        );
+      })()}
+    </div>
+  );
+}

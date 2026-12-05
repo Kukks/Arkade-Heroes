@@ -243,7 +243,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (!sign || renewals) return;
     const t = Date.now();
     for (const [id, at] of renewedAt) if (t - at >= RENEWED_MS) renewedAt.delete(id);
-    const scripts = [...manifest.lanes.map((l) => l.script), ...[world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript))];
+    const scripts = [...manifest.lanes.map((l) => l.script), ...(manifest.gear ? [manifest.gear.script] : []), ...[world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript))];
     const coins = await coinsAt(url, scripts, true);
     // No step is under way here, so what is held is a renewed coin, kept from the keeper until it is no longer listed.
     for (const at of held) if (!coins.some((c) => outpoint(c) === at)) held.delete(at);

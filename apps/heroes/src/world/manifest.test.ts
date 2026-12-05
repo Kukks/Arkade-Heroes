@@ -4,7 +4,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript } from "@arkade-os/sdk";
 import { BREED_PRICE, planManifest } from "./genesis.ts";
-import { MIN_RENEW_WINDOW, parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
+import { MIN_RENEW_WINDOW, parseManifest, serializeManifest, type GearSection, type Manifest } from "./manifest.ts";
 import { MAX_HUNT } from "./wilds.ts";
 import { openWorld, type Deps } from "./world.ts";
 
@@ -108,4 +108,31 @@ test("each lane carries a breed price of at least a carrier, committed in its sc
   const text = JSON.parse(serializeManifest(manifest));
   text.lanes[0].breedPrice = String(BREED_PRICE + 1n);
   await assert.rejects(openWorld(parseManifest(text), deps), /lane 0: recomputed script/);
+});
+
+test("a gear section is optional, round-trips, and holds four named kinds priced in whole TROPHY", () => {
+  const gear: GearSection = {
+    txid: "12".repeat(32), ctrl: "12".repeat(32) + "0000", script: "5120" + "34".repeat(32),
+    kinds: [{ name: "Iron Blade", price: 6n }, { name: "Oak Ward", price: 6n }, { name: "Swift Boots", price: 4n }, { name: "Lucky Charm", price: 9n }],
+  };
+  assert.equal(parseManifest(json()).gear, undefined);
+  const text = serializeManifest({ ...m, gear });
+  assert.match(text, /"price": "9"/);
+  assert.deepEqual(parseManifest(JSON.parse(text)), { ...m, gear });
+  const refusals: [(g: ReturnType<typeof json>) => void, RegExp][] = [
+    [(g) => (g.colour = "red"), /manifest.gear: unknown field colour/],
+    [(g) => delete g.script, /manifest.gear: missing field script/],
+    [(g) => g.kinds.pop(), /manifest.gear.kinds: not a list of 4 kinds/],
+    [(g) => g.kinds.push(g.kinds[0]), /manifest.gear.kinds: not a list of 4 kinds/],
+    [(g) => (g.kinds[2].name = " "), /manifest.gear.kinds\[2\].name: empty/],
+    [(g) => (g.kinds[3].price = "0"), /manifest.gear.kinds\[3\].price: below 1 TROPHY/],
+    [(g) => (g.kinds[0].price = 6), /manifest.gear.kinds\[0\].price: not a string/],
+    [(g) => (g.ctrl = g.txid), /manifest.gear.ctrl: not 34 bytes/],
+    [(g) => (g.txid = "AB".repeat(32)), /manifest.gear.txid: not 32 bytes/],
+  ];
+  for (const [mutate, refusal] of refusals) {
+    const j = JSON.parse(text);
+    mutate(j.gear);
+    assert.throws(() => parseManifest(j), refusal);
+  }
 });
