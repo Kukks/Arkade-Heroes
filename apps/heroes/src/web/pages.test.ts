@@ -8,13 +8,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import fixture from "../../test/vm/testdata/death-match.json" with { type: "json" };
 import { hero, signedOrder, world } from "../../test/board-items.ts";
 import { ABSORB_CHANCE } from "../engine/death-match.ts";
+import type { Fate } from "../world/graves.ts";
 import { encodeOrder, orderEntry } from "../world/orders.ts";
 import type { Game } from "./game.ts";
 import { GameContext } from "./state.ts";
 
 // The pages import stylesheets, which only Vite can load.
 registerHooks({ load: (url, context, next) => (url.endsWith(".css") ? { format: "module", source: "", shortCircuit: true } : next(url, context)) });
-const { burialPaid } = await import("./pages/Grave.tsx");
+const { burialPaid, leftTheWorld } = await import("./pages/Grave.tsx");
 const { DEATH_MATCH_WHAT } = await import("./pages/Play.tsx");
 const { listedUntil } = await import("./panels/DuelSession.tsx");
 const { SignSheet } = await import("./ui/SignSheet.tsx");
@@ -68,6 +69,15 @@ test("a headstone says what the burial paid out of the loser's records, to your 
     const split = { ...last, sheet: { ...last.sheet, ownerKey: sheetOf(b.winner).ownerKey! } };
     assert.equal(burialPaid(split, program), `${paid} your wallet`, `${kind}: another key, your program`);
   }
+});
+
+test("the graveyard's main list holds the heroes that left the world, a moved one included; any other listing stands apart", () => {
+  const last = hero(1n);
+  const fates: Fate[] = [
+    { kind: "buried", txid: "", at: 1, by: 2n, last, fight: {} as never }, { kind: "retired", txid: "", at: 1, last }, { kind: "moved", txid: "", at: 1, last },
+    { kind: "lapsed", last }, { kind: "frozen", last },
+  ];
+  assert.deepEqual([...fates.map((f) => leftTheWorld(f)), leftTheWorld(undefined)], [true, true, true, false, false, false]);
 });
 
 test("the death-match tab gives the same absorb chance as the Play card", async () => {

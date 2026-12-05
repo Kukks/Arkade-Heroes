@@ -149,7 +149,7 @@ function Handle({ directory, ready, handle, onClaimed }: {
 }) {
   const game = useGame();
   const [name, setName] = useState("");
-  const [claim, runClaim] = useAction("The handle was not claimed");
+  const [claim, runClaim] = useAction("The name was not claimed");
 
   const onClaim = (e: FormEvent) => {
     e.preventDefault();
@@ -157,7 +157,7 @@ function Handle({ directory, ready, handle, onClaimed }: {
     void runClaim(async () => {
       const h = await publishHandle({ baseUrl: directory }, game.player.wallet, game.world, name.trim().toLowerCase(), game.dest);
       onClaimed(h);
-      return "Claimed. Anyone can send you sats and heroes at this handle.";
+      return "Claimed. Anyone can send you sats and heroes at this address.";
     });
   };
 
@@ -169,7 +169,7 @@ function Handle({ directory, ready, handle, onClaimed }: {
           <label className="field"><span>Name</span>
             <input className="wallet-input" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          <div className="btn-row"><button type="submit" className="btn" disabled={!ready || claim.busy || !name.trim()}>{claim.busy ? "Claiming…" : "Claim handle"}</button></div>
+          <div className="btn-row"><button type="submit" className="btn" disabled={!ready || claim.busy || !name.trim()}>{claim.busy ? "Claiming…" : "Claim this name"}</button></div>
         </form>
       )}
       <Outcome {...claim} />

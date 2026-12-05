@@ -18,7 +18,7 @@ import { revealed, type Pair } from "../world/duel.ts";
 import { cleared, eggSheet, eggState, entered, keepDigest, serialOf, sessionId } from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import type { World } from "../world/world.ts";
-import { Game, NO_LANE, type Snapshot } from "./game.ts";
+import { Game, LANE_BUSY, NO_BREED, NO_LANE, type Snapshot } from "./game.ts";
 import type { Player } from "./wallet.ts";
 
 const OP = "http://operator.test";
@@ -695,6 +695,13 @@ test("a lane a submitted transaction spends is the busy lane until its next coin
   Object.assign(halted, busy, { snap: { ...halted.snapshot, halted: "audit failed" } });
   Object.assign(unaudited, busy);
   assert.deepEqual([halted.busyLane, unaudited.busyLane], [undefined, undefined]);
+});
+
+test("with no free lane a page says every lane is closed only when every lane is, and that none takes a payment just now while one is busy", () => {
+  const busy = game({}, false, oneLane), closed = game({}, false, oneLane, new Set([0n]));
+  Object.assign(busy, { live: { ...UNCHECKED, busy: new Set([0n]) } });
+  assert.deepEqual([busy.lane, busy.noLane(NO_LANE), busy.noLane(NO_BREED)], [undefined, LANE_BUSY, LANE_BUSY]);
+  assert.deepEqual([closed.lane, closed.noLane(NO_LANE), closed.noLane(NO_BREED)], [undefined, NO_LANE, NO_BREED]);
 });
 
 /** The full listing of a control asset, which an operator answers with rows its filtered listings leave out. */

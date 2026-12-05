@@ -12,6 +12,7 @@ import "./Grave.css";
 
 export const timeOf = (at: number) => new Date(at * 1000).toLocaleString("en-GB");
 export const isDead = (f: Fate | undefined): f is Extract<Fate, { kind: "buried" | "retired" }> => f?.kind === "buried" || f?.kind === "retired";
+export const leftTheWorld = (f: Fate | undefined) => isDead(f) || f?.kind === "moved";
 /** The variation selector keeps ✖ a text glyph wherever a platform would draw it as an emoji. */
 export const GoneMark = () => <span className="gone-mark" aria-hidden="true">{"✖︎"}</span>;
 export const APART = { lapsed: "Expired: its coin passed its expiry without a renewal.", frozen: "Its coin can no longer be spent." } as const;

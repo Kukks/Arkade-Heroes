@@ -23,7 +23,7 @@ export function Roster({ showMoves }: { showMoves: boolean }) {
         : snap.heroes.length === 0 ? (
           <section className="card empty">
             <h2>No heroes yet</h2>
-            {game.cost === undefined ? <p className="muted">{NO_LANE}</p>
+            {game.cost === undefined ? <p className="muted">{game.noLane(NO_LANE)}</p>
               : canPay
               ? <p className="muted">A summon costs {sats(game.cost)}. Your egg hatches about half a minute later.</p>
               : <p className="muted">A summon costs {sats(game.cost)}. Add sats to your wallet first.</p>}

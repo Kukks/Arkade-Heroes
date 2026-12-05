@@ -79,7 +79,7 @@ const act: Act = async (kit) => {
   const username = `a${Date.now().toString(36)}`;
   const handle = `${username}@${ln.lnurl.domain}`;
   await page.getByLabel("Name", { exact: true }).fill(username);
-  await page.getByRole("button", { name: "Claim handle" }).click();
+  await page.getByRole("button", { name: "Claim this name" }).click();
   await text(page, "Claimed.");
   assert.equal(await page.getByTestId("handle").textContent(), handle);
   assert.equal(await receive.textContent(), handle, "the chosen address is now shown first");

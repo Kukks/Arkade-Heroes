@@ -107,6 +107,10 @@ export class Game {
   get busyLane(): Lane | undefined {
     return this.snap.halted || this.unaudited ? undefined : this.world.manifest.lanes.find((l) => this.live.busy.has(l.id));
   }
+  /** What to say while no lane is free: `closed` once every lane of this world is closed, else that none takes a payment just now. */
+  noLane(closed: string): string {
+    return this.world.manifest.lanes.every((l) => this.live.closed.has(l.id)) ? closed : LANE_BUSY;
+  }
   get cost(): bigint | undefined { return this.lane && this.lane.price + CARRIER; }
 
   /** The first lane of `value`, or of any price when none is given, that a summon can go to now. */

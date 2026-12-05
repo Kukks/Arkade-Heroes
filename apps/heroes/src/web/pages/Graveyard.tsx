@@ -5,7 +5,7 @@ import { worldServer } from "../coordination.ts";
 import { plain } from "../plain.ts";
 import { useGame } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
-import { APART, GoneMark, MOVED, isDead, timeOf } from "./Grave.tsx";
+import { APART, GoneMark, MOVED, isDead, leftTheWorld, timeOf } from "./Grave.tsx";
 import "./Grave.css";
 
 type Check = { readonly state: "checking" } | { readonly state: "failed"; readonly error: string } | { readonly state: "checked"; readonly fate: Fate | undefined };
@@ -90,7 +90,7 @@ export function Graveyard(_: { route: string }) {
   } else if (!all.length) body = <>{intro}<p className="muted">No hero has died or retired yet.</p></>;
   else {
     const checked = (s: string) => checks.get(s) ?? { state: "checking" } as const;
-    const apart = items.filter((s) => { const c = checked(s); return c.state === "checked" && !isDead(c.fate); });
+    const apart = items.filter((s) => { const c = checked(s); return c.state === "checked" && !leftTheWorld(c.fate); });
     const entry = (s: string) => <Entry key={s} serial={s} check={checked(s)} retry={() => check(s)} />;
     body = (
       <>
