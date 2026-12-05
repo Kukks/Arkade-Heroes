@@ -93,7 +93,7 @@ test("session hook through the operator", async () => {
   const highStakeEntry = entry(solo, ownerA, highStake);
   await expectRefused("stake above the purse", entryWitness(A.enter(world, solo, entry(solo, ownerA, terms)), 3, highStakeEntry.stake, highStakeEntry.sig), 0, "purse holds the stake");
   const long = now();
-  const late = { ...terms, length: BigInt(solo.coin.expiresAt! - RENEW_WINDOW) - long + 1n };
+  const late = { ...terms, length: BigInt(solo.coin.expiresAt! - RENEW_WINDOW) - K.MAX_SESSION - long + 1n };
   await expectRefused("entry reaches the renewal window", A.enter(world, solo, { ...entry(solo, ownerA, late), t: long }), 0, "session ends before the renewal window");
 
   const signed = entry(solo, ownerA, terms);

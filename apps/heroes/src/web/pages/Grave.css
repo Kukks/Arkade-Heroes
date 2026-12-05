@@ -1,0 +1,26 @@
+.gone-mark { color: var(--danger); font-size: .8rem; line-height: 1; }
+.headstone .portrait { position: relative; border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); }
+.headstone .portrait .gone-mark { position: absolute; top: .75rem; right: .8rem; padding: .2rem .42rem; border-radius: 4px; background: rgba(8,11,17,.62); }
+.headstone .portrait .creature { filter: grayscale(.85) brightness(.72); }
+.headstone .hud { color: color-mix(in srgb, var(--danger) 55%, var(--muted)); margin-bottom: .5rem; }
+.headstone h1 { font-size: clamp(1.9rem, 6vw, 2.6rem); line-height: 1.1; }
+.headstone s, .graves s {
+    color: var(--muted); text-decoration-thickness: 2px;
+    text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+.cause { font-size: 1.05rem; margin-bottom: .35rem; }
+.lineage { margin-top: 1.4rem; }
+
+.graveyard { max-width: 760px; }
+.graves { list-style: none; margin: .9rem 0 0; padding: 0; }
+.graves li {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem;
+    padding: .7rem .1rem; border-bottom: 1px solid var(--line-soft);
+}
+.graves li:last-child { border-bottom: 0; }
+.graves .mark { flex: none; width: 1rem; display: inline-flex; justify-content: center; }
+.graves .who { min-width: 4.6rem; }
+.graves .what { flex: 1 1 15rem; min-width: 0; color: var(--muted); }
+.graves li.gone .what { color: var(--text); }
+.graves .when { font-size: .72rem; color: var(--muted); }
+.apart-title { margin-top: 1.6rem; }

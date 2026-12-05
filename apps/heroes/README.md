@@ -32,6 +32,14 @@ The Arkade Script sources are in `contracts/`:
 | `Duel` | `modules/duel.ark` | Pool coins, 330 sats each at genesis: each step of a duel spends one ahead of the two heroes and recreates it, and a settled duel pays the stake to the winner. |
 | `DeathMatch` | `modules/death_match.ark` | Pool coins like the Duel's, for a duel whose owners both signed death: the loser of a decided fight is buried. |
 
+Coin life rules the contracts enforce:
+
+- A session lasts at most `MAX_SESSION`, 21,600 seconds. A hero enters one only while its coin outlives the session's deadline by `MAX_SESSION` plus the world's renewal window, and a hero can renew only inside that window, so on an operator whose coins live about a day a hero can enter sessions only in part of each coin's life.
+- `Fund.deposit` refuses a Fund coin within `FUND_FLOOR`, 7,200 seconds, of its expiry; `breed` and `mate` refuse a parent whose coin is inside its renewal window.
+- `attest` takes exactly the hero and the reader coin, and its signature names the reader's outpoint (`readerOutpoint`); a plain `retire` spends the hero alone.
+
+The world layer checks the entry rule before anything is signed: `checkEntryLife` throws `RenewFirst` ("Renew this hero first") from `enterHunt`, the duel and death-match orders and their acceptances, and `kernel.ts` mirrors the contracts' bound as `beforeRenewal`.
+
 `test/contracts` holds three keyless stand-ins that tests spend beside a hero: `Immigrate` (a migration target for a retiring hero), `Reader` (a reader a hero attests to) and `Rigged` (a session module).
 
 ### Artifacts
@@ -136,8 +144,8 @@ pnpm runs the script in `apps/heroes`, so relative paths in these variables reso
 3. reads every hero coin, prunes the boards, and records as graves the heroes no longer there;
 4. summons each registered offer once a lane's price plus the 330-sat carrier sits at its Arkade address;
 5. hatches each egg once its drand round is out;
-6. takes the next step of each hunt and duel;
-7. with the publisher's key, renews lane, Wilds stock and `Duel` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction.
+6. takes the next step nobody else needs to sign for in each hunt, duel and death match: a hunt's beacon step, a fight's forfeit, reveal and run, a death match's burial, and the release of heroes whose session passed its deadline;
+7. with the publisher's key, renews lane, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction. Each round renews lane coins holding the control unit first, then stock coins holding TROPHY, then at most four other coins, soonest to expire first.
 
 | Route | Answer |
 | --- | --- |
@@ -160,6 +168,8 @@ HEROES_SERVER=http://localhost:5310 VITE_EXPLORER=<esploraUrl> pnpm --filter @he
 ```
 
 The page fetches `/world.json` from its own origin, checks that world against the operator its manifest names, audits it, and only then shows the game. With `HEROES_SERVER` set, Vite proxies `/world.json` and `/api` to that coordination server, and the page registers its offers there and reads the boards. Without a coordination server, put a manifest at `apps/heroes/public/world.json`, which Vite serves as `/world.json`. On regtest, `VITE_EXPLORER` is the stack file's `esploraUrl`.
+
+Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches, not open yet), `#/breed` (your pairs and the stud board), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
 
 `pnpm --filter @heroes/app build` writes the page to `apps/heroes/dist`, with the `VITE_*` variables fixed at build time. A coordination server started with `HEROES_WEB=dist` serves that build, `/world.json` and the API from one origin.
 
@@ -190,7 +200,7 @@ The other tests need a regtest operator on this machine, the stack file that des
   - `test:web` (`walkthrough.ts`): two players in two browser contexts create and fund wallets, summon across a reload and give a hero, then go through the cancel and the refusals; a second part runs with a coordination server.
   - `test:web:spend` (`spend.ts`): one summon and one hatch submitted from a page through the world layer.
   - `test:web:replay` (`replay.ts`): the fight replay page at 1280 and 390 pixels, against the engine; no operator.
-  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `fight`, `hero`, `ln`, `purse`, `shell` and `wallet`; `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. One act: `pnpm --filter @heroes/app test:web:act purse`.
+  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `fight`, `graves`, `hero`, `hunt`, `ln`, `purse`, `shell` and `wallet`; `arena`, `breed`, `graves`, `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. One act: `pnpm --filter @heroes/app test:web:act purse`.
 
 #### The stack file
 

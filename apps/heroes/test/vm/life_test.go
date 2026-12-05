@@ -14,22 +14,22 @@ const (
 	healthy = 86_016
 )
 
-// floors reads LANE_FLOOR and OFFER_FLOOR as the world layer exports them.
-func floors(t *testing.T) (lane, offer int64) {
+// floors reads LANE_FLOOR, OFFER_FLOOR and FUND_FLOOR as the world layer exports them.
+func floors(t *testing.T) (lane, offer, fund int64) {
 	raw, err := os.ReadFile("testdata/kernel.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var f struct {
-		Summon struct{ LaneFloor, OfferFloor int64 }
+		Summon struct{ LaneFloor, OfferFloor, FundFloor int64 }
 	}
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
-	if f.Summon.LaneFloor == 0 || f.Summon.OfferFloor == 0 {
+	if f.Summon.LaneFloor == 0 || f.Summon.OfferFloor == 0 || f.Summon.FundFloor == 0 {
 		t.Fatal("fixture lists no floors")
 	}
-	return f.Summon.LaneFloor, f.Summon.OfferFloor
+	return f.Summon.LaneFloor, f.Summon.OfferFloor, f.Summon.FundFloor
 }
 
 func (w *world) summonBeside(t *testing.T, c summonCase, second vmtest.Input) *psbt.Packet {
@@ -39,7 +39,7 @@ func (w *world) summonBeside(t *testing.T, c summonCase, second vmtest.Input) *p
 
 func TestLifeFloors(t *testing.T) {
 	w := load(t)
-	laneFloor, offerFloor := floors(t)
+	laneFloor, offerFloor, _ := floors(t)
 	for _, r := range []struct {
 		id, name            string
 		laneLeft, offerLeft int64
@@ -69,6 +69,56 @@ func TestLifeFloors(t *testing.T) {
 			c := w.breeding(t, "stud")
 			ptx, vins := w.buildBreeding(t, c)
 			w.check(t, r.id, ptx, c.clock, c.clock+r.left, c.message, verdict{c.in[2].Instance, "spawn", vins[2], r.want, nil})
+		})
+	}
+}
+
+func TestFundLife(t *testing.T) {
+	w, b := loadBag(t)
+	_, p := loadPurse(t)
+	_, _, fundFloor := floors(t)
+	deposit, _ := w.depositStart(t, p)
+	stash, _ := w.stashStart(t, b)
+	for _, r := range []struct {
+		id, name string
+		start    func() heroCase
+		left     int64
+		want     string
+	}{
+		{"FL1", "a deposit whose Fund coin expires a second after the clock, into a hero with a day left", deposit, 1, "fund too near expiry"},
+		{"FL2", "a stash whose Fund coin expires a second after the clock, into a hero with a day left", stash, 1, "fund too near expiry"},
+		{"FL3", "a deposit whose Fund coin expires FUND_FLOOR after the clock", deposit, fundFloor, "fund too near expiry"},
+		{"FL4", "a deposit whose Fund coin expires a second later", deposit, fundFloor + 1, ""},
+		{"FL5", "a stash whose Fund coin expires a second later", stash, fundFloor + 1, ""},
+	} {
+		t.Run(r.id+" "+r.name, func(t *testing.T) {
+			c := r.start()
+			ptx, vin := w.buildHero(t, c)
+			w.check(t, r.id, ptx, c.clock, c.clock+healthy, c.message, verdict{w.heroTree(t, c.tree), c.fn, vin, "", nil})
+			w.check(t, r.id, ptx, c.clock, c.clock+r.left, c.message, verdict{c.extra[0].Instance, "deposit", vin + 1, r.want, nil})
+		})
+	}
+}
+
+func TestBreedingParentLife(t *testing.T) {
+	w := load(t)
+	for _, r := range []struct {
+		id, name          string
+		damLeft, sireLeft int64
+		dam, sire         string
+	}{
+		{"LF1", "the dam's coin one second from expiry, lane and sire healthy", 1, healthy, "renewal not due", ""},
+		{"LF2", "the sire's coin one second from expiry, lane and dam healthy", healthy, 1, "", "renewal not due"},
+		{"LF3", "the dam's coin expiring as its renewal window opens", heroRenewWindow, healthy, "renewal not due", ""},
+		{"LF4", "the sire's coin expiring as its renewal window opens", healthy, heroRenewWindow, "", "renewal not due"},
+		{"LF5", "both coins a second before their renewal window", heroRenewWindow + 1, heroRenewWindow + 1, "", ""},
+	} {
+		t.Run(r.id+" "+r.name, func(t *testing.T) {
+			c := w.breeding(t, "stud")
+			ptx, vins := w.buildBreeding(t, c)
+			w.check(t, r.id, ptx, c.clock, c.clock+r.damLeft, c.message, verdict{c.in[0].Instance, "breed", vins[0], r.dam, nil})
+			w.check(t, r.id, ptx, c.clock, c.clock+r.sireLeft, c.message, verdict{c.in[1].Instance, "mate", vins[1], r.sire, nil})
+			w.check(t, r.id, ptx, c.clock, c.clock+healthy, c.message, verdict{c.in[2].Instance, "spawn", vins[2], "", nil})
 		})
 	}
 }

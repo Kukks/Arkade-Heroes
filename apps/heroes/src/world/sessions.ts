@@ -4,6 +4,7 @@ import { Mode, Roll, decode } from "@arkade/packet-state";
 import { bandOf, duelRound, rating } from "../engine/duel.ts";
 import { block, levelOf } from "../engine/fight.ts";
 import { abort, type Spend } from "./actions.ts";
+import * as DM from "./death-match.ts";
 import { challengerOf, duelCoins, forfeit, reveal, run, usableDuelCoin, type Pair } from "./duel.ts";
 import { coinAt, packetsOf, readHero, unitsAt, virtualTx, type Coin, type Hero } from "./ledger.ts";
 import { hunt, huntRound, huntTerms, resolveHunt, stockCoins, usableStock, type Stock } from "./wilds.ts";
@@ -23,7 +24,7 @@ export interface Seen {
 }
 
 export interface Ready {
-  readonly fn: "hunt" | "forfeit" | "reveal" | "run" | "abort";
+  readonly fn: "hunt" | "forfeit" | "reveal" | "run" | "bury" | "abort";
   readonly heroes: readonly Hero[];
   readonly coin?: Coin;
   readonly spends: () => Spend[];
@@ -36,9 +37,9 @@ const inSession = (h: Hero) => h.state.mode === Mode.SESSION;
 const settling = (h: Hero, now: number) => now + MARGIN < Number(h.state.sessionExpiry);
 const program = (c: { pkScript: Uint8Array }) => hex.encode(c.pkScript.subarray(2));
 
-function moduleOf(world: World, h: Hero): "wilds" | "duel" | undefined {
+function moduleOf(world: World, h: Hero): "wilds" | "duel" | "deathMatch" | undefined {
   const m = hex.encode(h.state.sessionModule as Uint8Array);
-  return m === program(world.wilds) ? "wilds" : m === program(world.duel) ? "duel" : undefined;
+  return m === program(world.wilds) ? "wilds" : m === program(world.duel) ? "duel" : m === program(world.deathMatch) ? "deathMatch" : undefined;
 }
 
 /** The next step that needs no signature: a settling step while the deadline is ahead, else `abort` once Hero.abort allows it. */
@@ -55,7 +56,7 @@ export function nextStep(world: World, s: Seen, now: number): Step | undefined {
 function settled(world: World, s: Seen, now: number): Step | undefined {
   try {
     const kind = moduleOf(world, s.heroes[0]!);
-    return kind === "wilds" ? hunting(world, s, now) : kind === "duel" ? dueling(world, s, now) : undefined;
+    return kind === "wilds" ? hunting(world, s, now) : kind ? dueling(world, s, now, kind) : undefined;
   } catch {
     return undefined;
   }
@@ -76,23 +77,32 @@ function hunting(world: World, s: Seen, now: number): Step | undefined {
   return stock && { fn: "hunt", heroes: s.heroes, coin: stock, spends: () => [hunt(world, stock, hunter, sig)] };
 }
 
-function dueling(world: World, s: Seen, now: number): Step | undefined {
+function dueling(world: World, s: Seen, now: number, kind: "duel" | "deathMatch"): Step | undefined {
   const [a, b] = s.heroes, [ra, rb] = s.rolls;
   if (!a || !b || !ra || !rb || ra[8] !== rb[8]) return undefined;
-  const pair: Pair = [a, b];
+  const pair: Pair = [a, b], rolls = [ra, rb] as const;
   const pool = usableDuelCoin(world, s.pool, a.state.sessionExpiry as bigint);
   if (!pool) return undefined;
-  const step = (fn: Ready["fn"], spends: () => Spend[]): Ready => ({ fn, heroes: pair, coin: pool, spends });
-  if (ra[8] !== 0) return step("run", () => [run(world, pool, pair, [ra, rb])]);
+  const m = kind === "duel" ? { forfeit, reveal, run } : DM;
+  const fn = kind === "duel" ? duelNext(pair, rolls) : DM.nextStep(pair, rolls).fn;
+  const step = (spend: () => Spend): Ready => ({ fn, heroes: pair, coin: pool, spends: () => [spend()] });
+  if (fn === "forfeit") return step(() => m.forfeit(world, pool, pair));
+  if (fn === "run") return step(() => m.run(world, pool, pair, rolls));
+  if (fn === "bury") return step(() => DM.bury(world, pool, pair, rolls));
+  const round = duelRound(a.state.sessionStart as bigint);
+  if (now < timeOfRound(round, EVMNET) + BEACON_DELAY) return undefined;
+  const sig = s.beacon;
+  return sig ? step(() => m.reveal(world, pool, pair, sig)) : { fn: "beacon", round };
+}
+
+/** The Duel's step at these records: it has no bury, as its run settles a decided fight. */
+function duelNext(pair: Pair, [ra, rb]: readonly [Uint8Array, Uint8Array]): "forfeit" | "reveal" | "run" {
+  if (ra[8] !== 0) return "run";
   const c = challengerOf(pair);
   const acceptor = pair[1 - c]!;
   const { low, high } = bandOf((c === 0 ? ra : rb).slice(10, 42));
   const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(acceptor.state.xp as bigint)));
-  if (r < low || r > high) return step("forfeit", () => [forfeit(world, pool, pair)]);
-  const round = duelRound(a.state.sessionStart as bigint);
-  if (now < timeOfRound(round, EVMNET) + BEACON_DELAY) return undefined;
-  const sig = s.beacon;
-  return sig ? step("reveal", () => [reveal(world, pool, pair, sig)]) : { fn: "beacon", round };
+  return r < low || r > high ? "forfeit" : "reveal";
 }
 
 /** `step`, or for a `beacon` step the step that round's signature decides. */
@@ -106,12 +116,18 @@ export async function withBeacon(world: World, s: Seen, step: Step, now: number)
 export interface Coins {
   readonly stock: () => Promise<Stock[]>;
   readonly pool: () => Promise<Coin[]>;
+  readonly deathMatch: () => Promise<Coin[]>;
 }
 
-/** The Wilds stock and the Duel pool, each listed on first use only. */
-export function coinLists(world: World): Coins {
-  let stock: Promise<Stock[]> | undefined, pool: Promise<Coin[]> | undefined;
-  return { stock: () => (stock ??= stockCoins(world)), pool: () => (pool ??= duelCoins(world)) };
+/** The Wilds stock and the Duel and DeathMatch pools, each listed on first use only, less the outpoints in `held`. */
+export function coinLists(world: World, held: ReadonlySet<string> = new Set()): Coins {
+  let stock: Promise<Stock[]> | undefined, pool: Promise<Coin[]> | undefined, deathMatch: Promise<Coin[]> | undefined;
+  const free = <C extends Coin>(cs: C[]) => cs.filter((c) => !held.has(`${c.txid}:${c.vout}`));
+  return {
+    stock: () => (stock ??= stockCoins(world).then(free)),
+    pool: () => (pool ??= duelCoins(world).then(free)),
+    deathMatch: () => (deathMatch ??= DM.deathMatchCoins(world).then(free)),
+  };
 }
 
 async function rollAt(world: World, h: Hero): Promise<Uint8Array | undefined> {
@@ -119,7 +135,7 @@ async function rollAt(world: World, h: Hero): Promise<Uint8Array | undefined> {
   return r?.length === Roll.size && decode(Roll, r).serial === h.serial ? r : undefined;
 }
 
-/** What `nextStep` reads for one session: nothing once it is past settling or its module is not the world's Wilds or Duel. */
+/** What `nextStep` reads for one session: nothing once it is past settling or its module is not the world's Wilds, Duel or DeathMatch. */
 export async function look(world: World, heroes: readonly Hero[], now: number, coins: Coins): Promise<Seen> {
   const [h] = heroes;
   const kind = h && settling(h, now) ? moduleOf(world, h) : undefined;
@@ -127,7 +143,7 @@ export async function look(world: World, heroes: readonly Hero[], now: number, c
     heroes,
     rolls: kind ? await Promise.all(heroes.map((x) => rollAt(world, x))) : [],
     stock: kind === "wilds" ? await coins.stock() : [],
-    pool: kind === "duel" ? await coins.pool() : [],
+    pool: kind === "duel" ? await coins.pool() : kind === "deathMatch" ? await coins.deathMatch() : [],
   };
 }
 

@@ -15,6 +15,7 @@ import { renewInBatch, spend, type Signer } from "../world/tx.ts";
 import type { Lane } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 import { OfferRegistration } from "./coordination.ts";
+import { concession } from "./duels.ts";
 import { plain } from "./plain.ts";
 import type { Player } from "./wallet.ts";
 
@@ -232,13 +233,16 @@ export class Game {
         const seen = await look(this.world, heroes, now, coins);
         const step = nextStep(this.world, seen, now);
         if (!step) continue;
+        const turn = await concession(this.world, seen, step, now, (x) => mine.includes(x), this.player.sign);
+        if (turn === "wait") continue;
         if (!coordinated || !(await this.inputsClaimed(heroes.map((x) => x.coin)))) {
-          for (const s of (await withBeacon(this.world, seen, step, now)).spends()) await this.submit(s);
+          for (const s of turn ?? (await withBeacon(this.world, seen, step, now)).spends()) await this.submit(s);
         }
         moved = true;
         for (const x of heroes) this.sessionProblems.delete(x.serial);
       } catch (e) {
-        if (coordinated && await this.inputsClaimed(heroes.map((x) => x.coin))) {
+        // A duel's partner page races this one for each step, so a step refused because it was taken is no problem.
+        if ((coordinated || heroes.length === 2) && await this.inputsClaimed(heroes.map((x) => x.coin))) {
           moved = true;
           for (const x of heroes) this.sessionProblems.delete(x.serial);
         } else for (const x of heroes) if (mine.includes(x)) this.sessionProblems.set(x.serial, plain("Could not finish the session", e));

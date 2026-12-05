@@ -3,11 +3,13 @@ pragma arkade ^0.2.0;
 // A funder's sats, and the units of at most one asset, spendable only into a hero whose sheet names the funder's key.
 contract Fund(AssetId heroAsset, pubkey ownerKey) {
   const int BASE = 4294967296;
+  const int FUND_FLOOR = 7200;
 
   @allow(unsigned-spend-path, "spent only into a hero the funder owns")
   function deposit(int slot) {
     require(!tx.proof.has("type"), "not in a proof");
     require(tx.inputs.length == 2 && this.activeInputIndex == 1, "follows a hero");
+    require(!checkTime(this.expiry - FUND_FLOOR), "fund too near expiry");
     require(tx.numOutputs == 3, "one output");
     int n = tx.inputs[0].assets.lookup(heroAsset);
     require(n >= BASE, "a hero");

@@ -1,0 +1,64 @@
+.arena-tabs { display: flex; gap: .35rem; margin: -.5rem 0 1rem; border-bottom: 1px solid var(--line); }
+.arena-tabs a {
+    font-family: var(--font-hud); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+    padding: .55rem .85rem; border: 1px solid transparent; border-bottom: none; border-radius: var(--radius-sm) var(--radius-sm) 0 0; margin-bottom: -1px;
+}
+.arena-tabs a:hover { color: var(--text); text-decoration: none; }
+.arena-tabs a[aria-current="page"] { color: var(--accent); background: var(--surface); border-color: var(--line); }
+
+.arena-intro { max-width: 62ch; }
+.check { display: flex; align-items: center; gap: .55rem; font-size: .88rem; cursor: pointer; }
+.check input { accent-color: var(--accent); width: 1rem; height: 1rem; margin: 0; }
+.accept-auto { margin: 0 0 1.1rem; }
+
+.challenges, .takers, .yours, .duel-steps { list-style: none; margin: 0; padding: 0; }
+.challenge { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 1.2rem; padding: 1.1rem 0; border-top: 1px solid var(--line-soft); }
+.challenge:first-child { border-top: none; padding-top: .2rem; }
+.challenge h3 { font-size: .9rem; margin: 1rem 0 .3rem; color: var(--muted); font-weight: 500; }
+.challenge .hero-card:hover { transform: none; }
+
+.terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: .45rem; margin: 0; }
+.terms div { padding: .45rem .6rem; border-radius: var(--radius-sm); border: 1px solid var(--line-soft); background: var(--bg-2); min-width: 0; }
+.terms dt { font-size: .72rem; color: var(--muted); }
+.terms dd { margin: 0; font-size: .86rem; overflow-wrap: anywhere; }
+.terms div:last-child { grid-column: span 2; }
+
+.taker { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: .45rem 1rem; align-items: center; padding: .55rem 0; border-top: 1px solid var(--line-soft); }
+.taker.out { grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr); color: var(--muted); font-size: .88rem; }
+.taker.out b { color: var(--text); }
+.chance { display: flex; align-items: center; gap: .55rem; font-size: .84rem; color: var(--muted); }
+.chance b { color: var(--text); }
+/* Your share in the accent, the challenger's in the second accent: one bar reads as the matchup. */
+.chance-bar { flex: 1; min-width: 60px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent-2) 70%, transparent); overflow: hidden; }
+.chance-bar i { display: block; height: 100%; background: var(--accent); }
+
+.yours li { display: grid; gap: .5rem; padding: .9rem 0; border-top: 1px solid var(--line-soft); }
+.yours li:first-child { border-top: none; padding-top: .2rem; }
+.yours .btn-row { margin-top: .2rem; }
+.yours-name { font-family: var(--font-hud); font-size: 1rem; }
+
+.post-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem 1.2rem; align-items: start; }
+.post-form .check, .post-form .btn-row { grid-column: 1 / -1; }
+.post-form .btn-row { margin-top: .2rem; }
+.post-form small { font-size: .76rem; }
+.rating-range { border: none; margin: 0; padding: 0; min-width: 0; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: .5rem; }
+.rating-range legend { float: left; grid-column: 1 / -1; padding: 0; margin-bottom: .3rem; font-family: var(--font-hud); font-size: .68rem; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+.field.rating-range > span { color: var(--muted); font-family: var(--font-body); font-size: .86rem; text-transform: none; letter-spacing: 0; }
+
+.duel .kv { margin-top: 0; }
+.duel-result { font-size: 1.6rem; font-weight: 600; margin: .2rem 0 .3rem; }
+.duel-result.won { color: var(--accent); }
+.duel-result.lost { color: var(--danger); }
+.duel-sats { font-size: 1.05rem; }
+.duel-steps { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 .2rem; }
+.duel-steps li { font-family: var(--font-hud); font-size: .74rem; padding: .3rem .6rem; border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--muted); }
+.duel-steps li.done { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.duel-steps li.next { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+
+@media (max-width: 640px) {
+    .challenge { grid-template-columns: minmax(0, 1fr); }
+    .challenge .hero-card { max-width: 260px; }
+    .taker, .taker.out { grid-template-columns: minmax(0, 1fr); }
+    .taker .btn { justify-self: start; }
+    .post-form { grid-template-columns: minmax(0, 1fr); }
+}

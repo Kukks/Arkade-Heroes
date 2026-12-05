@@ -1,0 +1,31 @@
+.hunt-lead { max-width: 62ch; }
+.hunt-grid { align-items: start; }
+.hunt-grid > .card, .hunt-side > .card { margin-bottom: 0; }
+.hunt-side { display: grid; gap: 1.1rem; min-width: 0; }
+.hunt-hero .creature { width: 100%; max-width: 240px; margin: 0 auto .4rem; }
+.hunt-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0 2rem; align-items: start; }
+.hunt-choice input[type="range"] { width: 100%; accent-color: var(--accent); }
+.hunt-choice .kv { margin-top: 0; }
+
+.round-track { height: 4px; border-radius: 2px; background: var(--line-soft); overflow: hidden; margin: .2rem 0 .9rem; }
+.round-track i { display: block; height: 100%; background: var(--gold); transition: width 1s linear; }
+
+.hunt-log { list-style: none; padding: 0; margin: .4rem 0 .8rem; display: grid; gap: .35rem; font-size: .88rem; }
+.hunt-log li {
+    display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: .7rem;
+    padding: .4rem .7rem; border-left: 2px solid var(--line); background: var(--bg-2);
+}
+.hunt-log .hud { padding-top: .15rem; }
+.hunt-verdict { color: var(--muted); font-size: .88rem; max-width: 72ch; }
+.hunt-result { font-size: .9rem; }
+.hunt-result.won { color: var(--ok); }
+.hunt-result.lost { color: var(--danger); }
+.hunt-proof summary { cursor: pointer; font-family: var(--font-hud); font-size: .74rem; color: var(--accent); margin-top: .4rem; }
+
+@media (max-width: 640px) {
+    .hunt-log li { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+    .hunt-hero .creature { max-width: 160px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .round-track i { transition: none; }
+}

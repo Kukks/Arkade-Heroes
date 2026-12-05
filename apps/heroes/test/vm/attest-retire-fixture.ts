@@ -22,10 +22,14 @@ export function writeAttestRetireFixture(check: boolean, b: AttestRetireBase) {
   const target = { worldId: b.worldId, serial: b.serial, seq: b.idle.seq as bigint, notAfter: b.notAfter };
   const signed = (digest: Uint8Array) => ({ digest: hex(digest), sig: hex(schnorr.sign(digest, b.ownerPriv, new Uint8Array(32))) });
   const readerHash = sha("vm-fixture/reader"), destination = sha("vm-fixture/immigrate");
+  const reader = { txid: sha("vm-fixture/reader-coin"), vout: 2n };
   const fixture = {
     notAfter: Number(b.notAfter),
     payout: hex(b.payout),
-    attest: { readerHash: hex(readerHash), ...signed(K.attestDigest({ ...target, readerHash })), state: hex(encode(State, K.attested(b.idle))) },
+    attest: {
+      readerHash: hex(readerHash), reader: { txid: hex(reader.txid), vout: Number(reader.vout) },
+      ...signed(K.attestDigest({ ...target, readerHash, reader })), state: hex(encode(State, K.attested(b.idle))),
+    },
     retire: signed(K.retireDigest({ ...target, destination: new Uint8Array(32), payout: b.payout })),
     migrate: { destination: hex(destination), ...signed(K.retireDigest({ ...target, destination, payout: b.payout })) },
   };

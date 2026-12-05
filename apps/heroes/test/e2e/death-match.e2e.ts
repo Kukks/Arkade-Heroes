@@ -93,7 +93,7 @@ test("two players stake a death match and a third party buries the loser", async
   const nonce = (a2.state.sessionNonce as bigint) + 1n, expiry = now() + 600n;
   const digest = K.orderDigest({ ...short, worldId: world.worldId, serial: a2.serial, epoch: a2.state.epoch as bigint, nonce, expiry });
   const shortOrder: DM.DeathMatchOrder = { terms: short, nonce, expiry, digest, orderSig: await signerOf(a2)(digest) };
-  await assert.rejects(DM.acceptDeathMatch(world, shortOrder, a2, b2, expiry, signerOf(b2)), /a death match lasts/);
+  await assert.rejects(DM.acceptDeathMatch(world, shortOrder, a2, b2, expiry, signerOf(b2)), /session length is outside the module's range/);
   undriven = await engaged(DM.engageDeathMatch(world, a2, b2, shortOrder, await acceptedByHand(shortOrder, a2, b2), now() - 2n));
   record("undriven", { deadline: undriven[0].state.sessionExpiry, serials: undriven.map((h) => h.serial) });
   const spare = D.usableDuelCoin(driver, await DM.deathMatchCoins(driver), undriven[0].state.sessionExpiry as bigint);

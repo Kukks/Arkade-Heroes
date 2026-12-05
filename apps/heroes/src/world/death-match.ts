@@ -1,15 +1,15 @@
-import { schnorr } from "@noble/curves/secp256k1.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import type { RecordData } from "@arkade/packet-state";
 import { ABSORB_CHANCE } from "../engine/death-match.ts";
 import { ROUND_CAP, bandOf, duelRound, rating } from "../engine/duel.ts";
 import { block, decodeBlock, decodeState, encodeState, fight, levelOf, type Side } from "../engine/fight.ts";
-import { engage, moduleStep, type Spend } from "./actions.ts";
+import { checkEntryLife, engage, moduleStep, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, beaconAt, challengerOf, duelTerms, revealed, rollsOf, usableDuelCoin, type DuelAcceptance, type Pair, type Step } from "./duel.ts";
 import { CARRIER, absorbed, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, readHero, type Coin, type Hero } from "./ledger.ts";
+import { checkOrder, postedOf } from "./orders.ts";
 import { spend, type Signer } from "./tx.ts";
 import type { World } from "./world.ts";
 
@@ -53,26 +53,22 @@ export async function orderDeathMatch(world: World, orderer: Hero, o: { stake: b
   const terms = { module: program(world), stake: o.stake, death: 1n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high) };
   checkTerms(world, terms);
   buriable(world, orderer);
+  checkEntryLife(world, orderer, o.expiry + terms.length);
   const order = { terms, nonce: (orderer.state.sessionNonce as bigint) + 1n, expiry: o.expiry };
   const digest = digestOf(world, orderer, order);
   return { ...order, digest, orderSig: await sign(digest) };
 }
 
 /** Signs only an order it recomputed from the terms it checked and found signed by the orderer's owner. */
-export async function acceptDeathMatch(world: World, order: DeathMatchOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer): Promise<DuelAcceptance> {
-  checkTerms(world, order.terms);
-  const digest = digestOf(world, orderer, order);
-  if (hex.encode(order.digest) !== hex.encode(digest)) throw new Error("the order's digest is not its terms'");
-  let signed = false;
-  try {
-    signed = schnorr.verify(order.orderSig, digest, bytes(orderer.sheet.ownerKey));
-  } catch {
-    signed = false;
-  }
-  if (!signed) throw new Error("the orderer's owner did not sign this order");
+export async function acceptDeathMatch(world: World, order: DeathMatchOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000))): Promise<DuelAcceptance> {
+  // checkOrder takes any module of the world, and a duel is accepted only through acceptDuel.
+  if (hex.encode(order.terms.module) !== hex.encode(program(world))) throw new Error("not a death match of this world");
+  const digest = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
   buriable(world, orderer);
   buriable(world, acceptor);
   if (!inBand(order.terms.terms, acceptor)) throw new Error("the acceptor is outside the challenger's band");
+  const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
+  for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + order.terms.length);
   const acceptTerms = new Uint8Array(32);
   const accepted = acceptDigest({
     worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: digest,

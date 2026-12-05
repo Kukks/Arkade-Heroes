@@ -125,6 +125,9 @@ func (w *world) runPurse(t *testing.T, start func() heroCase, rows []purseRow) {
 			if r.mutate != nil {
 				r.mutate(&c)
 			}
+			if c.expiry == 0 {
+				c.expiry = c.clock + healthy
+			}
 			ptx, vin := w.buildHero(t, c)
 			verdicts := []verdict{{w.heroTree(t, c.tree), c.fn, vin, r.want, r.vm}}
 			for i, in := range slices.Concat(c.lead, []vmtest.Input{{}}, c.extra) {

@@ -30,7 +30,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
   const int ORDER = 17;
   const int ACCEPT = 18;
   const int ENTRY_SLACK = 30;
-  const int MAX_SESSION = 604800;
+  const int MAX_SESSION = 21600;
   const int ENERGY_RATE = 360;
   const int ENERGY_CAP = 100;
   const int XP_PER_ENERGY = 10;
@@ -133,7 +133,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
   }
 
   private function beforeRenewal(int deadline) {
-    require(deadline + renewWindow <= this.expiry, "session ends before the renewal window");
+    require(deadline + MAX_SESSION + renewWindow <= this.expiry, "session ends before the renewal window");
   }
 
   private function sessionParams(bytes32 module, int stake, int death, int energy, int length, bytes32 terms) bytes {
@@ -564,6 +564,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
   function breed(int slot, int sireSlot, int c, int t, int round, int fee, int studFee, int notAfter, bytes sig, int expiry, bytes studSig) {
     require(!tx.proof.has("type"), "not in a proof");
     require(tx.inputs.length == 3 && this.activeInputIndex == 0, "breed: three inputs, dam leads");
+    require(!checkTime(this.expiry - renewWindow), "renewal not due");
     require(checkTime(t), "t not in the future");
     require(!checkTime(t + ENTRY_SLACK), "t not stale");
     require(!checkTime(notAfter), "breeding not expired");
@@ -608,6 +609,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
   function mate() {
     require(!tx.proof.has("type"), "not in a proof");
     require(this.activeInputIndex == 1 && tx.inputs.length == 3, "mate: second of three inputs");
+    require(!checkTime(this.expiry - renewWindow), "renewal not due");
     require(tx.inputs[0].arkadeScriptHash == breedHash, "lead runs breed");
     require(tx.inputs[0].packet.has(73), "lead has a creating transaction");
     bytes mine = mineOf(1);
@@ -644,7 +646,9 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     int me = this.activeInputIndex;
     require(readerIndex != me, "reader is another input");
     require(tx.inputs[readerIndex].arkadeScriptHash == readerHash, "reader runs the signed script");
-    Rec h = signedAt(me, slot, ATTEST, readerHash, notAfter, sig);
+    require(tx.inputs.length == 2, "two inputs");
+    let o = tx.inputs[readerIndex].outpoint;
+    Rec h = signedAt(me, slot, ATTEST, readerHash + o.txid + int2bytes(o.vout, 4), notAfter, sig);
     require(this.tunnel(me), "hero continues");
     pinned(h.sheet, h.state);
   }
@@ -664,6 +668,8 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     require(pay.version == 1 && pay.program == payout && tx.outputs[me].value == tx.inputs[me].value, "whole value to the payout");
     if (destination != int2bytes(0, 32)) {
       require(tx.inputs[destinationIndex].arkadeScriptHash == destination, "destination input");
+    } else {
+      require(tx.inputs.length == 1, "one input");
     }
   }
 

@@ -270,7 +270,7 @@ test("the page renews only heroes the last read listed, not one it keeps showing
 const HERO = asset.AssetId.create("aa".repeat(32), 3).toString();
 const WILDS = Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(5)), DUEL = Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(6));
 const heroScript = (serial: bigint) => Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(Number(serial & 0xffn)));
-const keeping = { ...world, assets: { ...world.assets, hero: HERO }, wilds: { pkScript: WILDS }, duel: { pkScript: DUEL }, hero: () => ({}), heroScript } as unknown as World;
+const keeping = { ...world, assets: { ...world.assets, hero: HERO }, wilds: { pkScript: WILDS }, duel: { pkScript: DUEL }, deathMatch: { pkScript: new Uint8Array(34).fill(8) }, hero: () => ({}), heroScript } as unknown as World;
 const now = () => Math.floor(Date.now() / 1000);
 
 function entrant(minted: bigint, module: Uint8Array, t: number, length: number, partner = 0n, slot = 0): Hero {

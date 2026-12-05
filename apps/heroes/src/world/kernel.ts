@@ -18,8 +18,9 @@ export const LEAD_MIN = 12;
 export const LEAD_MAX = 60;
 export const LANE_FLOOR = 3_600;
 export const OFFER_FLOOR = 7_200;
+export const FUND_FLOOR = 7_200;
 export const ENTRY_SLACK = 30n;
-export const MAX_SESSION = 604_800n;
+export const MAX_SESSION = 21_600n;
 export const ENERGY_RATE = 360n;
 export const ENERGY_CAP = 100n;
 export const XP_PER_ENERGY = 10n;
@@ -165,6 +166,8 @@ export function entered(state: RecordData, s: SessionTerms & {
   return next;
 }
 
+export const beforeRenewal = (deadline: bigint, renewWindow: bigint, expiry: bigint): boolean => deadline + MAX_SESSION + renewWindow <= expiry;
+
 export const cleared = (state: RecordData): RecordData => ({ ...state, mode: Mode.IDLE, ...emptySession() });
 
 export const absorbed = (sheet: RecordData, dead: RecordData, seed: Uint8Array, chance: number): RecordData =>
@@ -200,8 +203,8 @@ export const depositDigest = (s: Signed & { amount: bigint; fund: Outpoint }): U
   signedDigest(Action.DEPOSIT, s, { size: 8, value: s.amount }, ...outpointFields(s.fund));
 export const trainDigest = (s: Signed & { energy: bigint }): Uint8Array => signedDigest(Action.TRAIN, s, { size: 2, value: s.energy });
 export const bumpDigest = (s: Signed): Uint8Array => signedDigest(Action.BUMP, s);
-export const attestDigest = (s: Signed & { readerHash: Uint8Array }): Uint8Array =>
-  signedDigest(Action.ATTEST, s, { size: 32, value: s.readerHash });
+export const attestDigest = (s: Signed & { readerHash: Uint8Array; reader: Outpoint }): Uint8Array =>
+  signedDigest(Action.ATTEST, s, { size: 32, value: s.readerHash }, ...outpointFields(s.reader));
 /** `destination` is 32 zero bytes for a plain exit. */
 export const retireDigest = (s: Signed & { destination: Uint8Array; payout: Uint8Array }): Uint8Array =>
   signedDigest(Action.RETIRE, s, { size: 32, value: s.destination }, { size: 32, value: s.payout });

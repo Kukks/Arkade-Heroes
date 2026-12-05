@@ -8,6 +8,7 @@ import fixture from "../../test/vm/testdata/death-match.json" with { type: "json
 import { ABSORB_CHANCE } from "../engine/death-match.ts";
 import { ROUND_CAP, rating } from "../engine/duel.ts";
 import { block, encodeState, fight, levelOf } from "../engine/fight.ts";
+import { RenewFirst } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import * as DM from "./death-match.ts";
 import { MAX_DUEL, MIN_LENGTH, duelTerms, type Pair } from "./duel.ts";
@@ -103,7 +104,8 @@ const ownerPriv = new Uint8Array(32).fill(7), acceptorPriv = new Uint8Array(32).
 const idle = (h: number, keyPriv: Uint8Array, assets: Record<string, bigint> = {}): Hero => {
   const serial = sheets[h]!.serial as bigint;
   const sheet = { ...sheets[h]!, ownerKey: schnorr.getPublicKey(keyPriv) };
-  return { ...heroOf(h, { ...K.eggState(serial, 0n), mode: Mode.IDLE, xp: 120n, seq: 5n + BigInt(h), epoch: 2n, sessionNonce: 3n }, assets), sheet };
+  const hero = heroOf(h, { ...K.eggState(serial, 0n), mode: Mode.IDLE, xp: 120n, seq: 5n + BigInt(h), epoch: 2n, sessionNonce: 3n }, assets);
+  return { ...hero, sheet, coin: { ...hero.coin, expiresAt: 2_000_000_000 } };
 };
 const orderer = idle(0, ownerPriv), acceptor = idle(1, acceptorPriv);
 const sign = (priv: Uint8Array) => async (digest: Uint8Array) => schnorr.sign(digest, priv);
@@ -114,7 +116,7 @@ function signedOrder(terms: K.SessionTerms, by = ownerPriv): DM.DeathMatchOrder 
   const digest = K.orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce, expiry: EXPIRY });
   return { terms, nonce, expiry: EXPIRY, digest, orderSig: schnorr.sign(digest, by) };
 }
-const accept = (order: DM.DeathMatchOrder, o = orderer, a = acceptor) => DM.acceptDeathMatch(world, order, o, a, NOT_AFTER, sign(acceptorPriv));
+const accept = (order: DM.DeathMatchOrder, o = orderer, a = acceptor, now = EXPIRY - 1n) => DM.acceptDeathMatch(world, order, o, a, NOT_AFTER, sign(acceptorPriv), now);
 
 test("an acceptance signs the digest it recomputed from the terms, over the orderer's records", async () => {
   const { orderSig, ...order } = await DM.orderDeathMatch(world, orderer, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY }, sign(ownerPriv));
@@ -135,18 +137,41 @@ test("an acceptance signs the digest it recomputed from the terms, over the orde
 test("an acceptance refuses what it did not check: a foreign digest, a bad signature, energy, no death, another module, seven bag kinds", async () => {
   const good = signedOrder(deathTerms);
   const foreign = signedOrder({ ...deathTerms, stake: 501n });
-  await assert.rejects(accept({ ...good, digest: foreign.digest, orderSig: foreign.orderSig }), /the order's digest is not its terms'/);
+  await assert.rejects(accept({ ...good, digest: foreign.digest, orderSig: foreign.orderSig }), /the orderer's owner did not sign this order/);
   await assert.rejects(accept({ ...good, orderSig: schnorr.sign(good.digest, acceptorPriv) }), /the orderer's owner did not sign this order/);
   await assert.rejects(accept({ ...good, orderSig: new Uint8Array(64) }), /the orderer's owner did not sign this order/);
   await assert.rejects(accept(signedOrder({ ...deathTerms, energy: 1n })), /spends no energy/);
-  await assert.rejects(accept(signedOrder({ ...deathTerms, death: 0n })), /signed with death/);
+  await assert.rejects(accept(signedOrder({ ...deathTerms, death: 0n })), /not an order for a module of this world/);
   await assert.rejects(accept(signedOrder({ ...deathTerms, module: world.duel.pkScript.slice(2) })), /not a death match of this world/);
   await assert.rejects(accept(good, idle(0, ownerPriv, bags(7))), /holds more than 6 bag kinds/);
   await assert.rejects(accept(good, orderer, idle(1, acceptorPriv, bags(7))), /holds more than 6 bag kinds/);
-  for (const stake of [1n, K.CARRIER - 1n]) await assert.rejects(accept(signedOrder({ ...deathTerms, stake })), /a stake is 0 or at least 330/);
-  for (const length of [MIN_LENGTH - 1, MAX_DUEL + 1]) await assert.rejects(accept(signedOrder({ ...deathTerms, length: BigInt(length) })), /a death match lasts/);
+  for (const stake of [1n, K.CARRIER - 1n]) await assert.rejects(accept(signedOrder({ ...deathTerms, stake })), /stake is neither 0 nor at least the carrier/);
+  for (const length of [MIN_LENGTH - 1, MAX_DUEL + 1]) await assert.rejects(accept(signedOrder({ ...deathTerms, length: BigInt(length) })), /session length is outside the module's range/);
   const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(120n)));
   await assert.rejects(accept(signedOrder({ ...deathTerms, terms: duelTerms(r + 1, r + 9) })), /outside the challenger's band/);
+});
+
+test("an acceptance refuses what checkOrder refuses, an orderer not idle, a nonce other than its next, an order at its expiry, and a valid Duel order", async () => {
+  const good = signedOrder(deathTerms);
+  const duelOrder = signedOrder({ ...deathTerms, module: world.duel.pkScript.slice(2), death: 0n });
+  await assert.rejects(accept(good, { ...orderer, state: { ...orderer.state, mode: Mode.SESSION } }), /the orderer is not idle/);
+  await assert.rejects(accept(good, { ...orderer, state: { ...orderer.state, sessionNonce: 4n } }), /nonce is not the orderer's next session nonce/);
+  await assert.rejects(accept(good, orderer, acceptor, EXPIRY), /the order expired/);
+  await assert.rejects(accept(duelOrder), /not a death match of this world/);
+  assert.deepEqual((await accept(good)).acceptNotAfter, NOT_AFTER);
+});
+
+test("an order and an acceptance refuse a hero whose coin ends before the latest deadline plus MAX_SESSION and the renewal window", async () => {
+  const bound = Number(EXPIRY + deathTerms.length + K.MAX_SESSION) + 43_200;
+  const at = (h: Hero, expiresAt: number): Hero => ({ ...h, coin: { ...h.coin, expiresAt } });
+  const refused = (h: Hero) => (e: unknown) => e instanceof RenewFirst && e.serial === h.serial;
+  const order = (o: Hero) => DM.orderDeathMatch(world, o, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY }, sign(ownerPriv));
+  await assert.rejects(order(at(orderer, bound - 1)), refused(orderer));
+  await order(at(orderer, bound));
+  const good = signedOrder(deathTerms);
+  await assert.rejects(accept(good, at(orderer, bound - 1)), refused(orderer));
+  await assert.rejects(accept(good, orderer, at(acceptor, bound - 1)), refused(acceptor));
+  await accept(good, at(orderer, bound), at(acceptor, bound));
 });
 
 test("the manifest requires a death match pool window covering the renewal window and the longest match", () => {

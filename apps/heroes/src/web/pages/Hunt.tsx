@@ -1,1 +1,225 @@
-export const Hunt = (_: { route: string }) => <section className="card narrow"><h1>Hunt</h1><p className="muted">Hunting is not open yet.</p></section>;
+import { useMemo, useState, type FormEvent } from "react";
+import { hex } from "@scure/base";
+import { Mode } from "@arkade/packet-state";
+import { levelOf } from "../../engine/fight.ts";
+import { ELEMENTS } from "../../engine/genome.ts";
+import { heroBySerial } from "../../world/heroes.ts";
+import { CARRIER, ENERGY_CAP, XP_PER_ENERGY, energyAt, enterDigest } from "../../world/kernel.ts";
+import type { Hero } from "../../world/ledger.ts";
+import type { Signer } from "../../world/tx.ts";
+import { HUNT_ENERGY, HUNT_LEAD, MAX_DEPTH, enterHunt, huntTerms, stockCoins } from "../../world/wilds.ts";
+import { isEgg, nowSeconds } from "../game.ts";
+import { nextAction } from "../modules.ts";
+import { HuntSession } from "../panels/HuntSession.tsx";
+import { BUSY, LENGTH, VALID_FOR, afterSubmit, followed, huntOdds, huntOf, lootOf, nonceOf, refusal, type Entry } from "../panels/hunt.ts";
+import { anyClaimed } from "../panels/purse.ts";
+import { plain } from "../plain.ts";
+import { Creature } from "../render/Creature.tsx";
+import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
+import { HeroCard, Problem, serialLabel } from "../ui/HeroCard.tsx";
+import { SignSheet } from "../ui/SignSheet.tsx";
+import { genomeOf } from "./Summon.tsx";
+import "./Hunt.css";
+
+const heroIn = (route: string) => {
+  const v = new URLSearchParams(route.split("?")[1] ?? "").get("hero");
+  return v && /^\d+$/.test(v) ? BigInt(v) : undefined;
+};
+const clock = (unix: bigint) => new Date(Number(unix) * 1000).toLocaleTimeString("en-GB");
+
+export function Hunt({ route }: { route: string }) {
+  const serial = heroIn(route);
+  return (
+    <>
+      <header className="page-head">
+        <h1>Hunt</h1>
+        {serial !== undefined && <span className="chip">hero {serialLabel(serial)}</span>}
+      </header>
+      {serial === undefined ? <Pick /> : <HuntWith key={serial.toString()} serial={serial} />}
+    </>
+  );
+}
+
+const NotLoaded = ({ error }: { error: string | null }) => (error
+  ? <p className="status-line" role="alert"><span className="dot bad" />{error}. Trying again.</p>
+  : <p className="status-line"><span className="dot wait" />Reading the ledger…</p>);
+
+function Pick() {
+  const game = useGame();
+  const snap = useSnapshot(game);
+  const now = useNow();
+  if (!snap.loaded) return <NotLoaded error={snap.refreshError} />;
+  const hatched = snap.heroes.filter((h) => !isEgg(h));
+  return (
+    <>
+      <p className="muted hunt-lead">
+        A hunt sends a hero into the Wilds to fight a creature. It takes {HUNT_ENERGY.toString()} energy, and the hero cannot die. Pick a hero.
+      </p>
+      {hatched.length === 0 ? (
+        <section className="card narrow">
+          <h2>No hero can hunt yet</h2>
+          <p className="muted">{snap.heroes.length ? "Your egg has not hatched yet." : "Summon a hero first."}</p>
+          {snap.heroes.length === 0 && <div className="btn-row"><button type="button" className="btn primary" onClick={() => go("/summon")}>Summon a hero</button></div>}
+        </section>
+      ) : (
+        <div className="grid cols" data-testid="hunt-pick">
+          {hatched.map((h) => (
+            <div key={h.serial.toString()} className="roster-item">
+              <HeroCard serial={h.serial} generation={Number(h.sheet.generation)} genome={genomeOf(h)}
+                onOpen={() => go(`/hunt?hero=${h.serial}`)} next={nextAction(game.world, h, now)} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+interface Terms {
+  readonly hero: Hero;
+  readonly element: number;
+  readonly depth: number;
+  readonly notAfter: bigint;
+  readonly energy: bigint;
+  readonly expected: Uint8Array;
+}
+
+function HuntWith({ serial }: { serial: bigint }) {
+  const game = useGame();
+  const snap = useSnapshot(game);
+  const now = useNow();
+  const [element, setElement] = useState(0);
+  const [depth, setDepth] = useState(0);
+  const [checking, setChecking] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [terms, setTerms] = useState<Terms | null>(null);
+  const [entry, setEntry] = useState<Entry>();
+  const [from, setFrom] = useState<bigint>();
+  const hero = snap.heroes.find((h) => h.serial === serial);
+  const genome = hero && genomeOf(hero);
+  const odds = useMemo(() => (hero && genome ? huntOdds(hero, element, depth) : null), [genome && hex.encode(genome), hero?.state.xp, element, depth]);
+
+  if (!hero) {
+    return snap.loaded ? (
+      <section className="card narrow">
+        <p className="muted">Hero {serialLabel(serial)} is not in your roster.</p>
+        <div className="btn-row"><button type="button" className="btn" onClick={() => go("/hunt")}>Pick a hero</button></div>
+      </section>
+    ) : <NotLoaded error={snap.refreshError} />;
+  }
+
+  const check = async (e: FormEvent) => {
+    e.preventDefault();
+    setChecking(true);
+    setRefused(null);
+    let failed = "Could not read this hero";
+    try {
+      const live = await heroBySerial(game.world, serial);
+      if (!live || hex.encode(live.sheet.ownerKey as Uint8Array) !== hex.encode(game.player.key)) return setRefused("This hero is no longer in your wallet.");
+      failed = "Could not read what the Wilds can pay";
+      const stock = await stockCoins(game.world);
+      failed = "Could not check this hunt";
+      const at = BigInt(nowSeconds());
+      const plan = { element, depth, t: at - 2n, notAfter: at + VALID_FOR };
+      const why = await refusal(game.world, live, plan, stock);
+      if (why) return setRefused(why);
+      const expected = enterDigest({
+        module: game.world.wilds.pkScript.slice(2), stake: 0n, death: 0n, energy: HUNT_ENERGY, length: LENGTH, terms: huntTerms(element, depth),
+        worldId: game.world.worldId, serial, seq: live.state.seq as bigint, notAfter: plan.notAfter,
+      });
+      setTerms({ hero: live, element, depth, notAfter: plan.notAfter, energy: energyAt(live.state, plan.t), expected });
+    } catch (err) {
+      setRefused(`${plain(failed, err)}.`);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const start = async (sign: Signer) => {
+    if (!terms) return;
+    followed.delete(serial);
+    setFrom(nonceOf(terms.hero));
+    setEntry({ kind: "signing" });
+    let built = false;
+    try {
+      const s = await enterHunt(game.world, terms.hero, {
+        element: terms.element, depth: terms.depth, length: LENGTH, t: BigInt(nowSeconds() - 2), notAfter: terms.notAfter, sign,
+      });
+      built = true;
+      await game.submit(s);
+      setEntry({ kind: "sent" });
+    } catch (e) {
+      setEntry(afterSubmit(built && await anyClaimed(game.world, [terms.hero.coin]), e));
+    }
+    setTerms(null);
+    void game.refresh();
+  };
+
+  const label = serialLabel(serial);
+  const sent = entry?.kind === "sent" && nonceOf(hero) === from;
+  const problem = snap.problems.get(serial);
+  return (
+    <>
+      <div className="hero-detail hunt-grid">
+        <section className="card hunt-hero" aria-label={`Hero ${label}`}>
+          {genome && <Creature genome={genome} label={`Hero ${label}`} />}
+          <div className="kv">
+            <div><span>Energy</span><b className="mono" data-testid="energy">{energyAt(hero.state, now).toString()} of {ENERGY_CAP.toString()}</b></div>
+            <div><span>Level</span><b className="mono">{levelOf(hero.state.xp as bigint)}</b></div>
+          </div>
+          {problem && <Problem text={problem} />}
+          <a href={`#/hero/${serial}`}>Open hero {label}</a>
+        </section>
+        <div className="hunt-side">
+          <HuntSession hero={hero} entry={entry} />
+          {!genome ? <section className="card"><p className="muted">This hero has not hatched yet.</p></section>
+            : hero.state.mode !== Mode.IDLE || sent ? !sent && !huntOf(game.world, hero) && <section className="card"><p className="status-line"><span className="dot wait" />{BUSY}</p></section>
+            : (
+              <section className="card" aria-labelledby="hunt-form-title">
+                <h2 id="hunt-form-title">Where to hunt</h2>
+                <form onSubmit={(e) => void check(e)}>
+                  <div className="hunt-choice">
+                    <div className="form">
+                      <label className="field"><span>Zone</span>
+                        <select className="wallet-input" value={element} onChange={(e) => { setElement(Number(e.target.value)); setRefused(null); }}>
+                          {ELEMENTS.map((name, i) => <option key={name} value={i}>{name}</option>)}
+                        </select>
+                      </label>
+                      <label className="field"><span>Depth {depth} of {MAX_DEPTH}</span>
+                        <input type="range" min={0} max={MAX_DEPTH} value={depth} onChange={(e) => { setDepth(Number(e.target.value)); setRefused(null); }} />
+                      </label>
+                    </div>
+                    <div>
+                      <div className="kv">
+                        <div><span>Win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b></div>
+                        <div><span>A win pays</span><b data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
+                        <div><span>It costs</span><b>{HUNT_ENERGY.toString()} energy; the hero cannot die</b></div>
+                      </div>
+                      <p className="muted">The chance is the share of 256 fights your browser ran against this zone and depth.</p>
+                    </div>
+                  </div>
+                  {refused && <p className="status-line" role="alert"><span className="dot bad" />{refused}</p>}
+                  <div className="btn-row"><button type="submit" className="btn primary" disabled={checking}>{checking ? "Checking…" : "Start the hunt"}</button></div>
+                </form>
+              </section>
+            )}
+        </div>
+      </div>
+      {terms && (
+        <SignSheet action="Hunt with" serial={serial} expected={terms.expected} failed="The hunt did not start"
+          facts={{
+            lose: `${HUNT_ENERGY} energy`, die: false, endsBy: terms.notAfter + LENGTH,
+            energy: `${terms.energy} → ${terms.energy - HUNT_ENERGY} (+${HUNT_ENERGY * XP_PER_ENERGY} XP)`,
+          }}
+          lines={[
+            `Hero ${label} hunts a creature of the ${ELEMENTS[terms.element]} zone at depth ${terms.depth}.`,
+            `A win pays ${sats(CARRIER)} and ${lootOf(terms.depth)} TROPHY to your wallet. A loss pays nothing.`,
+            `The first drand round at least ${HUNT_LEAD} s after the start decides the fight.`,
+            "If nobody settles the hunt by its end time, the hero is freed with nothing gained.",
+            `The signature can be used until ${clock(terms.notAfter)}, for this hunt only.`,
+          ]}
+          onConfirm={start} onCancel={() => setTerms(null)} />
+      )}
+    </>
+  );
+}

@@ -6,11 +6,12 @@ import { CSVMultisigTapscript, arkade } from "@arkade-os/sdk";
 import { Mode, Sheet, State, encode } from "@arkade/packet-state";
 import readerArtifact from "../../test/artifacts/reader.json" with { type: "json" };
 import {
-  attest, attestHash, bump, deposit, dueForRenewal, laneNearFloor, moduleStep, offerNearFloor, retire, stash, stashFunding, summon, train, transfer, unstash, withdraw, type Spend,
+  RenewFirst, attest, attestHash, bump, checkEntryLife, deposit, dueForRenewal, laneNearFloor, moduleStep, offerNearFloor, readerOutpoint, retire, stash, stashFunding, summon, train,
+  transfer, unstash, withdraw, type Spend,
 } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { planManifest } from "./genesis.ts";
-import { CARRIER, LANE_FLOOR, OFFER_FLOOR, PURSE_CAP, cleared, eggSheet, eggState, serialOf } from "./kernel.ts";
+import { CARRIER, FUND_FLOOR, LANE_FLOOR, MAX_SESSION, OFFER_FLOOR, PURSE_CAP, cleared, eggSheet, eggState, serialOf } from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import type { Leg } from "./tx.ts";
 import { assetArg, assetIds, functionHash, openWorld, type Deps, type World } from "./world.ts";
@@ -26,8 +27,11 @@ const deps: Deps = {
 const offlineWorld = async () =>
   openWorld(await planManifest(deps, "http://operator", "41".repeat(32), key, [{ seqSupply: 2n, gen0: 2n, treasury: key, price: 10_000n }], 43_200, { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }), deps);
 const coin = (script: Uint8Array, value: number, assets: [string, bigint][]) => ({
-  txid: "aa".repeat(32), vout: 1, value, script: hex.encode(script), isSpent: false, arkTxId: "", expiresAt: undefined, commitmentTxids: [],
+  txid: "aa".repeat(32), vout: 1, value, script: hex.encode(script), isSpent: false, arkTxId: "", expiresAt: Math.floor(Date.now() / 1000) + 86_016, commitmentTxids: [],
   assets: assets.map(([assetId, n]) => ({ assetId, amount: String(n) })),
+});
+const idleHero = (world: World, serial = serialOf(0n, 1n)): Hero => ({
+  serial, slot: 0, coin: coin(world.heroScript(serial), 5_330, [[world.assets.hero, serial]]), sheet: eggSheet(serial, key, key), state: { ...eggState(serial, 0n), mode: Mode.IDLE },
 });
 
 test("a hero is due for renewal once its coin expires within the world's window", () => {
@@ -43,6 +47,35 @@ test("a hero is due for renewal once its coin expires within the world's window"
 
 test("a coin whose expiry is unknown is due for renewal", () => {
   assert.equal(dueForRenewal({ manifest: { renewWindow: 43_200 } }, { expiresAt: undefined }, 1_800_000_000), true);
+});
+
+test("an entry needs the hero's coin to outlive the session's deadline by MAX_SESSION and the renewal window", () => {
+  const world = { manifest: { renewWindow: 43_200 } }, deadline = 1_800_000_000n;
+  const bound = Number(deadline + MAX_SESSION) + 43_200;
+  const hero = (expiresAt: number | undefined) => ({ serial: 7n, coin: { ...coin(Uint8Array.of(0x51), 5_330, []), expiresAt } });
+  assert.doesNotThrow(() => checkEntryLife(world, hero(bound), deadline));
+  for (const e of [bound - 1, undefined]) {
+    assert.throws(() => checkEntryLife(world, hero(e), deadline), (err) => err instanceof RenewFirst && err.serial === 7n && err.message === "Renew this hero first");
+  }
+});
+
+test("a deposit of a Fund coin carrying units refuses the coin", async () => {
+  const world = await offlineWorld();
+  const fund = coin(world.fund(key).pkScript, Number(CARRIER), [[Object.values(assetIds("42".repeat(32)))[1]!, 10n]]);
+  assert.throws(() => deposit(world, idleHero(world), { fund, notAfter: 1n, sig: new Uint8Array(64) }), /carries assets/);
+});
+
+test("deposit and stash refuse a Fund coin within FUND_FLOOR plus a minute of expiry, or of unknown expiry", async () => {
+  const world = await offlineWorld();
+  const now = 1_800_000_000, hero = idleHero(world), gem = Object.values(assetIds("42".repeat(32)))[1]!;
+  const fund = (left: number | undefined, assets: [string, bigint][]) => ({ ...coin(world.fund(key).pkScript, 330, assets), expiresAt: left === undefined ? undefined : now + left });
+  const signed = { notAfter: 1n, sig: new Uint8Array(64) };
+  for (const left of [FUND_FLOOR + 60, undefined]) {
+    assert.throws(() => deposit(world, hero, { fund: fund(left, []), ...signed }, now), /too near its expiry/);
+    assert.throws(() => stash(world, hero, { fund: fund(left, [[gem, 1n]]), ...signed }, now), /too near its expiry/);
+  }
+  assert.doesNotThrow(() => deposit(world, hero, { fund: fund(FUND_FLOOR + 61, []), ...signed }, now));
+  assert.doesNotThrow(() => stash(world, hero, { fund: fund(FUND_FLOOR + 61, [[gem, 1n]]), ...signed }, now));
 });
 
 test("a summon skips an offer within OFFER_FLOOR plus a minute of expiry or of unknown expiry, and a lane within LANE_FLOOR plus a minute", () => {
@@ -104,7 +137,7 @@ test("the owner's five signed actions are act legs: the signed code, then every 
   assert.deepEqual(leg(transfer(world, hero, { to: { key, program, card }, notAfter: 9n, ownerSig: sig })),
     [1, "act", [1n, 1n, key, program, card, 0n, zero32, 0n, 0n, 9n, sig]]);
   assert.deepEqual(leg(withdraw(world, hero, { amount: 400n, toProgram: to, notAfter: 9n, sig })), [1, "act", [2n, 1n, none, none, none, 400n, to, 0n, 0n, 9n, sig]]);
-  assert.deepEqual(leg(deposit(world, hero, { fund: coin, notAfter: 9n, sig })), [2, "act", [3n, 1n, none, none, none, 0n, zero32, 0n, 0n, 9n, sig]]);
+  assert.deepEqual(leg(deposit(world, hero, { fund: { ...coin, expiresAt: 86_016 }, notAfter: 9n, sig }, 0)), [2, "act", [3n, 1n, none, none, none, 0n, zero32, 0n, 0n, 9n, sig]]);
   assert.deepEqual(leg(train(world, hero, { energy: 7n, t, notAfter: 9n, sig })), [1, "act", [4n, 1n, none, none, none, 0n, zero32, 7n, t, 9n, sig]]);
   assert.deepEqual(leg(bump(world, hero, { notAfter: 9n, sig })), [1, "act", [5n, 1n, none, none, none, 0n, zero32, 0n, 0n, 9n, sig]]);
 });
@@ -128,7 +161,12 @@ test("a retire burns the hero's HERO and pays its whole value to one program; at
   assert.ok(arkade.isCompilerArtifact(readerArtifact));
   const contract = world.client.contract(arkade.programFromArtifact(readerArtifact), { attestHash: attestHash(world, serial), minXp: 0n });
   const reader = { coin: coin(contract.pkScript, 2_000, []), contract, fn: "admit", args: [0n] };
-  const a = attest(world, hero, reader, { outputs: [{ script: contract.pkScript, amount: 2_000n }] }, signed);
+  const readerSpec = { outputs: [{ script: contract.pkScript, amount: 2_000n }] }, now = 1_800_000_000;
+  const expiring = (left: number) => ({ ...reader, coin: { ...reader.coin, expiresAt: now + left } });
+  assert.throws(() => attest(world, hero, expiring(43_199), readerSpec, signed, now), /reader coin expires within the hero's renewal window/);
+  assert.doesNotThrow(() => attest(world, hero, expiring(43_200), readerSpec, signed, now));
+  assert.notDeepEqual(readerOutpoint(world, reader), readerOutpoint(world, { ...reader, coin: { ...reader.coin, vout: 2 } }));
+  const a = attest(world, hero, reader, readerSpec, signed);
   assert.deepEqual(functionHash(a.legs[0]!.contract, a.legs[0]!.fn), attestHash(world, serial));
   assert.deepEqual(a.legs[0]!.args, [0n, functionHash(contract, "admit"), 1n, signed.notAfter, signed.sig]);
   assert.equal(a.legs[1], reader);

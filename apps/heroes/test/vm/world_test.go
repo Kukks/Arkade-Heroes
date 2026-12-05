@@ -34,6 +34,7 @@ const (
 	laneValue       = 1000
 	now             = 1_850_000_000
 	heroRenewWindow = 43_200
+	maxSession      = 21_600
 	breedPrice      = 2_000
 	register        = `{"type":"register","onchain_output_indexes":[]}`
 	pending         = `{"type":"get-pending-tx"}`

@@ -1,12 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
+import { CSVMultisigTapscript } from "@arkade-os/sdk";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
-import { Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
+import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
+import { RenewFirst } from "./actions.ts";
+import { planManifest } from "./genesis.ts";
+import * as K from "./kernel.ts";
 import type { Hero } from "./ledger.ts";
-import { HUNT_LEAD, MAX_ASSET_GROUPS, MAX_DEPTH, huntRound, huntTerms, resolveHunt, usableStock, type Stock } from "./wilds.ts";
-import type { World } from "./world.ts";
+import { HUNT_LEAD, MAX_ASSET_GROUPS, MAX_DEPTH, enterHunt, huntRound, huntTerms, resolveHunt, usableStock, type Stock } from "./wilds.ts";
+import { openWorld, type Deps, type World } from "./world.ts";
 
 const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/wilds.json", import.meta.url), "utf8"));
 
@@ -47,4 +52,24 @@ test("the stock coin taken keeps the hunt within the hero's asset groups and is 
   assert.equal(usableStock(world, [stock(2, enough + 60, 15), clean], hero, true, 3n)?.vout, 0);
   assert.equal(usableStock(world, [stock(3, enough + 60, MAX_ASSET_GROUPS - 2), clean], hero, true, 3n)?.vout, 3);
   for (const coins of [[clean, later], [later, clean]]) assert.equal(usableStock(world, coins, hero, true, 3n)?.vout, 1);
+});
+
+test("enterHunt refuses a hero whose coin ends before t plus the length, MAX_SESSION and the renewal window", async () => {
+  const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
+  const deps = { indexer: {}, operator: { getInfo: async () => ({
+    signerPubkey: "02" + hex.encode(key), network: "regtest", unilateralExitDelay: 10n,
+    checkpointTapscript: hex.encode(CSVMultisigTapscript.encode({ timelock: { type: "blocks", value: 10n }, pubkeys: [key] }).script),
+  }) } } as unknown as Deps;
+  const world = await openWorld(await planManifest(deps, "http://operator", "41".repeat(32), key, [{ seqSupply: 2n, gen0: 2n, treasury: key, price: 10_000n }], 43_200,
+    { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }), deps);
+  const serial = K.serialOf(0n, 1n), t = 1_850_000_000n, length = 600n;
+  const bound = Number(t + length + K.MAX_SESSION) + 43_200;
+  const hero = (expiresAt: number): Hero => ({
+    serial, slot: 0, sheet: K.eggSheet(serial, key, key), state: { ...K.eggState(serial, 0n), mode: Mode.IDLE },
+    coin: { txid: "aa".repeat(32), vout: 0, value: 5_330, script: hex.encode(world.heroScript(serial)), isSpent: false, arkTxId: "", expiresAt, commitmentTxids: [],
+      assets: [{ assetId: world.assets.hero, amount: String(serial) }] },
+  });
+  const h = { element: 3, depth: 0, length, t, notAfter: t + 300n, sign: async () => new Uint8Array(64) };
+  await assert.rejects(enterHunt(world, hero(bound - 1), h), (e) => e instanceof RenewFirst && e.serial === serial);
+  assert.equal((await enterHunt(world, hero(bound), h)).legs[0]!.fn, "enter");
 });

@@ -6,13 +6,13 @@ import { Mode, Roll, type RecordData } from "@arkade/packet-state";
 import { DOMAIN, Kind } from "@arkade/signed-actions";
 import { ROUND_CAP, bandOf, duelRound, duelSeed, matchup, rating } from "../engine/duel.ts";
 import { block, decodeBlock, decodeState, encodeBlock, encodeState, fight, initialState, levelOf, type Side } from "../engine/fight.ts";
-import { engage, moduleStep, type Renewal, type Spend } from "./actions.ts";
+import { checkEntryLife, engage, moduleStep, type Renewal, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { CARRIER, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
 import { checkOrder, postedOf } from "./orders.ts";
 import { spend, type Sent, type Signer } from "./tx.ts";
-import type { World } from "./world.ts";
+import type { Contract, World } from "./world.ts";
 
 export { DUEL_LEAD, ROUND_CAP } from "../engine/duel.ts";
 export const CONCEDE = 0x40;
@@ -53,6 +53,7 @@ export async function orderDuel(world: World, orderer: Hero, o: { stake: bigint;
   if (!Number.isSafeInteger(o.length) || o.length < MIN_LENGTH || o.length > MAX_DUEL) throw new RangeError(`a duel lasts ${MIN_LENGTH}..${MAX_DUEL} s`);
   // A stake below the dust limit could never be paid out, so no step would settle the duel.
   if (o.stake < 0n || (o.stake > 0n && o.stake < CARRIER)) throw new RangeError(`a stake is 0 or at least ${CARRIER} sats`);
+  checkEntryLife(world, orderer, o.expiry + BigInt(o.length));
   const terms = { module: program(world), stake: o.stake, death: 0n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high) };
   const nonce = (orderer.state.sessionNonce as bigint) + 1n;
   const digest = orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce, expiry: o.expiry });
@@ -67,6 +68,8 @@ export async function acceptDuel(world: World, order: DuelOrder, orderer: Hero, 
   const od = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
   // An acceptor outside the band could only forfeit its stake.
   if (!inBand(t.terms, acceptor)) throw new Error("the acceptor is outside the challenger's band");
+  const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
+  for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + t.length);
   const acceptTerms = new Uint8Array(32);
   const digest = acceptDigest({
     worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: od,
@@ -180,10 +183,6 @@ export function usableDuelCoin(world: World, coins: readonly Coin[], deadline: b
     .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 
-export const renewDuelCoin = (world: World, pool: Coin, sign: Signer): Renewal => ({
-  legs: [{ coin: pool, contract: world.duel, fn: "renew", signer: sign }],
-});
-
 export interface Step extends Sent {
   readonly fn: string;
 }
@@ -231,6 +230,7 @@ function inBand(terms: Uint8Array, acceptor: Hero): boolean {
   return low <= r && r <= high;
 }
 
-export const renewPool = (world: World, coin: Coin, sign: Signer): Renewal => ({
-  legs: [{ coin, contract: world.duel, fn: "renew", signer: sign }],
+/** A coin of `pool`, the world's Duel or DeathMatch contract, renewed by the publisher. */
+export const renewPool = (pool: Contract, coin: Coin, sign: Signer): Renewal => ({
+  legs: [{ coin, contract: pool, fn: "renew", signer: sign }],
 });

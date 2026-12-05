@@ -12,6 +12,8 @@ export interface Coin {
   readonly isSpent: boolean;
   readonly arkTxId: string;
   readonly expiresAt: number | undefined;
+  readonly createdAt?: number | undefined;
+  readonly isUnrolled?: boolean;
   readonly assets: readonly { readonly assetId: string; readonly amount: string }[];
   readonly commitmentTxids: readonly string[];
 }
@@ -79,7 +81,7 @@ function toCoin(v: unknown): Coin | undefined {
   }
   return {
     txid, vout: Number(at.vout), value: Number(o.amount), script, isSpent: o.isSpent === true,
-    arkTxId, expiresAt: expiry(o.expiresAt),
+    arkTxId, expiresAt: expiry(o.expiresAt), createdAt: expiry(o.createdAt), isUnrolled: o.isUnrolled === true,
     assets: list(o.assets, "assets").map((a) => {
       const x = obj(a, "asset");
       return { assetId: String(x.assetId), amount: String(x.amount) };

@@ -7,7 +7,7 @@ import { renewPool } from "../world/duel.ts";
 import { planManifest } from "../world/genesis.ts";
 import { serialOf } from "../world/kernel.ts";
 import type { Coin } from "../world/ledger.ts";
-import { openWorld, type Deps, type World } from "../world/world.ts";
+import { openWorld, type Contract, type Deps, type World } from "../world/world.ts";
 import { LANE_WINDOW, RENEWED_SKIP, SKIP_MARGIN, dueRenewals, publisherSigner, renewal } from "./renewals.ts";
 
 const secret = new Uint8Array(32).fill(7);
@@ -20,8 +20,8 @@ const deps: Deps = {
   }) } as Deps["operator"],
   indexer: {} as Deps["indexer"],
 };
-const worldOf = async (renewWindow: number) => openWorld(await planManifest(deps, "http://operator", "41".repeat(32), publisher,
-  [{ seqSupply: 2n, gen0: 2n, treasury: signer, price: 10_000n }], renewWindow, { trophy: "ab".repeat(32) + "0000", stockWindow: renewWindow + 7_200 }), deps);
+const worldOf = async (renewWindow: number, deathMatchWindow?: number) => openWorld(await planManifest(deps, "http://operator", "41".repeat(32), publisher,
+  [{ seqSupply: 2n, gen0: 2n, treasury: signer, price: 10_000n }], renewWindow, { trophy: "ab".repeat(32) + "0000", stockWindow: renewWindow + 7_200 }, undefined, deathMatchWindow), deps);
 const now = 1_800_000_000;
 const at = (script: string, left: number | undefined, isSpent = false): Coin => ({
   txid: "aa".repeat(32), vout: 0, value: 330, script, isSpent, arkTxId: "", expiresAt: left === undefined ? undefined : now + left, assets: [], commitmentTxids: [],
@@ -62,7 +62,7 @@ test("each kind renews through its own contract's renew, whose script checks the
   const world = await worldOf(43_200);
   const sign = async () => new Uint8Array(64);
   const pool = at(hex.encode(world.duel.pkScript), 0);
-  assert.deepEqual(renewPool(world, pool, sign), { legs: [{ coin: pool, contract: world.duel, fn: "renew", signer: sign }] });
+  assert.deepEqual(renewPool(world.duel, pool, sign), { legs: [{ coin: pool, contract: world.duel, fn: "renew", signer: sign }] });
   for (const [kind, contract] of [["lane", world.lane(0n)], ["stock", world.wilds], ["pool", world.duel]] as const) {
     const coin = at(hex.encode(contract.pkScript), 0);
     assert.deepEqual(renewal(world, { kind, coin }, sign).legs, [{ coin, contract, fn: "renew", signer: sign }], kind);
@@ -70,16 +70,33 @@ test("each kind renews through its own contract's renew, whose script checks the
   }
 });
 
-test("the publisher's key is in four leaves only: the vault's bind and the lane's, stock's and pool's renew", async () => {
+test("among every contract the world names, the publisher's key is in five leaves only: the vault's bind and the lane's, stock's and both pools' renew", async () => {
   const world = await worldOf(43_200);
   const other = schnorr.getPublicKey(new Uint8Array(32).fill(3));
-  const contracts = { vault: world.vault, lane: world.lane(0n), hero: world.hero(serialOf(0n, 0n)), wilds: world.wilds, duel: world.duel, offer: world.offer(other, other), fund: world.fund(other) };
-  const holding = Object.entries(contracts).flatMap(([name, c]) => {
+  const made: Record<string, Contract> = { lane: world.lane(0n), hero: world.hero(serialOf(0n, 0n)), offer: world.offer(other, other), fund: world.fund(other) };
+  const plain = ["manifest", "worldId", "assets", "heroScript", "heroConstants", "client", "operator", "indexer"];
+  const contracts = Object.entries(world).filter(([name]) => !plain.includes(name)).map(([name, v]) => [name, made[name] ?? v] as [string, Contract]);
+  const holding = contracts.flatMap(([name, c]) => {
+    assert.ok(c?.vtxoScript, `${name}: a contract, made above, or listed as plain`);
     assert.equal(c.vtxoScript.compiled.length, c.vtxoScript.scripts.length, `${name}: every leaf is a function`);
     return c.vtxoScript.compiled.filter((f) => [f.leafScript, f.arkadeScript ?? new Uint8Array(0), ...f.signerKeys]
       .some((b) => hex.encode(b).includes(world.manifest.publisher))).map((f) => `${name}.${f.name}`);
   });
-  assert.deepEqual(holding, ["vault.bind", "lane.renew", "wilds.renew", "duel.renew"]);
+  assert.deepEqual(holding.sort(), ["deathMatch.renew", "duel.renew", "lane.renew", "vault.bind", "wilds.renew"]);
+});
+
+test("the DeathMatch pool's coins, whose renew checks the publisher's key as the Duel pool's does, are renewed like the Duel pool's, inside their own window", async () => {
+  const world = await worldOf(43_200, 70_000);
+  const { duel, deathMatch } = world.manifest;
+  const match = hex.encode(world.deathMatch.pkScript), pool = hex.encode(world.duel.pkScript);
+  assert.ok(hex.encode(world.deathMatch.vtxoScript.functionByName("renew")!.arkadeScript!).includes(world.manifest.publisher));
+  const coins = vouts([
+    at(match, 0), at(pool, duel.poolWindow), at(match, deathMatch.poolWindow - 1), at(match, deathMatch.poolWindow), at(match, duel.poolWindow), at(pool, duel.poolWindow - 1),
+  ]);
+  const due = dueRenewals(world, coins, now);
+  assert.deepEqual(due.map((d) => [d.coin.script === match ? "deathMatch" : d.kind, d.coin.vout]), [["deathMatch", 0], ["pool", 5], ["deathMatch", 4], ["deathMatch", 2]]);
+  const sign = async () => new Uint8Array(64);
+  assert.deepEqual(renewal(world, due[0]!, sign).legs, [{ coin: coins[0], contract: world.deathMatch, fn: "renew", signer: sign }]);
 });
 
 test("the publisher's renewals take the lane's own coin first, ahead of coins anyone pays to the lane's, the stock's or the pool's address, and leave out a lane-address coin without the control unit", async () => {

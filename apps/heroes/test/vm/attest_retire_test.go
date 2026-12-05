@@ -25,9 +25,12 @@ const (
 type attestRetireFixture struct {
 	NotAfter int64
 	Payout   string
-	Attest   struct{ ReaderHash, Digest, Sig, State string }
-	Retire   struct{ Digest, Sig string }
-	Migrate  struct{ Destination, Digest, Sig string }
+	Attest   struct {
+		ReaderHash, Digest, Sig, State string
+		Reader                         outpointFixture
+	}
+	Retire  struct{ Digest, Sig string }
+	Migrate struct{ Destination, Digest, Sig string }
 }
 
 var (
@@ -80,6 +83,9 @@ func (w *world) runBeside(t *testing.T, start func() heroCase, rows []purseRow) 
 			if r.mutate != nil {
 				r.mutate(&c)
 			}
+			if c.expiry == 0 {
+				c.expiry = c.clock + healthy
+			}
 			ptx, vin := w.buildHero(t, c)
 			verdicts := []verdict{{w.heroTree(t, c.tree), c.fn, vin, r.want, r.vm}}
 			for i, in := range slices.Concat(c.lead, []vmtest.Input{{}}, c.extra) {
@@ -99,26 +105,41 @@ func TestHeroAttest(t *testing.T) {
 	xp := int64(binary.LittleEndian.Uint32(state0[8:12]))
 	rd := w.reader(t, xp)
 	readerHash := arkade.ArkadeScriptHash(rd.Scripts["admit"])
-	digestFor := func(worldID []byte, s int64, seq, reader []byte) []byte {
-		return purseDigest(worldID, 8, s, seq, reader, f.NotAfter)
+	digestFor := func(worldID []byte, s int64, seq, reader, outpoint []byte) []byte {
+		return purseDigest(worldID, 8, s, seq, cat(reader, outpoint), f.NotAfter)
+	}
+	readerOutpoint := func(c heroCase) []byte {
+		ptx, vin := w.buildHero(t, c)
+		at := vin + 1
+		if len(c.lead) > 0 {
+			at = 0
+		}
+		op := ptx.UnsignedTx.TxIn[at].PreviousOutPoint
+		return cat(op.Hash[:], le(int64(op.Index), 4))
 	}
 	sign := func(c *heroCase, reader []byte) {
 		c.witness["readerHash"] = reader
-		c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], reader))
+		c.witness["sig"] = vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], reader, readerOutpoint(*c)))
 	}
 	attestBase := w.purseStart(t, map[string][]byte{
-		"slot": {}, "readerHash": readerHash, "readerIndex": vmtest.ScriptInt(t, 1), "notAfter": vmtest.ScriptInt(t, f.NotAfter),
-		"sig": vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], readerHash)),
+		"slot": {}, "readerHash": readerHash, "readerIndex": vmtest.ScriptInt(t, 1), "notAfter": vmtest.ScriptInt(t, f.NotAfter), "sig": {},
 	}, []vmtest.Output{w.heroOutput(t, serial, heroValue), {Script: rd.PkScript, Value: besideValue}}, f.Attest.State)
-	base := func() heroCase { c := attestBase(); c.fn = attestFn; return c }
+	unsigned := func() heroCase {
+		c := attestBase()
+		c.fn, c.extra = attestFn, []vmtest.Input{readerIn(t, rd, 0)}
+		return c
+	}
+	outpoint := readerOutpoint(unsigned())
+	sig := vmtest.SignBIP340(t, w.owner.priv, digestFor(w.worldID, serial, state0[21:25], readerHash, outpoint))
 	start := func() heroCase {
-		c := base()
-		c.extra = []vmtest.Input{readerIn(t, rd, 0)}
+		c := unsigned()
+		c.witness["sig"] = sig
 		return c
 	}
 	led := func(c *heroCase) {
 		c.lead, c.extra, c.outs = []vmtest.Input{readerIn(t, rd, 1)}, nil, []vmtest.Output{c.outs[1], c.outs[0]}
 		setInt(t, c, "readerIndex", 0)
+		sign(c, readerHash)
 	}
 	plain := vmtest.Input{Script: otherScript, Value: besideValue}
 	rows := []purseRow{
@@ -148,7 +169,7 @@ func TestHeroAttest(t *testing.T) {
 		{"A12", "the signature replayed after seq advanced", func(c *heroCase) {
 			c.states[0], c.outStates[0] = advanced(state0), advanced(advanced(state0))
 		}, "owner signed", "", nil},
-		{"A13", "a third input beside the reader", func(c *heroCase) { c.extra = append(c.extra, plain) }, "", "", nil},
+		{"A13", "a third input beside the reader", func(c *heroCase) { c.extra = append(c.extra, plain) }, "two inputs", "", nil},
 		{"A14", "an asset issued to the reader's output", func(c *heroCase) { c.groups = asset.Packet{issue(1, 5)} }, "nothing made or destroyed", "", nil},
 		{"A15", "seventeen asset groups", func(c *heroCase) {
 			for range 16 {
@@ -159,10 +180,17 @@ func TestHeroAttest(t *testing.T) {
 		{"A17", "the reader names itself as the hero", func(c *heroCase) { c.extra = []vmtest.Input{readerIn(t, rd, 1)} }, "", "a hero attests", nil},
 		{"A18", "seq not advanced", func(c *heroCase) { c.outStates[0] = state0 }, "state", "", nil},
 		{"A19", "a 31-byte reader hash", func(c *heroCase) { c.witness["readerHash"] = readerHash[:31] }, witnessWidth, "", nil},
+		{"A20", "the owner's signature over one reader coin, spent with another coin at the reader's script", func(c *heroCase) {
+			c.extra[0].Prev = vmtest.CreatingTx(t, rd.PkScript, besideValue, 9)
+		}, "owner signed", "", nil},
+		{"A21", "a reader coin at output 1 of its transaction, signed for that outpoint", func(c *heroCase) {
+			atSecondOutput(t, c)
+			sign(c, readerHash)
+		}, "", "", nil},
 	}
 	w.runBeside(t, start, rows)
 	w.runPurse(t, start, append(w.ownerRows(t, "A", serial, func(worldID []byte, s int64, seq []byte) []byte {
-		return digestFor(worldID, s, seq, readerHash)
+		return digestFor(worldID, s, seq, readerHash, outpoint)
 	}, clockAt), fields("A-field", "seq")...))
 }
 
@@ -220,12 +248,12 @@ func TestHeroRetire(t *testing.T) {
 		{"R10", "the payout one sat short", func(c *heroCase) { c.outs[0].Value-- }, "whole value to the payout", "", nil},
 		{"R11", "the payout one sat over", func(c *heroCase) { c.outs[0].Value++ }, "whole value to the payout", "", nil},
 		{"R12", "no payout output", func(c *heroCase) { c.outs = nil }, "whole value to the payout", "", nil},
-		{"R13", "the hero at input 1 paying out at output 1", behindPlain, "", "", nil},
+		{"R13", "the hero at input 1 paying out at output 1", behindPlain, "one input", "", nil},
 		{"R14", "the hero at input 1 paying out at output 0", func(c *heroCase) {
 			behindPlain(c)
 			c.outs = []vmtest.Output{c.outs[1], c.outs[0]}
 		}, "whole value to the payout", "", nil},
-		{"R15", "a second input beside a plain exit", func(c *heroCase) { c.extra = []vmtest.Input{plain} }, "", "", nil},
+		{"R15", "a second input beside a plain exit", func(c *heroCase) { c.extra = []vmtest.Input{plain} }, "one input", "", nil},
 		{"R16", "a fresh asset issued beside the retire", func(c *heroCase) { c.groups = asset.Packet{issue(0, 5)} }, "", "", nil},
 		{"R17", "the signature replayed after seq advanced", func(c *heroCase) { c.states[0] = advanced(state0) }, "owner signed", "", nil},
 		{"R18", "a 31-byte payout", func(c *heroCase) { c.witness["payout"] = payout[:31] }, witnessWidth, "", nil},
@@ -244,7 +272,7 @@ func TestHeroRetire(t *testing.T) {
 		{"R22", "a Fund coin spent beside the retire", func(c *heroCase) {
 			c.extra = []vmtest.Input{{Instance: w.fundTree(t, w.owner.pub), Function: "deposit", Value: besideValue,
 				Witness: fundArt.Witness(t, "deposit", map[string][]byte{"slot": {}})}}
-		}, "", "into the hero whole", nil},
+		}, "one input", "into the hero whole", nil},
 		{"M1", "a migration beside its destination input", migrate, "", "", nil},
 		{"M2", "the migrating signature without its destination input", func(c *heroCase) {
 			migrate(c)
@@ -353,7 +381,8 @@ func TestAttestRetireFixtureAgreement(t *testing.T) {
 		name, digest, sig string
 		want              []byte
 	}{
-		{"attest", f.Attest.Digest, f.Attest.Sig, purseDigest(w.worldID, 8, serial, seq, unhex(t, f.Attest.ReaderHash), f.NotAfter)},
+		{"attest", f.Attest.Digest, f.Attest.Sig, purseDigest(w.worldID, 8, serial, seq,
+			cat(unhex(t, f.Attest.ReaderHash), unhex(t, f.Attest.Reader.Txid), le(f.Attest.Reader.Vout, 4)), f.NotAfter)},
 		{"retire", f.Retire.Digest, f.Retire.Sig, purseDigest(w.worldID, 9, serial, seq, cat(make([]byte, 32), payout), f.NotAfter)},
 		{"migrate", f.Migrate.Digest, f.Migrate.Sig, purseDigest(w.worldID, 9, serial, seq, cat(unhex(t, f.Migrate.Destination), payout), f.NotAfter)},
 	} {

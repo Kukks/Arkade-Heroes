@@ -11,6 +11,7 @@ import (
 	"github.com/Kukks/Arkade-Heroes/packages/vmtest"
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/btcsuite/btcd/chainhash/v2"
+	"github.com/btcsuite/btcd/psbt/v2"
 )
 
 const (
@@ -126,6 +127,31 @@ func (s *wildsSuite) start(t *testing.T, h wildsHunt) huntCase {
 	}
 }
 
+func (s *wildsSuite) build(t *testing.T, c huntCase) (*psbt.Packet, int, int) {
+	stock := vmtest.Input{
+		Instance: s.inst, Function: "hunt", Value: c.value, Assets: c.stock,
+		Witness: s.art.Witness(t, "hunt", map[string][]byte{"slot": vmtest.ScriptInt(t, c.slot), "sig": c.sig}),
+	}
+	hero := vmtest.Input{
+		Instance: s.w.heroTree(t, s.serial), Function: "obey", Value: heroValue, Assets: c.heroAssets,
+		Packets: packets([][]byte{c.sheet}, [][]byte{c.state}, [][]byte{c.entry}),
+		Witness: s.w.heroArt.Witness(t, "obey", map[string][]byte{
+			"partnerIndex": vmtest.ScriptInt(t, 0), "slot": vmtest.ScriptInt(t, c.slot), "partnerSlot": vmtest.ScriptInt(t, 0),
+		}),
+	}
+	inputs, stockVin, heroVin := []vmtest.Input{stock, hero}, 0, 1
+	if c.swap {
+		inputs, stockVin, heroVin = []vmtest.Input{hero, stock}, 1, 0
+	}
+	if c.proof {
+		stockVin, heroVin = stockVin+1, heroVin+1
+	}
+	return vmtest.Tx{
+		Proof: c.proof, Inputs: append(inputs, c.extra...), Outputs: c.outs, Groups: c.groups,
+		Packets: packets([][]byte{c.outSheet}, [][]byte{c.outState}, [][]byte{c.outRoll}),
+	}.Build(t), stockVin, heroVin
+}
+
 func (s *wildsSuite) run(t *testing.T, start func() huntCase, rows []huntRow) {
 	for _, r := range rows {
 		t.Run(r.id+" "+r.name, func(t *testing.T) {
@@ -133,28 +159,7 @@ func (s *wildsSuite) run(t *testing.T, start func() huntCase, rows []huntRow) {
 			if r.mutate != nil {
 				r.mutate(&c)
 			}
-			stock := vmtest.Input{
-				Instance: s.inst, Function: "hunt", Value: c.value, Assets: c.stock,
-				Witness: s.art.Witness(t, "hunt", map[string][]byte{"slot": vmtest.ScriptInt(t, c.slot), "sig": c.sig}),
-			}
-			hero := vmtest.Input{
-				Instance: s.w.heroTree(t, s.serial), Function: "obey", Value: heroValue, Assets: c.heroAssets,
-				Packets: packets([][]byte{c.sheet}, [][]byte{c.state}, [][]byte{c.entry}),
-				Witness: s.w.heroArt.Witness(t, "obey", map[string][]byte{
-					"partnerIndex": vmtest.ScriptInt(t, 0), "slot": vmtest.ScriptInt(t, c.slot), "partnerSlot": vmtest.ScriptInt(t, 0),
-				}),
-			}
-			inputs, stockVin, heroVin := []vmtest.Input{stock, hero}, 0, 1
-			if c.swap {
-				inputs, stockVin, heroVin = []vmtest.Input{hero, stock}, 1, 0
-			}
-			if c.proof {
-				stockVin, heroVin = stockVin+1, heroVin+1
-			}
-			ptx := vmtest.Tx{
-				Proof: c.proof, Inputs: append(inputs, c.extra...), Outputs: c.outs, Groups: c.groups,
-				Packets: packets([][]byte{c.outSheet}, [][]byte{c.outState}, [][]byte{c.outRoll}),
-			}.Build(t)
+			ptx, stockVin, heroVin := s.build(t, c)
 			verdicts := []verdict{{s.inst, "hunt", stockVin, r.want, nil}}
 			if r.want == "" {
 				verdicts = append(verdicts, verdict{s.w.heroTree(t, s.serial), "obey", heroVin, "", nil})

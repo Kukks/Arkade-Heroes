@@ -1,3 +1,83 @@
+import { useEffect, useState } from "react";
+import { fateOf, type Fate } from "../../world/graves.ts";
+import { fightPath } from "../fight-link.ts";
+import { isEgg } from "../game.ts";
+import { plain } from "../plain.ts";
+import { Creature } from "../render/Creature.tsx";
+import { useGame } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
+import "./Grave.css";
 
-export const Grave = ({ serial }: { serial: bigint }) => <section className="card narrow" data-testid="headstone"><h1><s>Hero {serialLabel(serial)}</s></h1><p className="muted">No live coin holds this hero.</p></section>;
+export const timeOf = (at: number) => new Date(at * 1000).toLocaleString("en-GB");
+export const isDead = (f: Fate | undefined): f is Extract<Fate, { kind: "buried" | "retired" }> => f?.kind === "buried" || f?.kind === "retired";
+/** The variation selector keeps ✖ a text glyph wherever a platform would draw it as an emoji. */
+export const GoneMark = () => <span className="gone-mark" aria-hidden="true">{"✖︎"}</span>;
+export const APART = { lapsed: "Expired: its coin passed its expiry without a renewal.", frozen: "Its coin can no longer be spent." } as const;
+
+const heroLink = (serial: bigint) => <a className="mono" href={`#/hero/${serial}`}>{serialLabel(serial)}</a>;
+
+export function Grave({ serial }: { serial: bigint }) {
+  const { world } = useGame();
+  const [read, setRead] = useState<{ fate: Fate | undefined } | { error: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setRead(null);
+    fateOf(world, serial).then(
+      (fate) => live && setRead({ fate }),
+      (e: unknown) => live && setRead({ error: plain("Could not read what became of this hero", e) }),
+    );
+    return () => { live = false; };
+  }, [world, serial, attempt]);
+  const label = serialLabel(serial);
+
+  if (!read || "error" in read || !read.fate) {
+    return (
+      <section className="card narrow" data-testid="grave">
+        <h1>Hero {label}</h1>
+        {!read ? <p className="status-line"><span className="dot wait" />Reading the ledger…</p>
+          : "error" in read ? (
+            <>
+              <p className="status-line" role="alert"><span className="dot bad" />{read.error}.</p>
+              <div className="btn-row"><button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
+            </>
+          ) : <p className="muted">The ledger shows no death or retirement for this hero, so it has no headstone.</p>}
+      </section>
+    );
+  }
+
+  const { fate } = read, { last } = fate, gone = isDead(fate);
+  const generation = Number(last.sheet.generation);
+  return (
+    <div data-testid="grave">
+      <p><a href="#/graveyard">← Graveyard</a></p>
+      <div className={gone ? "hero-detail headstone" : "hero-detail"} data-testid={gone ? "headstone" : undefined}>
+        <section className="card portrait">
+          {!isEgg(last) && <Creature genome={last.sheet.genome as Uint8Array} label={`Hero ${label} as it last was`} />}
+          {gone && <GoneMark />}
+        </section>
+        <section className="card">
+          {gone && <p className="hud">{fate.kind === "buried" ? "died" : "retired"}{fate.at !== undefined && ` · ${timeOf(fate.at)}`}</p>}
+          <h1>{gone ? <s>Hero {label}</s> : `Hero ${label}`}</h1>
+          {fate.kind === "buried" ? (
+            <>
+              <p className="cause">Lost a death match to {heroLink(fate.by)}.</p>
+              <p><a href={`#${fightPath(fate.fight)}`}>Replay the fight</a></p>
+            </>
+          ) : fate.kind === "retired" ? <p className="cause">Retired</p>
+            : <p className="status-line"><span className="dot info" />{APART[fate.kind]}</p>}
+          <h2 className="lineage">Lineage</h2>
+          <div className="kv">
+            <div><span>Generation</span><b className="mono">{generation}</b></div>
+            {generation === 0 ? <div><span>Parents</span><b>None, it was summoned</b></div> : (
+              <>
+                <div><span>Dam</span>{heroLink(last.sheet.dam as bigint)}</div>
+                <div><span>Sire</span>{heroLink(last.sheet.sire as bigint)}</div>
+              </>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

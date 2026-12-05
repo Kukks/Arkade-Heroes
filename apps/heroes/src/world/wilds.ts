@@ -4,7 +4,7 @@ import { concatBytes } from "@noble/hashes/utils.js";
 import { EVMNET } from "@arkade/beacon";
 import { Roll, decode, encode, type RecordData } from "@arkade/packet-state";
 import * as F from "../engine/fight.ts";
-import { enter, moduleStep, type Renewal, type Spend } from "./actions.ts";
+import { checkEntryLife, enter, moduleStep, type Renewal, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { CARRIER, enterDigest } from "./kernel.ts";
 import { coinsAt, held, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
@@ -68,6 +68,7 @@ export async function enterHunt(world: World, hero: Hero, h: {
   element: number; depth: number; length: bigint; t: bigint; notAfter: bigint; sign: Signer;
 }): Promise<Spend> {
   if (h.length < 0n || h.length > BigInt(MAX_HUNT)) throw new RangeError(`a hunt lasts at most ${MAX_HUNT} seconds`);
+  checkEntryLife(world, hero, h.t + h.length);
   const terms = { module: world.wilds.pkScript.slice(2), stake: 0n, death: 0n, energy: HUNT_ENERGY, length: h.length, terms: huntTerms(h.element, h.depth) };
   const sig = await h.sign(enterDigest({ ...terms, worldId: world.worldId, serial: hero.serial, seq: hero.state.seq as bigint, notAfter: h.notAfter }));
   return enter(world, hero, { ...terms, t: h.t, notAfter: h.notAfter, sig });

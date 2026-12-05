@@ -8,7 +8,7 @@ import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arka
 import fixture from "../../test/vm/testdata/breeding.json" with { type: "json" };
 import { breedsOf, childGeneration, cooldownOf, mix } from "../engine/breed.ts";
 import { Locus, expressed, hatchSeed } from "../engine/genome.ts";
-import { breed, hatch } from "./actions.ts";
+import { RenewFirst, breed, hatch } from "./actions.ts";
 import { heroOutput, p2tr } from "./address.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
@@ -132,7 +132,7 @@ const coin = (script: Uint8Array, value: number, assets: Record<string, bigint>)
 });
 const heroOf = (p: { sheet: RecordData; state: RecordData }, slot = 0, value = 5_330): Hero => {
   const serial = p.sheet.serial as bigint;
-  return { serial, slot, coin: coin(world.heroScript(serial), value, { [world.assets.hero]: serial }), sheet: p.sheet, state: p.state };
+  return { serial, slot, coin: { ...coin(world.heroScript(serial), value, { [world.assets.hero]: serial }), expiresAt: Number(t) + 86_016 }, sheet: p.sheet, state: p.state };
 };
 const lane = coin(world.lane(3n).pkScript, 1_000, { [world.assets.heroCtrl]: 1n, [world.assets.seq]: 990n, [world.assets.gen0]: 40n });
 const terms = (c: ReturnType<typeof caseOf>) => ({
@@ -183,6 +183,17 @@ test("breed refuses a fee other than the lane's price, a short purse and one her
   assert.throws(() => breed(world, heroOf(dam, 0, 3_659), heroOf(sire), lane, terms(stud)), /purse pays the breeding/);
   assert.doesNotThrow(() => breed(world, heroOf(dam, 0, 3_660), heroOf(sire), lane, terms(stud)));
   assert.throws(() => breed(world, heroOf(dam), heroOf(dam), lane, terms(stud)), /distinct heroes/);
+});
+
+test("breed refuses a dam or a sire whose coin is in its renewal window by t plus ENTRY_SLACK", () => {
+  const left = (p: typeof dam, s: number): Hero => {
+    const h = heroOf(p);
+    return { ...h, coin: { ...h.coin, expiresAt: Number(t + K.ENTRY_SLACK) + world.manifest.renewWindow + s } };
+  };
+  const refused = (p: typeof dam) => (e: unknown) => e instanceof RenewFirst && e.serial === p.sheet.serial;
+  assert.throws(() => breed(world, left(dam, -1), heroOf(sire), lane, terms(stud)), refused(dam));
+  assert.throws(() => breed(world, heroOf(dam), left(sire, -1), lane, terms(stud)), refused(sire));
+  assert.doesNotThrow(() => breed(world, left(dam, 0), left(sire, 0), lane, terms(stud)));
 });
 
 test("hatch takes the bred path for a bred egg, which needs its roll, and the first-generation path otherwise", () => {

@@ -4,6 +4,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Mode, Roll, encode } from "@arkade/packet-state";
 import { bandOf, rating, resolveDuel } from "../engine/duel.ts";
+import { RenewFirst } from "./actions.ts";
 import { block, levelOf } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import { p2tr } from "./address.ts";
@@ -32,7 +33,7 @@ function hero(minted: bigint, genome: number, xp: bigint, slot: number, stake = 
     module: world.duel.pkScript.slice(2), stake, death: 0n, energy: 0n, length: 3_600n, terms,
     t: 1_850_000_000n, value, seq: 1n, sessionNonce: 4n, sessionId: sid, partner: K.serialOf(0n, 3n - minted),
   });
-  return { serial, slot, coin: coin({ value: Number(value) }), sheet: { ...K.eggSheet(serial, schnorr.getPublicKey(ownerPriv(minted)), new Uint8Array(32).fill(Number(minted))), genome: gen0Genome(sha256(Uint8Array.of(genome))) }, state };
+  return { serial, slot, coin: coin({ value: Number(value), expiresAt: 2_000_000_000 }), sheet: { ...K.eggSheet(serial, schnorr.getPublicKey(ownerPriv(minted)), new Uint8Array(32).fill(Number(minted))), genome: gen0Genome(sha256(Uint8Array.of(genome))) }, state };
 }
 const idle = (h: Hero): Hero => ({ ...h, state: K.cleared(h.state) });
 
@@ -150,6 +151,19 @@ test("an acceptance refuses what checkOrder refuses: an orderer not idle, a nonc
   await assert.rejects(accept({ ...orderer, state: { ...orderer.state, sessionNonce: 5n } }, 0n), /nonce is not the orderer's next session nonce/);
   await assert.rejects(accept(orderer, 9n), /the order expired/);
   assert.deepEqual((await accept(orderer, 8n)).acceptTerms, new Uint8Array(32));
+});
+
+test("an order and an acceptance refuse a hero whose coin ends before the latest deadline plus MAX_SESSION and the renewal window", async () => {
+  const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1);
+  const lasting = (h: Hero, end: bigint, by = 0): Hero => ({ ...h, coin: { ...h.coin, expiresAt: Number(end + BigInt(MIN_LENGTH) + K.MAX_SESSION) + 43_200 + by } });
+  const refused = (h: Hero) => (e: unknown) => e instanceof RenewFirst && e.serial === h.serial;
+  const order = (o: Hero) => orderDuel(world, o, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
+  await assert.rejects(order(lasting(orderer, 9n, -1)), refused(orderer));
+  const o = await order(lasting(orderer, 9n));
+  const accept = (or: Hero, ac: Hero, notAfter: bigint) => acceptDuel(world, o, or, ac, notAfter, signer(2n), 0n);
+  await assert.rejects(accept(orderer, lasting(acceptor, 5n, -1), 5n), refused(acceptor));
+  await assert.rejects(accept(lasting(orderer, 9n, -1), acceptor, 9n), refused(orderer));
+  await accept(lasting(orderer, 5n), lasting(acceptor, 5n), 5n);
 });
 
 test("a usable pool coin outlives the session by the renewal window and carries no asset; the longest-lived one is taken", () => {

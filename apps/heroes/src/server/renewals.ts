@@ -17,7 +17,12 @@ export const SKIP_MARGIN = LANE_FLOOR + 3_600;
 /** A round's stock coins without TROPHY and pool coins: the world's own two pool coins and two stock coins once their TROPHY is won; anyone can pay more. */
 export const OTHERS_PER_ROUND = 4;
 
-const BUILDERS = { lane: renewLane, stock: renewStock, pool: renewPool } as const;
+const BUILDERS = {
+  lane: renewLane,
+  stock: renewStock,
+  pool: (world: World, coin: Coin, sign: Signer) => renewPool(world.duel, coin, sign),
+  deathMatch: (world: World, coin: Coin, sign: Signer) => renewPool(world.deathMatch, coin, sign),
+} as const;
 export type Kind = keyof typeof BUILDERS;
 
 export interface Due {
@@ -34,6 +39,7 @@ export function dueRenewals(world: World, coins: readonly Coin[], now: number, r
     ...lanes.map((l): [string, readonly [Kind, number]] => [l.script, ["lane", lane]]),
     [hex.encode(world.wilds.pkScript), ["stock", wilds.stockWindow]],
     [hex.encode(world.duel.pkScript), ["pool", duel.poolWindow]],
+    [hex.encode(world.deathMatch.pkScript), ["deathMatch", world.manifest.deathMatch.poolWindow]],
   ]);
   const rank = (d: Due) => (d.kind === "lane" ? 0 : d.kind === "stock" && held(d.coin, wilds.trophy) > 0n ? 1 : 2);
   const due = coins.flatMap((coin): Due[] => {

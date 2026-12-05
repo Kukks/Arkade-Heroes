@@ -81,7 +81,7 @@ const waitReady = (s: Running) => waitFor("ready", async () => {
 }, 90_000);
 
 const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
-const kindOf = (c: Coin) => ["lane", "stock", "pool"][scripts.indexOf(c.script)];
+const kindOf = (c: Coin) => ["lane", "stock", "pool", "deathMatch"][scripts.indexOf(c.script)];
 const shape = (c: Coin) => JSON.stringify([c.script, c.value, c.assets.toSorted((a, b) => a.assetId.localeCompare(b.assetId))]);
 const view = (c: Coin) => ({ coin: outpoint(c), kind: kindOf(c), value: c.value, assets: c.assets, expiresAt: c.expiresAt, leftAt: now(), commitmentTxids: c.commitmentTxids });
 const worldCoins = () => coinsAt(url, scripts, true);
@@ -96,14 +96,14 @@ test("setup: a world whose windows outlast its coins' lives, every vault coin bo
   });
   writeFileSync(manifestFile, serializeManifest(manifest));
   world = await openWorld(manifest, deps);
-  scripts = [manifest.lanes[0]!.script, hex.encode(world.wilds.pkScript), hex.encode(world.duel.pkScript)];
+  scripts = [manifest.lanes[0]!.script, ...[world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript))];
   const coins = await worldCoins();
   const kept = await coinsAt(url, [hex.encode(program)], true);
-  record("world", { genesis: manifest.genesis, renewWindow: manifest.renewWindow, stockWindow: manifest.wilds.stockWindow, poolWindow: manifest.duel.poolWindow });
+  record("world", { genesis: manifest.genesis, renewWindow: manifest.renewWindow, stockWindow: manifest.wilds.stockWindow, poolWindow: manifest.duel.poolWindow, deathMatchPoolWindow: manifest.deathMatch.poolWindow });
   record("fundingWalletAfterCreateWorld", { sats: kept.reduce((s, c) => s + c.value, 0), assets: kept.flatMap((c) => c.assets), heroAsset: world.assets.hero });
   record("coinsBefore", coins.map(view));
   assert.deepEqual(await coinsAt(url, [hex.encode(world.vault.pkScript)], true), []);
-  assert.deepEqual(coins.map(kindOf).sort(), ["lane", "pool", "pool", "stock", "stock"]);
+  assert.deepEqual(coins.map(kindOf).sort(), ["deathMatch", "deathMatch", "lane", "pool", "pool", "stock", "stock"]);
   assert.equal(dueRenewals(world, coins, now()).length, coins.length);
 });
 
@@ -121,12 +121,12 @@ test("without the key the server warns once, ready carries the warning, and no c
   assert.deepEqual((await worldCoins()).map(outpoint).sort(), before.map(outpoint).sort());
 });
 
-test("with the key the lane, stock and pool coins are renewed once to the same script, value and assets with a later expiry", async () => {
+test("with the key the lane, stock, Duel pool and DeathMatch pool coins are renewed once to the same script, value and assets with a later expiry", async () => {
   const before = await worldCoins();
   const s = await startServer(2_000, hex.encode(secret));
   const ready = await waitReady(s);
   const settled = () => s.lines.filter((l) => l.step === "renew" && typeof l.commitment === "string");
-  const lines = await waitFor("a renewal per coin", async () => new Set(settled().map((l) => l.coin)).size >= before.length && settled(), 300_000);
+  const lines = await waitFor("a renewal per coin", async () => new Set(settled().map((l) => l.coin)).size >= before.length && settled(), 420_000);
   const renewedAt = now();
   const commitments = new Set(lines.map((l) => String(l.commitment)));
   const renewed = await waitFor("the renewed coins listed and the old ones spent", async () => {

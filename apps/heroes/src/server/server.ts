@@ -53,6 +53,8 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const warnings = sign ? [] : [NOT_RENEWED];
   const renewRetry = new Grace(0, RENEW_RETRY_MS);
   const renewedAt = new Map<string, number>();
+  // Outpoints a session step or a renewal is spending: the keep and renew phases each pass over the other's.
+  const held = new Set<string>();
   let renewals: Promise<void> | undefined, stopping = false;
   const url = manifest.operator;
   const world = await openWorld(manifest, { operator: new RestArkProvider(url), indexer: new RestIndexerProvider(url) });
@@ -163,7 +165,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
 
   async function keepSessions() {
     const now = Date.now() / 1000;
-    const coins = coinLists(world);
+    const coins = coinLists(world, held);
     const found: { key: string; seen: Seen; step: Step }[] = [];
     const done = new Set<bigint>();
     for (const h of bySerial.values()) {
@@ -181,12 +183,21 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     const due = new Set(keepGrace.due(found.map((f) => f.key)));
     for (const { key, seen, step } of found.filter((f) => due.has(f.key))) {
       const serials = seen.heroes.map((x) => x.serial);
+      let claimed: string | undefined;
       try {
         const r = await withBeacon(world, seen, step, now);
+        const at = r.coin && outpoint(r.coin);
+        if (at && held.has(at)) {
+          log({ step: "keep", fn: r.fn, serials, skipped: "its coin is being renewed" });
+          continue;
+        }
+        if (at) held.add((claimed = at));
         for (const s of r.spends()) log({ step: "keep", fn: r.fn, serials, arkTxid: (await spend(world, s.legs, s.spec)).arkTxid });
       } catch (e) {
         keepGrace.refused(key);
         log({ step: "keep", fn: step.fn, serials, refused: msg(e) });
+      } finally {
+        if (claimed) held.delete(claimed);
       }
     }
   }
@@ -209,10 +220,20 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   async function renewOne(d: Due) {
     const at = outpoint(d.coin);
     const done = (o: Record<string, unknown>) => log({ step: "renew", kind: d.kind, coin: at, ...o });
+    if (held.has(at)) {
+      renewRetry.refused(at);
+      done({ skipped: "a session step is spending it" });
+      return;
+    }
+    held.add(at);
     await renewInBatch(world, renewal(world, d, sign!).legs).then((b) => {
       if (b.commitmentTxid) renewedAt.set(b.commitmentTxid, Date.now());
+      else held.delete(at);
       done(b.commitmentTxid ? { commitment: b.commitmentTxid } : { refused: b.error });
-    }, (e: unknown) => done({ refused: msg(e) }));
+    }, (e: unknown) => {
+      held.delete(at);
+      done({ refused: msg(e) });
+    });
     // A renewed coin can stay listed a moment, so it waits out the retry like a refused one.
     renewRetry.refused(at);
   }
@@ -222,9 +243,12 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (!sign || renewals) return;
     const t = Date.now();
     for (const [id, at] of renewedAt) if (t - at >= RENEWED_MS) renewedAt.delete(id);
-    const scripts = [...manifest.lanes.map((l) => l.script), hex.encode(world.wilds.pkScript), hex.encode(world.duel.pkScript)];
+    const scripts = [...manifest.lanes.map((l) => l.script), ...[world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript))];
+    const coins = await coinsAt(url, scripts, true);
+    // No step is under way here, so what is held is a renewed coin, kept from the keeper until it is no longer listed.
+    for (const at of held) if (!coins.some((c) => outpoint(c) === at)) held.delete(at);
     // ponytail: a coin from a batch this keeper made within the hour is skipped, so a world whose windows outlast a coin's life renews hourly, not every batch; the record is lost on restart.
-    const due = dueRenewals(world, await coinsAt(url, scripts, true), Math.floor(t / 1000), new Set(renewedAt.keys()));
+    const due = dueRenewals(world, coins, Math.floor(t / 1000), new Set(renewedAt.keys()));
     const open = new Set(renewRetry.due(due.map((d) => outpoint(d.coin))));
     const round = due.filter((d) => open.has(outpoint(d.coin)));
     // One at a time: five intents from one keeper in one batch timed out its tree signing on the regtest operator.

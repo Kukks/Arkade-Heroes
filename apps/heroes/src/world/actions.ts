@@ -6,13 +6,13 @@ import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packe
 import { heroOutput, p2tr } from "./address.ts";
 import type { Destination } from "./card.ts";
 import {
-  CARRIER, LANE_FLOOR, LEAD_MAX, LEAD_MIN, OFFER_FLOOR, bredEggSheet, bredEggState, breedRoll, cleared, damBred, eggSheet, eggState, entered, entryRoll,
+  CARRIER, ENTRY_SLACK, FUND_FLOOR, LANE_FLOOR, LEAD_MAX, LEAD_MIN, MAX_SESSION, OFFER_FLOOR, beforeRenewal, bredEggSheet, bredEggState, breedRoll, cleared, damBred, eggSheet, eggState, entered, entryRoll,
   hatched, hatchedBred, serialOf, sessionId, sireBred, transferred, type SessionTerms,
 } from "./kernel.ts";
 import { Action, BAG_KINDS, PURSE_CAP, attested, bumped, deposited, stashed, trained, unstashed, withdrawn, type Outpoint } from "./kernel.ts";
 import { assetsOf, held, type Coin, type Hero } from "./ledger.ts";
 import { SIG, type Leg, type ProofLeg, type Signer, type Spec } from "./tx.ts";
-import { assetArg, functionHash, type World } from "./world.ts";
+import { assetArg, functionHash, type Contract, type World } from "./world.ts";
 
 export { transferDigest } from "./kernel.ts";
 
@@ -148,6 +148,7 @@ export interface BreedTerms {
 export function breed(world: World, dam: Hero, sire: Hero, lane: Coin, b: BreedTerms): Spend {
   const l = laneAt(world, lane);
   if (dam.serial === sire.serial) throw new Error("distinct heroes");
+  for (const h of [dam, sire]) if (dueForRenewal(world, h.coin, Number(b.t + ENTRY_SLACK))) throw new RenewFirst(h.serial);
   if (b.fee !== l.breedPrice) throw new Error(`fee ${b.fee} is not lane ${l.id}'s breed price ${l.breedPrice}`);
   const damOut = BigInt(dam.coin.value) - b.fee - b.studFee - CARRIER;
   if (damOut < CARRIER) throw new RangeError("purse pays the breeding");
@@ -297,7 +298,26 @@ export function moduleStep(world: World, module: Leg, spec: Pick<Spec, "outputs"
 export const dueForRenewal = (world: { manifest: { renewWindow: number } }, c: Pick<Coin, "expiresAt">, nowSeconds: number): boolean =>
   c.expiresAt === undefined || c.expiresAt - nowSeconds < world.manifest.renewWindow;
 
+export class RenewFirst extends Error {
+  constructor(readonly serial: bigint) {
+    super("Renew this hero first");
+  }
+}
+
+/** Hero.beforeRenewal's bound for a session ending by `deadline`, checked before anything is signed. */
+export function checkEntryLife(world: { manifest: { renewWindow: number } }, hero: Pick<Hero, "serial" | "coin">, deadline: bigint): void {
+  const e = hero.coin.expiresAt;
+  if (e === undefined || !beforeRenewal(deadline, BigInt(world.manifest.renewWindow), BigInt(e))) throw new RenewFirst(hero.serial);
+}
+
+/** The latest session deadline `checkEntryLife` admits for this hero's coin; undefined while its expiry is unknown. */
+export const latestDeadline = (world: { manifest: { renewWindow: number } }, hero: Pick<Hero, "coin">): bigint | undefined =>
+  hero.coin.expiresAt === undefined ? undefined : BigInt(hero.coin.expiresAt) - MAX_SESSION - BigInt(world.manifest.renewWindow);
+
 const FLOOR_SLACK = 60;
+
+const fundNearFloor = (c: Pick<Coin, "expiresAt">, nowSeconds: number): boolean =>
+  c.expiresAt === undefined || c.expiresAt - nowSeconds <= FUND_FLOOR + FLOOR_SLACK;
 
 /** An offer Offer.summon would refuse, or soon will: within OFFER_FLOOR plus a minute of expiry, or of unknown expiry. */
 export const offerNearFloor = (c: Pick<Coin, "expiresAt">, nowSeconds: number): boolean =>
@@ -327,26 +347,36 @@ export function purseFunding(world: World, hero: Hero, amount: bigint): { addres
   return { address: world.fund(hero.sheet.ownerKey as Uint8Array).address, amount };
 }
 
-/** What a deposit or stash signature names for `fund`: the outpoint of the checkpoint that input 1 spends. */
-export function fundOutpoint(world: World, hero: Hero, fund: Pick<Coin, "txid" | "vout" | "value">): Outpoint {
-  const contract = world.fund(hero.sheet.ownerKey as Uint8Array);
-  const { tapLeafScript } = contract.vtxoScript.functionByName("deposit")!;
-  const { checkpoints: [checkpoint] } = buildOffchainTx([{ txid: fund.txid, vout: fund.vout, value: fund.value, tapLeafScript, tapTree: contract.tapTree }],
-    [{ script: contract.pkScript, amount: BigInt(fund.value) }], world.client.checkpoint);
+/** The outpoint of the checkpoint through which `fn` spends `coin`: what `tx.inputs[i].outpoint` reads. */
+function checkpointOutpoint(world: World, contract: Contract, fn: string, coin: Pick<Coin, "txid" | "vout" | "value">): Outpoint {
+  const { tapLeafScript } = contract.vtxoScript.functionByName(fn)!;
+  const { checkpoints: [checkpoint] } = buildOffchainTx([{ txid: coin.txid, vout: coin.vout, value: coin.value, tapLeafScript, tapTree: contract.tapTree }],
+    [{ script: contract.pkScript, amount: BigInt(coin.value) }], world.client.checkpoint);
   return { txid: hex.decode(checkpoint!.id).reverse(), vout: 0n };
 }
 
-export const deposit = (world: World, hero: Hero, d: { fund: Coin; notAfter: bigint; sig: Uint8Array }): Spend => ({
-  legs: [
-    heroLeg(world, hero, "act", actArgs(hero, Action.DEPOSIT, { notAfter: d.notAfter, sig: d.sig })),
-    { coin: d.fund, contract: world.fund(hero.sheet.ownerKey as Uint8Array), fn: "deposit", args: [BigInt(hero.slot)] },
-  ],
-  spec: {
-    outputs: [heroContinuation(world, hero, BigInt(hero.coin.value) + BigInt(d.fund.value))],
-    assets: keptAssets([hero]),
-    packets: records({ sheet: hero.sheet, state: deposited(hero.state) }),
-  },
-});
+/** What a deposit or stash signature names for `fund`: the outpoint of the checkpoint that input 1 spends. */
+export const fundOutpoint = (world: World, hero: Hero, fund: Pick<Coin, "txid" | "vout" | "value">): Outpoint =>
+  checkpointOutpoint(world, world.fund(hero.sheet.ownerKey as Uint8Array), "deposit", fund);
+
+/** What an attest signature names for the reader. */
+export const readerOutpoint = (world: World, reader: Leg): Outpoint => checkpointOutpoint(world, reader.contract, reader.fn, reader.coin);
+
+export function deposit(world: World, hero: Hero, d: { fund: Coin; notAfter: bigint; sig: Uint8Array }, nowSeconds = Math.floor(Date.now() / 1000)): Spend {
+  if (d.fund.assets.length > 0) throw new Error("the Fund coin carries assets, which a deposit would not move: stash them");
+  if (fundNearFloor(d.fund, nowSeconds)) throw new RangeError("the Fund coin is too near its expiry");
+  return {
+    legs: [
+      heroLeg(world, hero, "act", actArgs(hero, Action.DEPOSIT, { notAfter: d.notAfter, sig: d.sig })),
+      { coin: d.fund, contract: world.fund(hero.sheet.ownerKey as Uint8Array), fn: "deposit", args: [BigInt(hero.slot)] },
+    ],
+    spec: {
+      outputs: [heroContinuation(world, hero, BigInt(hero.coin.value) + BigInt(d.fund.value))],
+      assets: keptAssets([hero]),
+      packets: records({ sheet: hero.sheet, state: deposited(hero.state) }),
+    },
+  };
+}
 
 export function withdraw(world: World, hero: Hero, w: { amount: bigint; toProgram: Uint8Array; notAfter: bigint; sig: Uint8Array }): Spend {
   const rest = BigInt(hero.coin.value) - w.amount;
@@ -385,9 +415,10 @@ export function stashFunding(world: World, hero: Hero, assetId: string, amount: 
 }
 
 /** Moves the one asset `fund` carries into the bag; the purse takes its sats. */
-export function stash(world: World, hero: Hero, s: { fund: Coin; notAfter: bigint; sig: Uint8Array }): Spend {
+export function stash(world: World, hero: Hero, s: { fund: Coin; notAfter: bigint; sig: Uint8Array }, nowSeconds = Math.floor(Date.now() / 1000)): Spend {
   const [unit, ...more] = s.fund.assets;
   if (!unit || more.length > 0) throw new Error("the Fund coin holds one asset");
+  if (fundNearFloor(s.fund, nowSeconds)) throw new RangeError("the Fund coin is too near its expiry");
   const kept = held(hero.coin, unit.assetId), amount = BigInt(unit.amount);
   return {
     legs: [
@@ -428,16 +459,19 @@ const RETIRE_FN = "retire";
 /** What a reader binds to: the script hash a hero's input carries while it attests. */
 export const attestHash = (world: World, serial: bigint): Uint8Array => functionHash(world.hero(serial), ATTEST_FN);
 
-/** The hero is input 0 and continues at output 0; the reader is input 1 and its outputs follow. */
-export const attest = (world: World, hero: Hero, reader: Leg, readerSpec: Pick<Spec, "outputs" | "assets">,
-  a: { notAfter: bigint; sig: Uint8Array }): Spend => ({
-  legs: [heroLeg(world, hero, ATTEST_FN, [BigInt(hero.slot), functionHash(reader.contract, reader.fn), 1n, a.notAfter, a.sig]), reader],
-  spec: {
-    outputs: [heroContinuation(world, hero), ...readerSpec.outputs],
-    assets: keptAssets([hero], 0, readerSpec.assets),
-    packets: records({ sheet: hero.sheet, state: attested(hero.state) }),
-  },
-});
+/** The hero is input 0 and continues at output 0; the reader is input 1 and its outputs follow; `a.sig` names `readerOutpoint`. */
+export function attest(world: World, hero: Hero, reader: Leg & { coin: Pick<Coin, "expiresAt"> }, readerSpec: Pick<Spec, "outputs" | "assets">,
+  a: { notAfter: bigint; sig: Uint8Array }, nowSeconds = Math.floor(Date.now() / 1000)): Spend {
+  if (dueForRenewal(world, reader.coin, nowSeconds)) throw new RangeError("the reader coin expires within the hero's renewal window");
+  return {
+    legs: [heroLeg(world, hero, ATTEST_FN, [BigInt(hero.slot), functionHash(reader.contract, reader.fn), 1n, a.notAfter, a.sig]), reader],
+    spec: {
+      outputs: [heroContinuation(world, hero), ...readerSpec.outputs],
+      assets: keptAssets([hero], 0, readerSpec.assets),
+      packets: records({ sheet: hero.sheet, state: attested(hero.state) }),
+    },
+  };
+}
 
 /** A plain exit: the hero's HERO units burn and its whole value goes to `payout`. */
 export function retire(world: World, hero: Hero, r: { payout: Uint8Array; notAfter: bigint; sig: Uint8Array }): Spend {

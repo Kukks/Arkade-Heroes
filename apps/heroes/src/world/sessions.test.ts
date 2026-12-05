@@ -12,17 +12,20 @@ import { gen0Genome } from "../engine/genome.ts";
 import { duelTerms, ran, revealed, type Pair } from "./duel.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
-import { MARGIN, nextStep, withPartner, type Seen } from "./sessions.ts";
+import { MARGIN, nextStep, withPartner, type Seen, type Step } from "./sessions.ts";
 import type { Stock } from "./wilds.ts";
 import type { World } from "./world.ts";
 
 const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/wilds.json", import.meta.url), "utf8"));
+const dm = JSON.parse(readFileSync(new URL("../../test/vm/testdata/death-match.json", import.meta.url), "utf8"));
 const RENEW = 43_200;
 const huntState = decode(State, hex.decode(f.won.state));
 const world = {
   manifest: { renewWindow: RENEW },
   wilds: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), huntState.sessionModule as Uint8Array) },
   duel: { pkScript: new Uint8Array(34).fill(6) },
+  deathMatch: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(dm.module)) },
+  assets: { hero: "" }, hero: () => ({}), heroScript: () => new Uint8Array(34),
 } as unknown as World;
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
@@ -94,10 +97,10 @@ test("a session of another module only ever gets abort; an idle hero and an egg 
 const START = 1_850_000_000n;
 const end = Number(START) + 3_600;
 const sid = K.sessionId(K.serialOf(0n, 1n), 4n);
-function duelist(minted: bigint, slot: number): Hero {
+function duelist(minted: bigint, slot: number, module = world.duel.pkScript.slice(2), death = 0n): Hero {
   const serial = K.serialOf(0n, minted);
   const state = K.entered({ ...K.eggState(serial, 0n), mode: Mode.IDLE }, {
-    module: world.duel.pkScript.slice(2), stake: 0n, death: 0n, energy: 0n, length: 3_600n, terms: new Uint8Array(32),
+    module, stake: 0n, death, energy: 0n, length: 3_600n, terms: new Uint8Array(32),
     t: START, value: 330n, seq: 1n, sessionNonce: 4n, sessionId: sid, partner: K.serialOf(0n, 3n - minted),
   });
   const sheet = { ...K.eggSheet(serial, new Uint8Array(32), new Uint8Array(32)), genome: gen0Genome(sha256(Uint8Array.of(Number(minted)))) };
@@ -170,4 +173,53 @@ test("a partner joins its hero in slot order only while they share the session",
   assert.deepEqual(await withPartner(world, challenger, known({ ...acceptor, state: K.cleared(acceptor.state) })), [challenger]);
   assert.deepEqual(await withPartner(world, challenger, known({ ...acceptor, state: { ...acceptor.state, sessionId: new Uint8Array(12) } })), [challenger]);
   assert.deepEqual(await withPartner(world, hunter, () => assert.fail("a hunter has no partner")), [hunter]);
+});
+
+test("the session keeper steps a death match as it steps a duel, instead of leaving it to the abort at its deadline", () => {
+  const step = (module: Uint8Array<ArrayBuffer>, death: bigint, at: number) =>
+    nextStep(world, duel(full, { heroes: [duelist(1n, 0, module, death), duelist(2n, 1, module, death)] }), at)?.fn;
+  const match = world.deathMatch.pkScript.slice(2);
+  assert.deepEqual([step(world.duel.pkScript.slice(2), 0n, revealAt), step(match, 1n, revealAt), step(match, 1n, end + MARGIN)], ["beacon", "beacon", "abort"]);
+});
+
+const matchEnd = dm.t + dm.length;
+const matchPool = coin({ expiresAt: matchEnd + RENEW });
+const matchAt = timeOfRound(dm.round, EVMNET) + 2;
+const fighters = (s: { states: string[] }): Pair => [0, 1].map((i) => ({
+  serial: BigInt(dm.heroes[i].serial), slot: i, coin: coin({ value: dm.value, expiresAt: matchEnd + 2 * RENEW }),
+  sheet: decode(Sheet, hex.decode(dm.heroes[i].sheet)), state: decode(State, hex.decode(s.states[i]!)),
+})) as unknown as Pair;
+const match = (s: { states: string[] }, rolls: string[], over: Partial<Seen> = {}): Seen =>
+  ({ heroes: fighters(s), rolls: rolls.map((r) => hex.decode(r)), stock: [], pool: [matchPool], ...over });
+const sent = (s: Step | undefined) =>
+  s && "spends" in s ? s.spends().map(({ legs }) => [legs[0]!.fn, legs[0]!.contract === world.deathMatch && legs[0]!.coin === matchPool, legs.length]) : s;
+const burials = Object.values(dm.burials) as { states: string[]; revealed: string[]; before: string[]; decided: string[] }[];
+
+test("a death match waits for its round, asks for the beacon, then reveals, runs until decided and buries, each step one spend of the pair", () => {
+  const { reveal } = dm;
+  assert.equal(nextStep(world, match(reveal, reveal.rolls), matchAt - 1), undefined);
+  assert.deepEqual(nextStep(world, match(reveal, reveal.rolls), matchAt), { fn: "beacon", round: dm.round });
+  assert.deepEqual(sent(nextStep(world, match(reveal, reveal.rolls, { beacon: hex.decode(dm.signature) }), matchAt)), [["reveal", true, 3]]);
+  for (const b of burials) {
+    for (const [rolls, fn] of [[b.revealed, "run"], [b.before, "run"], [b.decided, "bury"]] as const) {
+      const step = nextStep(world, match(b, rolls), matchAt + 60);
+      assert.ok(step && step.fn !== "beacon");
+      assert.deepEqual(step.heroes, fighters(b));
+      assert.deepEqual(sent(step), [[fn, true, 3]]);
+    }
+  }
+  assert.equal(nextStep(world, match(reveal, reveal.rolls, { pool: [coin({ expiresAt: matchEnd + RENEW - 1 })] }), matchAt), undefined);
+});
+
+test("a death match forfeits an acceptor outside the challenger's range from the start; past its deadline both heroes are aborted; renewal due aborts only what cannot settle", () => {
+  assert.deepEqual(sent(nextStep(world, match(dm.forfeit, dm.forfeit.rolls), dm.t)), [["forfeit", true, 3]]);
+  const lapsed = nextStep(world, match(dm.reveal, dm.reveal.rolls), matchEnd + MARGIN);
+  assert.ok(lapsed?.fn === "abort");
+  assert.deepEqual(lapsed.heroes, fighters(dm.reveal));
+  const renewing = (s: { states: string[] }) => {
+    const [a, b] = fighters(s);
+    return [a, { ...b, coin: coin({ expiresAt: matchAt - 10 + RENEW }) }];
+  };
+  assert.equal(nextStep(world, match(dm.reveal, dm.reveal.rolls, { heroes: renewing(dm.reveal) }), matchAt - 1)?.fn, "abort");
+  assert.equal(nextStep(world, match(burials[0]!, burials[0]!.decided, { heroes: renewing(burials[0]!) }), matchAt)?.fn, "bury", "a settling step comes first");
 });

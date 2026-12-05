@@ -73,7 +73,7 @@ func TestHeroEnter(t *testing.T) {
 		sign(c, p, s.NotAfter)
 		c.outStates[0] = patch(c.outStates[0], 92, le(heroValue-amount, 8)...)
 	}
-	renewal := s.T + s.Terms.Length + heroRenewWindow
+	renewal := s.T + s.Terms.Length + maxSession + heroRenewWindow
 	w.runHero(t, start, []heroRow{
 		{"E1", "fixture's solo entry", nil, "", nil},
 		{"E2", "bag asset stays on the hero", func(c *heroCase) {
@@ -106,9 +106,9 @@ func TestHeroEnter(t *testing.T) {
 		{"E13", "spend exactly full energy", func(c *heroCase) { energy(c, 100, 100) }, "", nil},
 		{"E14", "energy one above the mid-recharge balance", func(c *heroCase) { energy(c, 7, 8) }, "enough energy", nil},
 		{"E15", "spend exactly the mid-recharge balance", func(c *heroCase) { energy(c, 7, 7) }, "", nil},
-		{"E16", "length one above the cap", func(c *heroCase) { setInt(t, c, "length", 604801) }, "session within the cap", nil},
-		{"E17", "session ends exactly when the renewal window opens", func(c *heroCase) { c.expiry = renewal }, "", nil},
-		{"E18", "session ends one second into the renewal window", func(c *heroCase) { c.expiry = renewal - 1 }, "session ends before the renewal window", nil},
+		{"E16", "length one above the cap", func(c *heroCase) { setInt(t, c, "length", maxSession+1) }, "session within the cap", nil},
+		{"E17", "the coin lives exactly MAX_SESSION and the renewal window past the deadline", func(c *heroCase) { c.expiry = renewal }, "", nil},
+		{"E18", "one second less", func(c *heroCase) { c.expiry = renewal - 1 }, "session ends before the renewal window", nil},
 		{"E19", "sheet changed by one byte", func(c *heroCase) { c.outSheets[0] = flip(c.outSheets[0], 72) }, "sheet pinned", nil},
 		{"E20", "state changed by one byte", func(c *heroCase) { c.outStates[0] = flip(c.outStates[0], 8) }, "state pinned", nil},
 		{"E21", "roll changed by one byte", func(c *heroCase) { c.outRolls[0] = flip(c.outRolls[0], 10) }, "roll pinned", nil},
@@ -229,7 +229,7 @@ func TestHeroEngage(t *testing.T) {
 			partnerState(c, 12, le(s.T-(s.Terms.Energy-1)*360, 4)...)
 		}, "enough energy", nil},
 		{"G17", "lead expires too soon", func(c *heroCase) {
-			c.expiry = s.T + s.Terms.Length + heroRenewWindow - 1
+			c.expiry = s.T + s.Terms.Length + maxSession + heroRenewWindow - 1
 		}, "session ends before the renewal window", nil},
 		{"G18", "lookalike register proof", func(c *heroCase) { c.proof, c.message = true, register }, "not in a proof", nil},
 		{"G19", "orderer already in a session", func(c *heroCase) { c.states[0] = patch(c.states[0], 31, 2) }, "hero idle", nil},
@@ -287,7 +287,7 @@ func TestHeroFollow(t *testing.T) {
 	w.runHero(t, start, []heroRow{
 		{"F1", "fixture's follower consents", nil, "", nil},
 		{"F2", "acceptor expires too soon", func(c *heroCase) {
-			c.expiry = s.T + s.Terms.Length + heroRenewWindow - 1
+			c.expiry = s.T + s.Terms.Length + maxSession + heroRenewWindow - 1
 		}, "session ends before the renewal window", nil},
 		{"F3", "a different lead function", func(c *heroCase) {
 			c.lead[0].Function, c.lead[0].Witness = "pending", nil

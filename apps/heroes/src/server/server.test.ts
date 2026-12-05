@@ -25,6 +25,8 @@ import { start } from "./server.ts";
 const realFetch = globalThis.fetch;
 const GRACE_MS = 5_000;
 const DRAND = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8")) as { round: number; signature: string };
+// A duel started at the vector's round must still fit the session cap, so these tests run at that round, not today.
+const AT_ROUND = (timeOfRound(DRAND.round, EVMNET) + 60) * 1000;
 
 interface Vtxo {
   readonly outpoint: { readonly txid: string; readonly vout: number };
@@ -169,6 +171,7 @@ async function operator(t: TestContext) {
     if (u.origin === url && init?.method === "POST" && u.pathname === "/v1/batch/registerIntent") {
       requests.push({ kind: "intent", url: u });
       intents.push(Transaction.fromPSBT(base64.decode((JSON.parse(String(init.body)) as { intent: { proof: string } }).intent.proof)));
+      await before.get("intent")?.();
       return new Response("no batch in this test", { status: 400 });
     }
     unexpected.push(`${init?.method ?? "GET"} ${u.href}`);
@@ -557,7 +560,7 @@ test("a session past its deadline is aborted a page's grace after the server fin
 });
 
 test("each tick decides every session once: a duel's pair is revealed in one step with its round's beacon, beside another session's abort", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  t.mock.timers.enable({ apis: ["Date"], now: AT_ROUND });
   const f = await operator(t);
   f.relay.body = DRAND;
   const now = nowSeconds();
@@ -581,5 +584,80 @@ test("each tick decides every session once: a duel's pair is revealed in one ste
   assert.deepEqual(f.logs.filter((l) => l.step === "keep" && l.arkTxid).map((l) => l.fn).sort(), ["abort", "reveal"]);
   assert.deepEqual(f.submitted.map((s) => s.spent.join(" ")).sort(), [[pool, ...pair].map(outpointOf).join(" "), outpointOf(alone!)].sort());
   assert.ok(f.requests.some((r) => r.kind === "relay" && r.url.pathname.endsWith(`/public/${DRAND.round}`)));
+  assert.deepEqual(f.unexpected, []);
+});
+
+function gate() {
+  let open = () => {};
+  const closed = new Promise<void>((r) => { open = () => r(); });
+  return { closed, open: () => open() };
+}
+
+/** A duel's pair due for its reveal, and two pool coins of one batch, so of one expiry, in the pool window: the renewal (soonest first) and the keeper (longest-lived first) both take the first listed. */
+function revealing(f: Awaited<ReturnType<typeof operator>>) {
+  f.relay.body = DRAND;
+  const now = nowSeconds();
+  const [a, b] = [serialOf(0n, 2n), serialOf(0n, 3n)];
+  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
+    module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
+  });
+  const pair = f.session([duelist(a, b), duelist(b, a)], [entryRoll(a, 0, duelTerms(0, 0xffff_ffff)), entryRoll(b, 1, new Uint8Array(32))], 41);
+  const [first, second] = [42, 43].map((seed) => f.add(paying(f.world.duel.pkScript, CARRIER, seed), { expiresAt: String(now + 60_000) })) as [Vtxo, Vtxo];
+  return { pair, first, second };
+}
+const renewed = (f: Awaited<ReturnType<typeof operator>>) => f.intents.map((p) => `${hex.encode(p.getInput(1).txid!)}:${p.getInput(1).index}`);
+
+test("a renewal and a session step never hold one pool coin: the reveal leads with another, and the renewal round passes over the coin the reveal is spending", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: AT_ROUND });
+  const intent = gate(), submit = gate();
+  // Registered before the server's stop, so a failing run still lets the tick it waits on finish.
+  t.after(() => { intent.open(); submit.open(); });
+  const f = await operator(t);
+  const { pair, first, second } = revealing(f);
+  f.before.set("intent", () => intent.closed);
+  f.before.set("submit", () => submit.closed);
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  await until("the first coin's renewal in flight", () => f.intents.length === 1);
+  t.mock.timers.tick(GRACE_MS);
+  await until("the reveal sent", () => f.submitted.length === 1);
+  intent.open();
+  await until("the renewal round past the coin the reveal holds", () => f.logs.some((l) => l.step === "renew" && l.coin === outpointOf(second) && l.skipped));
+  submit.open();
+  await until("the reveal accepted", () => f.logs.some((l) => l.step === "keep" && l.arkTxid));
+  t.mock.timers.tick(60_000);
+  await until("the refused renewal retried a minute on, its coin no longer held", () => renewed(f).length === 2);
+  await f.stop();
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[second, ...pair].map(outpointOf)]);
+  assert.deepEqual(renewed(f), [outpointOf(first), outpointOf(first)]);
+  assert.deepEqual(f.logs.filter((l) => l.step === "keep" && (l.refused || l.skipped)), []);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("a pool coin the renewal round takes while the keeper waits on the beacon is passed over: the step is skipped, not refused, and leads with another coin", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: AT_ROUND });
+  const lane = gate(), pool = gate(), relay = gate();
+  t.after(() => { lane.open(); pool.open(); relay.open(); });
+  const f = await operator(t);
+  const { pair, first, second } = revealing(f);
+  delete f.lanes[0]!.expiresAt;
+  const intents = [lane.closed, pool.closed];
+  f.before.set("intent", () => intents.shift());
+  f.before.set("relay", () => relay.closed);
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  await until("the lane's renewal in flight", () => f.intents.length === 1);
+  t.mock.timers.tick(GRACE_MS);
+  await until("the keeper waiting on the beacon", () => f.count("relay") > 0);
+  lane.open();
+  await until("the renewal holding the coin the keeper chose", () => f.intents.length === 2);
+  relay.open();
+  await until("the reveal accepted", () => f.logs.some((l) => l.step === "keep" && l.arkTxid));
+  pool.open();
+  await f.stop();
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[second, ...pair].map(outpointOf)]);
+  assert.deepEqual(renewed(f).slice(0, 2), [outpointOf(f.lanes[0]!), outpointOf(first)]);
+  assert.deepEqual(f.logs.filter((l) => l.step === "keep" && (l.refused || l.skipped)).map((l) => [l.fn, l.skipped]), [["reveal", "its coin is being renewed"]]);
   assert.deepEqual(f.unexpected, []);
 });

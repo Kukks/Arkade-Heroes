@@ -68,9 +68,9 @@ test("a hero attests to a reader and retires to its owner's wallet through the o
   const reader = world.client.contract(arkade.programFromArtifact(readerArtifact), { attestHash: A.attestHash(world, hero.serial), minXp: 0n });
   let readerCoin = await coin(url, await wallet.send({ address: reader.address, amount: 2_000 }), 0);
   assert.equal(readerCoin.script, hex.encode(reader.pkScript));
-  const attest = (h: Hero, c: Coin, sig: Uint8Array) => A.attest(world, h, { coin: c, contract: reader, fn: "admit", args: [0n] },
-    { outputs: [{ script: reader.pkScript, amount: BigInt(c.value) }] }, { notAfter, sig });
-  const attestSig = sign(K.attestDigest({ ...target(hero), readerHash: functionHash(reader, "admit") }));
+  const leg = (c: Coin) => ({ coin: c, contract: reader, fn: "admit", args: [0n] });
+  const attest = (h: Hero, c: Coin, sig: Uint8Array) => A.attest(world, h, leg(c), { outputs: [{ script: reader.pkScript, amount: BigInt(c.value) }] }, { notAfter, sig });
+  const attestSig = sign(K.attestDigest({ ...target(hero), readerHash: functionHash(reader, "admit"), reader: A.readerOutpoint(world, leg(readerCoin)) }));
 
   const before = hero;
   const attested = attest(hero, readerCoin, attestSig);

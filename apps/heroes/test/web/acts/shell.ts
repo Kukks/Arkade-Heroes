@@ -13,7 +13,7 @@ import { LONG, NARROW, SHORT, WIDE, label, text, type Act } from "../kit.ts";
 export const server = true;
 
 const heading = (name: string) => (p: Page) => p.getByRole("heading", { name, exact: true });
-const headstone = (p: Page) => p.getByTestId("headstone");
+const grave = (p: Page) => p.getByTestId("grave").getByText("The ledger shows no death or retirement for this hero, so it has no headstone.");
 
 const act: Act = async (kit) => {
   const a = await kit.player("A");
@@ -84,9 +84,9 @@ const act: Act = async (kit) => {
     ["/arena?mode=death", "arena-death", "Play", heading("Death match")],
     ["/breed", "breed", "Play", heading("Breed")],
     ["/graveyard", "graveyard", "Play", heading("Graveyard")],
-    [`/grave/${none}`, "grave", "Play", headstone],
+    [`/grave/${none}`, "grave", "Play", grave],
     [`/hero/${serial}`, "hero-hunting", "Roster", heading("Sixteen loci")],
-    [`/hero/${none}`, "hero-no-coin", "Roster", headstone],
+    [`/hero/${none}`, "hero-no-coin", "Roster", grave],
     [fight, `fight-${ROUND_CAP}-rounds`, "Play", heading("Fight replay")],
     ["/gallery", "gallery", "Roster", heading("Hero gallery")],
   ];

@@ -132,7 +132,7 @@ const fixture = {
   summon: {
     laneId: lane.laneId.toString(), seqSupply: lane.seqSupply.toString(), seqNow: lane.seqNow.toString(),
     gen0Now: lane.gen0Now.toString(), price: lane.price.toString(), carrier: K.CARRIER.toString(),
-    leadMin: K.LEAD_MIN, leadMax: K.LEAD_MAX, laneFloor: K.LANE_FLOOR, offerFloor: K.OFFER_FLOOR, round: lane.round.toString(), serial: summoned.toString(),
+    leadMin: K.LEAD_MIN, leadMax: K.LEAD_MAX, laneFloor: K.LANE_FLOOR, offerFloor: K.OFFER_FLOOR, fundFloor: K.FUND_FLOOR, round: lane.round.toString(), serial: summoned.toString(),
     card: hex(card(who.buyer)),
     egg: rec(K.eggSheet(summoned, who.buyer.pub, who.buyer.program), K.eggState(summoned, lane.round)),
   },

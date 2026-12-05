@@ -1,0 +1,10 @@
+.outings { list-style: none; margin: .8rem 0 .4rem; padding: 0 0 0 1.1rem; border-left: 1px solid var(--line); display: grid; gap: 1rem; }
+.outings li { position: relative; }
+.outings li::before {
+    content: ""; position: absolute; left: calc(-1.1rem - 5px); top: .5rem;
+    width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg-2);
+}
+.outings li.won::before { background: var(--ok); border-color: var(--ok); }
+.outings li.lost::before { background: var(--danger); border-color: var(--danger); }
+.outings p { margin: 0; }
+.outing-meta { display: flex; flex-wrap: wrap; gap: .15rem 1rem; margin-top: .2rem; font-family: var(--font-hud); font-size: .72rem; color: var(--muted); }

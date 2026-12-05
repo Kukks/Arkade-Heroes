@@ -23,8 +23,8 @@ import { keySigner, providers } from "../../tools/regtest.ts";
 import { compile, refused, weighed, type Compiled } from "./lib/ark.ts";
 import { evidenceDir, fundedWallet, runId, sleep, stack, waitFor, type FundedWallet } from "./lib/env.ts";
 
-// Longer than a coin lives on this operator, so a fresh egg is already due for renewal; no step here runs a session.
-const RENEW_WINDOW = 86_400;
+// A coin on this operator lives 86,016 s: a fresh hero breeds in its first ten minutes and its egg is due after them; no step here runs a session.
+const RENEW_WINDOW = 86_016 - 600;
 // Four summons and two breedings: the second breeding takes the last SEQ unit.
 const SEQ_SUPPLY = 6n;
 const STUD_FEE = 1_000n;
@@ -114,6 +114,7 @@ test("after its round, the bred egg read from the ledger hatches through hatch w
 
 test("the stud egg renews in a batch with its roll record kept, and the renewed coin reads back with it", async () => {
   const egg = bred2.egg;
+  await sleep(Math.max(0, egg.coin.expiresAt! - RENEW_WINDOW + 2 - Number(now())) * 1_000);
   assert.ok(A.dueForRenewal(world, egg.coin, Number(now())), `egg expires at ${egg.coin.expiresAt}, the window is ${RENEW_WINDOW}`);
   const r = A.renewHero(world, egg, keySigner(a.priv));
   const batch = await renewInBatch(world, r.legs, r.packets);

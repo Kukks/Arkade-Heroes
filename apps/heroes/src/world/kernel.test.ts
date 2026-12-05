@@ -144,10 +144,11 @@ const layout = (code: bigint, ...params: Uint8Array[]) =>
 test("the attest and retire digests agree with the VM fixture and their signed field layout", () => {
   const { attest, retire, migrate } = attestRetire;
   const readerHash = hex.decode(attest.readerHash), destination = hex.decode(migrate.destination);
+  const reader = { txid: hex.decode(attest.reader.txid), vout: BigInt(attest.reader.vout) };
   const payout = hex.decode(attestRetire.payout), none = new Uint8Array(32);
   assert.deepEqual(payout, hex.decode(fixture.keys.owner.program));
   for (const [name, actual, expected, digest] of [
-    ["attest", K.attestDigest({ ...at, readerHash }), layout(8n, readerHash), attest.digest],
+    ["attest", K.attestDigest({ ...at, readerHash, reader }), layout(8n, readerHash, reader.txid, le(reader.vout, 4)), attest.digest],
     ["retire", K.retireDigest({ ...at, destination: none, payout }), layout(9n, none, payout), retire.digest],
     ["migrate", K.retireDigest({ ...at, destination, payout }), layout(9n, destination, payout), migrate.digest],
   ] as const) {
