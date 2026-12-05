@@ -6,10 +6,11 @@ import { CARRIER, breedDigest, studDigest } from "../../world/kernel.ts";
 import { coin, laneCoin, type Hero } from "../../world/ledger.ts";
 import { checkStud, decodeStud, encodeStud, offerStud, signBreed, type SignedStud } from "../../world/stud.ts";
 import { spend, type Signer } from "../../world/tx.ts";
+import type { Lane } from "../../world/manifest.ts";
 import type { World } from "../../world/world.ts";
 import { listStuds, postStud } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
-import { isEgg, nowSeconds, roundOf } from "../game.ts";
+import { NO_BREED, isEgg, nowSeconds, roundOf } from "../game.ts";
 import { nextAction } from "../modules.ts";
 import { amountOf, anyClaimed, purseOf } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
@@ -57,11 +58,21 @@ const Line = ({ s }: { s: Status }) =>
   <p className="status-line" role={s.tone === "bad" ? "alert" : "status"}><span className={`dot ${s.tone}`} />{s.text}</p>;
 
 export function Breed(_: { route: string }) {
+  const lane = useGame().lane;
+  return lane ? <Breeding lane={lane} /> : (
+    <div className="breed">
+      <header className="page-head"><h1>Breed</h1></header>
+      <p className="muted">{NO_BREED}</p>
+    </div>
+  );
+}
+
+function Breeding({ lane: open }: { lane: Lane }) {
   const game = useGame();
   const { world, player } = game;
   const snap = useSnapshot(game);
   const now = useNow();
-  const fee = game.lane.breedPrice;
+  const fee = open.breedPrice;
   const [board, setBoard] = useState<Board | null>(null);
   const [reads, setReads] = useState(0);
   const [damPick, setDam] = useState("");
@@ -108,7 +119,7 @@ export function Breed(_: { route: string }) {
     setBusy(true);
     setStatus({ tone: "wait", text: "Reading the ledger…" });
     try {
-      const [d, s, lane] = await Promise.all([heroBySerial(world, p.dam.serial), heroBySerial(world, p.sire.serial), laneCoin(world, game.lane.id)]);
+      const [d, s, lane] = await Promise.all([heroBySerial(world, p.dam.serial), heroBySerial(world, p.sire.serial), laneCoin(world, open.id)]);
       if (!d || !ownedBy(d, player.key)) return setStatus({ tone: "bad", text: `${label(p.dam.serial)} is no longer in your wallet.` });
       if (!s || (!p.stud && !ownedBy(s, player.key))) return setStatus({ tone: "bad", text: `${label(p.sire.serial)} is no longer ${p.stud ? "on the ledger" : "in your wallet"}.` });
       const live: Pair = { dam: d, sire: s, ...(p.stud && { stud: p.stud }) };
@@ -133,7 +144,7 @@ export function Breed(_: { route: string }) {
       setSheet(null);
       return setStatus({ tone: "bad", text: `Round ${b.round} is too close now. Open the sheet again for a later round.` });
     }
-    const lane = await laneCoin(world, game.lane.id);
+    const lane = await laneCoin(world, open.id);
     const terms = await signBreed(world, b.pair.dam, b.pair.sire, lane,
       { t: BigInt(nowSeconds()), round: b.round, notAfter: b.notAfter, ...(b.pair.stud && { stud: b.pair.stud }) }, sign);
     const s = breed(world, b.pair.dam, b.pair.sire, lane, terms);

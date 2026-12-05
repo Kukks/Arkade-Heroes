@@ -3,7 +3,7 @@ export interface Witness {
   readonly sig: Uint8Array;
 }
 
-// The on-chain verify entrypoint takes (round: int, sig: bytes). Its witness lists
+// The script's verify entrypoint takes (round: int, sig: bytes). Its witness lists
 // the last parameter first: the 64-byte signature, then round as a minimal Script number.
 
 function encodeScriptNum(value: bigint): Uint8Array {

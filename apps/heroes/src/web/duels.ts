@@ -229,7 +229,7 @@ async function heroesIn(world: World, txid: string): Promise<Hero[]> {
     const serial = unitsAt(tx, world.assets.hero, vout), o = tx.getOutput(vout);
     if (serial === 0n || !o.script || o.amount === undefined) continue;
     out.push(await readHero(world, {
-      txid, vout, value: Number(o.amount), script: hex.encode(o.script), isSpent: true, arkTxId: "", expiresAt: undefined,
+      txid, vout, value: Number(o.amount), script: hex.encode(o.script), isSpent: true, isUnrolled: false, arkTxId: "", expiresAt: undefined,
       assets: [{ assetId: world.assets.hero, amount: String(serial) }], commitmentTxids: [],
     }));
   }

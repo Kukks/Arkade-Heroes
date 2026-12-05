@@ -6,6 +6,7 @@ import { Mode } from "@arkade/packet-state";
 import {
   cancelOffer, dueForRenewal, hatch, laneNearFloor, nextRound, offerFunding, offerNearFloor, renewHero, summon, transfer, transferDigest, type Spend,
 } from "../world/actions.ts";
+import type { ClosedLanes } from "../world/audit.ts";
 import type { Destination } from "../world/card.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coin, coinAt, coinsAt, heroesOf, laneCoin, type Coin, type Hero } from "../world/ledger.ts";
@@ -35,6 +36,8 @@ export interface Snapshot {
 
 export const POLL_MS = 3_000;
 const STALE_OFFER = "This payment is too close to expiring to summon with. Take your sats back, then pay again.";
+export const NO_LANE = "Every lane of this world is closed, so no hero can be summoned. Your heroes play on.";
+export const NO_BREED = "Every lane of this world is closed, so no egg can be bred. Your heroes play on.";
 const MAX_TRIES = 4;
 const BEACON_DELAY = 2;
 const RETRY_MS = 30_000, RETRY_MAX_MS = 600_000;
@@ -50,8 +53,9 @@ const bySerial = (a: Hero, b: Hero) => (a.serial < b.serial ? -1 : 1);
 
 /** Everything the player has in flight is read back from the ledger on each tick and finished from there. */
 export class Game {
-  readonly lane: Lane;
-  readonly cost: bigint;
+  /** The first lane not closed, which the page summons on; none when every lane is closed. */
+  readonly lane: Lane | undefined;
+  readonly cost: bigint | undefined;
   private snap: Snapshot = { heroes: [], offers: [], balance: null, recoverable: 0, loaded: false, refreshError: null, unlisted: [], problems: new Map() };
   private readonly listeners = new Set<() => void>();
   private readonly tries = new Map<string, number>();
@@ -68,12 +72,12 @@ export class Game {
   private ticking: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(readonly world: World, readonly player: Player, readonly dest: Destination, private readonly server: Promise<boolean>) {
-    const lane = world.manifest.lanes[0];
-    if (!lane) throw new Error("the world has no lane");
-    this.lane = lane;
-    this.cost = lane.price + CARRIER;
-    this.registration = new OfferRegistration(server, dest, lane.id);
+  constructor(readonly world: World, readonly player: Player, readonly dest: Destination, private readonly server: Promise<boolean>, readonly closed: ClosedLanes = new Set()) {
+    const [first] = world.manifest.lanes;
+    if (!first) throw new Error("the world has no lane");
+    this.lane = world.manifest.lanes.find((l) => !closed.has(l.id));
+    this.cost = this.lane ? this.lane.price + CARRIER : undefined;
+    this.registration = new OfferRegistration(server, dest, (this.lane ?? first).id);
   }
 
   get snapshot() { return this.snap; }
@@ -253,6 +257,7 @@ export class Game {
 
   /** Undefined while the lane coin is too near expiry to mint: no summon, and no try counted against the offer. */
   private async summonSpend(offer: Coin): Promise<Spend | undefined> {
+    if (!this.lane) return undefined;
     const lane = await laneCoin(this.world, this.lane.id);
     if (laneNearFloor(lane, nowSeconds())) return undefined;
     const latest = await fetchLatest();
@@ -267,6 +272,7 @@ export class Game {
 
   /** Pays the offer and returns after a tick that began after the payment; until the indexer lists it, the payment stays in `unlisted`. */
   async pay() {
+    if (!this.lane) throw new Error("every lane of this world is closed");
     const f = offerFunding(this.world, this.player, this.lane.id);
     const txid = await this.player.wallet.send({ address: f.address, amount: Number(f.amount) });
     this.set({ unlisted: [...this.snap.unlisted, txid] });

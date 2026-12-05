@@ -27,7 +27,7 @@ const world = await instantiate({
   wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400 }, deathMatch: { poolWindow: 68_400 },
 }, deps);
 const lane: Coin = {
-  txid: "00".repeat(32), vout: 0, value: 1_000, script: hex.encode(world.lane(0n).pkScript), isSpent: false, arkTxId: "", expiresAt: now + 86_400, commitmentTxids: [],
+  txid: "00".repeat(32), vout: 0, value: 1_000, script: hex.encode(world.lane(0n).pkScript), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: now + 86_400, commitmentTxids: [],
   assets: [[world.assets.heroCtrl, "1"], [world.assets.seq, "990"], [world.assets.gen0, "40"]].map(([assetId, amount]) => ({ assetId: assetId!, amount: amount! })),
 };
 const name = (s: bigint) => `#${s & 0xffffffffn}`;

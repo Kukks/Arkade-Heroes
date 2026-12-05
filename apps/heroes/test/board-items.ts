@@ -17,7 +17,7 @@ export function hero(minted: bigint, state: Readonly<Record<string, bigint>> = {
   const serial = K.serialOf(0n, minted);
   return {
     serial, slot: 0, sheet: K.eggSheet(serial, schnorr.getPublicKey(priv), key(9)), state: { ...K.eggState(serial, 0n), mode: Mode.IDLE, ...state },
-    coin: { txid: "00".repeat(32), vout: 0, value: 5_330, script: "", isSpent: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] },
+    coin: { txid: "00".repeat(32), vout: 0, value: 5_330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] },
   };
 }
 

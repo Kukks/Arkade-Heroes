@@ -45,7 +45,7 @@ test("the stock coin taken keeps the hunt within the hero's asset groups and is 
   const enough = Number(deadline) + 43_200;
   const hero = { state: { sessionExpiry: deadline }, coin: { assets: [{ assetId: "e0", amount: "1" }] } } as unknown as Pick<Hero, "state" | "coin">;
   const stock = (vout: number, expiresAt: number, foreign: number): Stock => ({
-    txid: "00".repeat(32), vout, value: 3_000, script: "", isSpent: false, arkTxId: "", expiresAt, commitmentTxids: [], trophy: 24n,
+    txid: "00".repeat(32), vout, value: 3_000, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt, commitmentTxids: [], trophy: 24n,
     assets: [{ assetId: "t0", amount: "24" }, ...Array.from({ length: foreign }, (_, i) => ({ assetId: `f${i}`, amount: "1" }))],
   });
   const clean = stock(0, enough, 0), later = stock(1, enough + 60, 0);
@@ -66,10 +66,21 @@ test("enterHunt refuses a hero whose coin ends before t plus the length, MAX_SES
   const bound = Number(t + length + K.MAX_SESSION) + 43_200;
   const hero = (expiresAt: number): Hero => ({
     serial, slot: 0, sheet: K.eggSheet(serial, key, key), state: { ...K.eggState(serial, 0n), mode: Mode.IDLE },
-    coin: { txid: "aa".repeat(32), vout: 0, value: 5_330, script: hex.encode(world.heroScript(serial)), isSpent: false, arkTxId: "", expiresAt, commitmentTxids: [],
+    coin: { txid: "aa".repeat(32), vout: 0, value: 5_330, script: hex.encode(world.heroScript(serial)), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt, commitmentTxids: [],
       assets: [{ assetId: world.assets.hero, amount: String(serial) }] },
   });
   const h = { element: 3, depth: 0, length, t, notAfter: t + 300n, sign: async () => new Uint8Array(64) };
   await assert.rejects(enterHunt(world, hero(bound - 1), h), (e) => e instanceof RenewFirst && e.serial === serial);
   assert.equal((await enterHunt(world, hero(bound), h)).legs[0]!.fn, "enter");
+});
+
+test("a stock coin the operator lists but will not spend is never taken for a hunt, however long it lives", () => {
+  const world = { manifest: { renewWindow: 43_200 } } as unknown as World;
+  const hero = { state: { sessionExpiry: 1_850_003_600n }, coin: { assets: [] } } as unknown as Pick<Hero, "state" | "coin">;
+  const stock = (vout: number, unspendable: boolean): Stock => ({
+    txid: "00".repeat(32), vout, value: 3_000, script: "", isSpent: false, isUnrolled: unspendable, arkTxId: "", expiresAt: 1_900_000_000 + vout, commitmentTxids: [],
+    trophy: 24n, assets: [{ assetId: "t0", amount: "24" }],
+  });
+  assert.equal(usableStock(world, [stock(0, false), stock(1, true)], hero, true, 3n)?.vout, 0);
+  assert.equal(usableStock(world, [stock(1, true)], hero, false, 0n), undefined);
 });

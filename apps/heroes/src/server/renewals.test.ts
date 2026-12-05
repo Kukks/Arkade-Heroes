@@ -24,7 +24,7 @@ const worldOf = async (renewWindow: number, deathMatchWindow?: number) => openWo
   [{ seqSupply: 2n, gen0: 2n, treasury: signer, price: 10_000n }], renewWindow, { trophy: "ab".repeat(32) + "0000", stockWindow: renewWindow + 7_200 }, undefined, deathMatchWindow), deps);
 const now = 1_800_000_000;
 const at = (script: string, left: number | undefined, isSpent = false): Coin => ({
-  txid: "aa".repeat(32), vout: 0, value: 330, script, isSpent, arkTxId: "", expiresAt: left === undefined ? undefined : now + left, assets: [], commitmentTxids: [],
+  txid: "aa".repeat(32), vout: 0, value: 330, script, isSpent, isUnrolled: false, arkTxId: "", expiresAt: left === undefined ? undefined : now + left, assets: [], commitmentTxids: [],
 });
 const vouts = (coins: Coin[]) => coins.map((c, vout) => ({ ...c, vout }));
 const control = (world: World, c: Coin): Coin => ({ ...c, assets: [{ assetId: world.assets.heroCtrl, amount: "1" }] });

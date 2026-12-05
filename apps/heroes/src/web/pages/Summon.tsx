@@ -75,7 +75,8 @@ export function Summon() {
   const eggs = snap.heroes.filter(isEgg);
   const hatched = snap.heroes.filter((h) => !isEgg(h) && seen.has(h.serial));
   const inFlight = paying || game.inFlight(snap);
-  const canPay = snap.balance !== null && snap.balance >= Number(game.cost);
+  const { lane, cost } = game;
+  const canPay = snap.balance !== null && snap.balance >= Number(cost);
 
   useEffect(() => {
     if (eggs.some((h) => !seen.has(h.serial))) setSeen(new Set([...seen, ...eggs.map((h) => h.serial)]));
@@ -120,19 +121,24 @@ export function Summon() {
           ))}
         </div>
       )}
-      {!inFlight && (
+      {game.world.manifest.lanes.filter((l) => game.closed.has(l.id)).map((l) => (
+        <p key={l.id.toString()} className="status-line" role="status">
+          <span className="dot bad" />The {sats(l.price)} lane is closed: it summons no more heroes.
+        </p>
+      ))}
+      {!inFlight && lane && cost !== undefined && (
         <section className="card narrow">
           <h2>Summon a hero</h2>
           <div className="kv">
-            <div><span>Price</span><b className="mono">{sats(game.lane.price)}</b></div>
+            <div><span>Price</span><b className="mono">{sats(lane.price)}</b></div>
             <div><span>Kept in the hero</span><b className="mono">{sats(330)}</b></div>
-            <div><span>Total</span><b className="mono" data-testid="total">{sats(game.cost)}</b></div>
+            <div><span>Total</span><b className="mono" data-testid="total">{sats(cost)}</b></div>
           </div>
           <p className="muted">You get an egg. It hatches from a public drand round about half a minute later.</p>
           {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
           <div className="btn-row">
             {canPay
-              ? <button type="button" className="btn primary" onClick={() => void pay()}>Pay {sats(game.cost)}</button>
+              ? <button type="button" className="btn primary" onClick={() => void pay()}>Pay {sats(cost)}</button>
               : <><p className="muted">Your balance does not cover it.</p><button type="button" className="btn" onClick={() => go("/wallet")}>Go to your wallet</button></>}
           </div>
         </section>

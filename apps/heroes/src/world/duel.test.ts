@@ -19,7 +19,7 @@ const world = {
   worldId: new Uint8Array(32).fill(1), duel: { pkScript: new Uint8Array(34).fill(2) }, deathMatch: { pkScript: new Uint8Array(34).fill(4) }, manifest: { renewWindow: 43_200 },
 } as unknown as World;
 const coin = (over: Partial<Coin> = {}): Coin => ({
-  txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [], ...over,
+  txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [], ...over,
 });
 const sid = K.sessionId(K.serialOf(0n, 1n), 4n);
 const ownerPriv = (minted: bigint) => sha256(Uint8Array.of(0x6b, Number(minted)));
@@ -175,6 +175,13 @@ test("a usable pool coin outlives the session by the renewal window and carries 
   assert.equal(usableDuelCoin(world, [coin({ vout: 3, expiresAt: undefined })], deadline), undefined);
   const later = coin({ vout: 4, expiresAt: enough + 60 });
   for (const order of [[...coins, later], [later, ...coins]]) assert.equal(usableDuelCoin(world, order, deadline)?.vout, 4);
+});
+
+test("a pool coin the operator lists but will not spend is never taken for a duel or a death match, however long it lives", () => {
+  const deadline = 1_850_003_600n;
+  const kept = coin({ vout: 0, expiresAt: Number(deadline) + 43_200 }), gone = coin({ vout: 1, expiresAt: Number(deadline) + 43_260, isUnrolled: true });
+  assert.equal(usableDuelCoin(world, [gone, kept], deadline)?.vout, 0);
+  assert.equal(usableDuelCoin(world, [gone], deadline), undefined);
 });
 
 test("the manifest requires a duel pool window covering the renewal window and the longest duel", () => {

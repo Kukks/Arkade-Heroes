@@ -38,8 +38,11 @@ function operatorSigned(world: World, tx: Transaction, i: number, what: string):
   }
 }
 
-/** Proves the publisher cannot mint heroes outside the lanes: throws naming the first check that fails. */
-export async function audit(world: World): Promise<void> {
+/** Ids of the lanes whose control coin can no longer be spent or renewed: they summon no more heroes, and the rest of the world plays on. */
+export type ClosedLanes = ReadonlySet<bigint>;
+
+/** Proves the publisher cannot mint heroes outside the lanes: throws naming the first check that fails, else returns the closed lanes. */
+export async function audit(world: World): Promise<ClosedLanes> {
   const { manifest: m, assets } = world;
   const url = m.operator;
   const lanes = new Set(m.lanes.map((l) => l.script));
@@ -87,14 +90,17 @@ export async function audit(world: World): Promise<void> {
     check(unitsAt(tx, assets.gen0, v) > 0n, 1, `vault ${v} holds no GEN0`);
   }
 
-  const now = await holders(url, assets.heroCtrl, "renewable");
+  // Swept coins and coins that can no longer be spent or renewed still hold their units where they sit, and no filter lists both without the spent ones.
+  const now = (await holders(url, assets.heroCtrl, "any")).filter((c) => !c.isSpent);
   const stray = now.find((c) => !lanes.has(c.script));
   check(stray === undefined, 4, `${stray?.txid}:${stray?.vout} at ${stray?.script}`);
   check(now.length === m.lanes.length && new Set(now.map((c) => c.script)).size === m.lanes.length, 4, `${now.length} coins for ${m.lanes.length} lanes`);
+  const closed: ClosedLanes = new Set(m.lanes.filter((l) => now.some((c) => c.script === l.script && c.isUnrolled)).map((l) => l.id));
 
   const trophy = asset.AssetId.fromString(m.wilds.trophy);
   const issued = Extension.fromTx(await virtualTx(url, hex.encode(trophy.txid))).getPackets().find((p) => p.type() === asset.Packet.PACKET_TYPE);
   const group = issued && asset.Packet.fromBytes(issued.serialize()).groups[trophy.groupIndex];
   check(group !== undefined, 5, `no asset group ${trophy.groupIndex}`);
   check(group.isIssuance() && group.controlAsset === null, 5, `issuance: ${group.isIssuance()}, control asset: ${group.controlAsset !== null}`);
+  return closed;
 }

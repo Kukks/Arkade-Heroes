@@ -127,7 +127,7 @@ const world = await instantiate({
   wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400 }, deathMatch: { poolWindow: 68_400 },
 }, deps);
 const coin = (script: Uint8Array, value: number, assets: Record<string, bigint>): Coin => ({
-  txid: "00".repeat(32), vout: 0, value, script: hex.encode(script), isSpent: false, arkTxId: "", expiresAt: 0, commitmentTxids: [],
+  txid: "00".repeat(32), vout: 0, value, script: hex.encode(script), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, commitmentTxids: [],
   assets: Object.entries(assets).map(([assetId, amount]) => ({ assetId, amount: String(amount) })),
 });
 const heroOf = (p: { sheet: RecordData; state: RecordData }, slot = 0, value = 5_330): Hero => {

@@ -179,7 +179,7 @@ export const duelCoins = async (world: World): Promise<Coin[]> =>
 /** A pool coin that outlives a session ending at `deadline` by the renewal window, as every step requires. */
 export function usableDuelCoin(world: World, coins: readonly Coin[], deadline: bigint): Coin | undefined {
   // ponytail: one pool coin leads one step at a time and every client takes the longest-lived usable one, so overlapping duels collide and one is refused; pick at random or retry the next coin.
-  return coins.filter((c) => c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + BigInt(world.manifest.renewWindow))
+  return coins.filter((c) => !c.isUnrolled && c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + BigInt(world.manifest.renewWindow))
     .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 

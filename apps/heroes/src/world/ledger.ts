@@ -10,10 +10,10 @@ export interface Coin {
   readonly value: number;
   readonly script: string;
   readonly isSpent: boolean;
+  readonly isUnrolled: boolean;
   readonly arkTxId: string;
   readonly expiresAt: number | undefined;
   readonly createdAt?: number | undefined;
-  readonly isUnrolled?: boolean;
   readonly assets: readonly { readonly assetId: string; readonly amount: string }[];
   readonly commitmentTxids: readonly string[];
 }
@@ -80,8 +80,8 @@ function toCoin(v: unknown): Coin | undefined {
     return undefined;
   }
   return {
-    txid, vout: Number(at.vout), value: Number(o.amount), script, isSpent: o.isSpent === true,
-    arkTxId, expiresAt: expiry(o.expiresAt), createdAt: expiry(o.createdAt), isUnrolled: o.isUnrolled === true,
+    txid, vout: Number(at.vout), value: Number(o.amount), script, isSpent: o.isSpent === true, isUnrolled: o.isUnrolled === true,
+    arkTxId, expiresAt: expiry(o.expiresAt), createdAt: expiry(o.createdAt),
     assets: list(o.assets, "assets").map((a) => {
       const x = obj(a, "asset");
       return { assetId: String(x.assetId), amount: String(x.amount) };
@@ -120,9 +120,9 @@ export async function coinsAt(url: string, scripts: readonly string[], spendable
 export const coinAt = async (url: string, txid: string, vout: number): Promise<Coin | undefined> =>
   (await vtxos(url, `outpoints=${txid}:${vout}`)).find((c) => c.txid === txid && c.vout === vout);
 
-/** Unspent coins holding an asset, wherever they sit; a swept coin is renewable but not spendable. */
-export const holders = (url: string, assetId: string, only: "spendable" | "renewable" = "spendable"): Promise<Coin[]> =>
-  vtxos(url, `assetIds=${assetId}&${only}Only=true`);
+/** Coins holding an asset, wherever they sit: the spendable ones, or `any` the indexer lists, spent ones included. */
+export const holders = (url: string, assetId: string, only: "spendable" | "any" = "spendable"): Promise<Coin[]> =>
+  vtxos(url, only === "any" ? `assetIds=${assetId}` : `assetIds=${assetId}&spendableOnly=true`);
 
 /** A coin just created: the indexer lists it a moment after the operator accepts its transaction. */
 export async function coin(url: string, txid: string, vout: number): Promise<Coin> {

@@ -206,9 +206,9 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (laneSpendsPending) laneSpendsPending = (await pending(url, { assetId: world.assets.heroCtrl })).length > 0;
     if (!laneSpendsPending && !audited && Date.now() >= nextAudit) {
       try {
-        await audit(world);
+        const closed = await audit(world);
         audited = true;
-        log({ step: "audit", passed: true });
+        log({ step: "audit", passed: true, ...(closed.size > 0 && { closed: [...closed] }) });
       } catch (e) {
         auditError = msg(e);
         nextAudit = Date.now() + AUDIT_RETRY_MS;

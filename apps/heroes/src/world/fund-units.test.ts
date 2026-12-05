@@ -29,7 +29,7 @@ const coin = (script: Uint8Array, value: number, assets: [string, bigint][]): Co
   prev.addOutput({ script, amount: BigInt(value) });
   prevs.set(prev.id, base64.encode(prev.toPSBT()));
   return {
-    txid: prev.id, vout: 0, value, script: hex.encode(script), isSpent: false, arkTxId: "", expiresAt: undefined, commitmentTxids: [],
+    txid: prev.id, vout: 0, value, script: hex.encode(script), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, commitmentTxids: [],
     assets: assets.map(([assetId, n]) => ({ assetId, amount: String(n) })),
   };
 };

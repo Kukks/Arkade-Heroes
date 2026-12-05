@@ -45,7 +45,7 @@ function hero(state: Partial<RecordData>, coin: Partial<Coin> = {}): Hero {
   const serial = serialOf(0n, 4n);
   return {
     serial, slot: 0, sheet: eggSheet(serial, KEY, KEY), state: { ...eggState(serial, 0n), mode: Mode.IDLE, ...state },
-    coin: { txid: "aa".repeat(32), vout: 0, value: 330, script: "", isSpent: false, arkTxId: "", expiresAt: NOW + 86_400, assets: [], commitmentTxids: [], ...coin },
+    coin: { txid: "aa".repeat(32), vout: 0, value: 330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: NOW + 86_400, assets: [], commitmentTxids: [], ...coin },
   };
 }
 const session = (program: Uint8Array, more: Partial<RecordData> = {}) =>

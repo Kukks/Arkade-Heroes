@@ -22,7 +22,7 @@ const world = {
   heroScript: () => new Uint8Array(34),
 } as unknown as World;
 const coin = (over: Partial<Coin> = {}): Coin => ({
-  txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, arkTxId: "", expiresAt: f.start + 86_000, assets: [], commitmentTxids: [], ...over,
+  txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: f.start + 86_000, assets: [], commitmentTxids: [], ...over,
 });
 const hero = (kind: "won" | "lost", over: Partial<Hero> = {}): Hero =>
   ({ serial: BigInt(f.serial), slot: 0, coin: coin(), sheet: decode(Sheet, hex.decode(f.sheet)), state: decode(State, hex.decode(f[kind].idle)), ...over });

@@ -26,7 +26,7 @@ const world = {
   hero: () => ({}), heroScript: (serial: bigint) => Uint8Array.of(0x51, Number(serial & 0xffn)),
 } as unknown as World;
 const coin = (value: number, assets: Record<string, bigint> = {}): Coin => ({
-  txid: "00".repeat(32), vout: 0, value, script: "", isSpent: false, arkTxId: "", expiresAt: 0, commitmentTxids: [],
+  txid: "00".repeat(32), vout: 0, value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, commitmentTxids: [],
   assets: Object.entries(assets).map(([assetId, amount]) => ({ assetId, amount: String(amount) })),
 });
 const bags = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => ["cd".repeat(32) + i.toString(16).padStart(4, "0"), 10n]));

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { Grace } from "@arkade/keeper";
-import { audit } from "../world/audit.ts";
+import { audit, type ClosedLanes } from "../world/audit.ts";
 import { parseManifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
 import { openWorld, type World } from "../world/world.ts";
@@ -34,7 +34,8 @@ const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight)(\/|$)/;
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
 
-type Boot = { phase: "loading" } | { phase: "failed"; what: string; why: string } | { phase: "ready"; world: World };
+type Opened = { readonly world: World; readonly closed: ClosedLanes };
+type Boot = { phase: "loading" } | { phase: "failed"; what: string; why: string } | ({ phase: "ready" } & Opened);
 
 async function step<T>(what: string, fn: () => Promise<T> | T): Promise<T> {
   try {
@@ -44,7 +45,7 @@ async function step<T>(what: string, fn: () => Promise<T> | T): Promise<T> {
   }
 }
 
-async function boot(): Promise<World> {
+async function boot(): Promise<Opened> {
   const json = await step("Could not load the world file.", async () => {
     const res = await fetch("/world.json");
     if (!res.ok) throw Object.assign(new Error(`the server answered ${res.status}`), { status: res.status });
@@ -53,24 +54,24 @@ async function boot(): Promise<World> {
   const manifest = await step("The world file is not valid.", () => parseManifest(json));
   const world = await step("The operator does not run this world.", () =>
     openWorld(manifest, { operator: new RestArkProvider(manifest.operator), indexer: new RestIndexerProvider(manifest.operator) }));
-  await step("This world failed its audit.", async () => {
+  const closed = await step("This world failed its audit.", async () => {
     const finished = await finishPending(world, new Grace(0));
     // ponytail: the indexer lists a completed spend's outputs within about 100 ms; a slower one fails this audit once and "Try again" passes
     if (finished.length) await new Promise((r) => setTimeout(r, 500));
-    await audit(world);
+    return audit(world);
   });
   void worldServer();
-  return world;
+  return { world, closed };
 }
 
 const sessions = new Map<string, Promise<Game>>();
-function session(world: World, phrase: string, explorer: string): Promise<Game> {
+function session({ world, closed }: Opened, phrase: string, explorer: string): Promise<Game> {
   let s = sessions.get(phrase);
   if (!s) {
     s = (async () => {
       const { operator, network, renewWindow } = world.manifest;
       const player = await openPlayer(phrase, { operator, explorer, mainnet: network === MAINNET, renewWindow });
-      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer());
+      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), closed);
       game.start();
       return game;
     })();
@@ -118,21 +119,22 @@ export function App() {
     let live = true;
     setBoot({ phase: "loading" });
     boot().then(
-      (world) => live && setBoot({ phase: "ready", world }),
+      (opened) => live && setBoot({ phase: "ready", ...opened }),
       (e: { what?: string; why?: string }) => live && setBoot({ phase: "failed", what: e.what ?? "Could not start.", why: e.why ?? startupReason(e) }),
     );
     return () => { live = false; };
   }, [attempt]);
 
-  const world = boot_.phase === "ready" ? boot_.world : null;
+  const opened = boot_.phase === "ready" ? boot_ : null;
+  const world = opened?.world ?? null;
   useEffect(() => {
-    if (!world || !phrase) return;
+    if (!opened || !phrase) return;
     if (!explorer) return setGame({ error: "no explorer is configured for this build (VITE_EXPLORER)" });
     let live = true;
     setGame(null);
-    session(world, phrase, explorer).then((g) => live && setGame(g), (e: unknown) => live && setGame({ error: startupReason(e) }));
+    session(opened, phrase, explorer).then((g) => live && setGame(g), (e: unknown) => live && setGame({ error: startupReason(e) }));
     return () => { live = false; };
-  }, [world, phrase, attempt]);
+  }, [opened, phrase, attempt]);
 
   const enter = useCallback((p: string) => {
     const held = storePhrase(p);

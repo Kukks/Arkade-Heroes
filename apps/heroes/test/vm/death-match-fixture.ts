@@ -32,7 +32,7 @@ const idle = {
   c: { ...K.eggState(C, 0n), mode: Mode.IDLE, xp: 120n, energyAt: 1_796_000_000n, seq: 5n, epoch: 2n, sessionNonce: 3n },
   a: { ...K.eggState(A, 0n), mode: Mode.IDLE, xp: 120n, seq: 12n, sessionNonce: 8n },
 };
-const coin = { txid: "", vout: 0, value: Number(VALUE), script: "", isSpent: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] } satisfies Coin;
+const coin = { txid: "", vout: 0, value: Number(VALUE), script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] } satisfies Coin;
 
 // Sturdy bodies and a shielding art, so some fights reach the cap, with tier-3 looks a tier-0 hidden allele can absorb.
 function genome(role: string, k: number): Uint8Array {

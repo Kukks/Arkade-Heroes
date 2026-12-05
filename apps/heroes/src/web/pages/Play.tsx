@@ -1,6 +1,6 @@
 import { CARRIER } from "../../world/kernel.ts";
 import { HUNT_ENERGY } from "../../world/wilds.ts";
-import { isEgg } from "../game.ts";
+import { NO_BREED, NO_LANE, isEgg } from "../game.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
 import "./Play.css";
 
@@ -19,8 +19,8 @@ export function Play() {
     { name: "Hunt", href: "#/hunt", stake: "energy only", what: `A hero spends ${HUNT_ENERGY} energy to fight a creature of the Wilds. A win pays ${sats(CARRIER)} and trophies to your wallet. A hero cannot die on a hunt.` },
     { name: "Duel", href: "#/arena", stake: "costs sats", what: "A hero stakes sats from its purse against another player's hero. The winner takes the stake. Neither hero can die." },
     { name: "Death match", href: "#/arena?mode=death", stake: "permanent", what: "Both heroes stake sats, and the loser's hero is burned for good. The winner takes the stake and may inherit some of its hidden traits." },
-    { name: "Breed", href: "#/breed", stake: "costs sats", what: "Two heroes make an egg. The dam's purse pays the lane fee, plus a stud fee when the sire is another player's." },
-    { name: "Summon", href: "#/summon", stake: "costs sats", what: `${sats(game.cost)} for an egg that hatches from a public drand round about half a minute later.` },
+    { name: "Breed", href: "#/breed", stake: "costs sats", what: game.lane === undefined ? NO_BREED : "Two heroes make an egg. The dam's purse pays the lane fee, plus a stud fee when the sire is another player's." },
+    { name: "Summon", href: "#/summon", stake: "costs sats", what: game.cost === undefined ? NO_LANE : `${sats(game.cost)} for an egg that hatches from a public drand round about half a minute later.` },
     { name: "Graveyard", href: "#/graveyard", stake: "free", what: "Heroes that died or retired, each checked against the ledger." },
   ];
   return (

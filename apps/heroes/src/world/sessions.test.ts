@@ -28,7 +28,7 @@ const world = {
   assets: { hero: "" }, hero: () => ({}), heroScript: () => new Uint8Array(34),
 } as unknown as World;
 const coin = (over: Partial<Coin> = {}): Coin => ({
-  txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
+  txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
 });
 
 const deadline = Number(huntState.sessionExpiry);

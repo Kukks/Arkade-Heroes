@@ -140,12 +140,12 @@ HEROES_MANIFEST=.world/manifest.json HEROES_DB=.world/heroes.db HEROES_PUBLISHER
 pnpm runs the script in `apps/heroes`, so relative paths in these variables resolve against that directory: here, the `.world` that `genesis` wrote above. The entry point is [`src/server/main.ts`](src/server/main.ts), which reads the variables in the table above. On start the coordination server opens the world, refusing an operator whose signer or network differs from the manifest's, and logs a `listening` line; every log line is one JSON object on stdout. Then, every `HEROES_TICK_MS`, it:
 
 1. completes Arkade transactions the operator accepted and nobody completed;
-2. waits until no lane spend is pending and the world passes its audit, answering 503 with the blockers on `/api/ready` until then;
+2. waits until no lane spend is pending and the world passes its audit, answering 503 with the blockers on `/api/ready` until then; a lane whose control coin can no longer be spent or renewed is closed, which the audit passes and its log line lists by id under `closed`;
 3. reads every hero coin, prunes the boards, and records as graves the heroes no longer there;
-4. summons each registered offer once a lane's price plus the 330-sat carrier sits at its Arkade address;
+4. summons each registered offer once an open lane's price plus the 330-sat carrier sits at its Arkade address;
 5. hatches each egg once its drand round is out;
 6. takes the next step nobody else needs to sign for in each hunt, duel and death match: a hunt's beacon step, a fight's forfeit, reveal and run, a death match's burial, and the release of heroes whose session passed its deadline;
-7. with the publisher's key, renews lane, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction. Each round renews lane coins holding the control unit first, then stock coins holding TROPHY, then at most four other coins, soonest to expire first.
+7. with the publisher's key, renews the spendable lane, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction. Each round renews lane coins holding the control unit first, then stock coins holding TROPHY, then at most four other coins, soonest to expire first.
 
 | Route | Answer |
 | --- | --- |
@@ -167,7 +167,7 @@ Hero reads carry `X-Heroes-Stale: 1` while the coordination server's view of the
 HEROES_SERVER=http://localhost:5310 VITE_EXPLORER=<esploraUrl> pnpm --filter @heroes/app dev
 ```
 
-The page fetches `/world.json` from its own origin, checks that world against the operator its manifest names, audits it, and only then shows the game. With `HEROES_SERVER` set, Vite proxies `/world.json` and `/api` to that coordination server, and the page registers its offers there and reads the boards. Without a coordination server, put a manifest at `apps/heroes/public/world.json`, which Vite serves as `/world.json`. On regtest, `VITE_EXPLORER` is the stack file's `esploraUrl`.
+The page fetches `/world.json` from its own origin, checks that world against the operator its manifest names, audits it, and only then shows the game. It summons on the first lane the audit did not find closed and shows each closed lane as closed; with every lane closed the game still opens, with nothing to summon. With `HEROES_SERVER` set, Vite proxies `/world.json` and `/api` to that coordination server, and the page registers its offers there and reads the boards. Without a coordination server, put a manifest at `apps/heroes/public/world.json`, which Vite serves as `/world.json`. On regtest, `VITE_EXPLORER` is the stack file's `esploraUrl`.
 
 Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches, not open yet), `#/breed` (your pairs and the stud board), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
 
@@ -209,7 +209,7 @@ A JSON object describing a running regtest operator. Nothing in the repository w
 | Field | Used for |
 | --- | --- |
 | `arkdUrl` | The operator's URL, for its API and its indexer. |
-| `esploraUrl` | The regtest Esplora, for on-chain reads and, in browser runs, the page's `VITE_EXPLORER`. |
+| `esploraUrl` | The regtest Esplora, for Bitcoin reads and, in browser runs, the page's `VITE_EXPLORER`. |
 | `containerPrefix` | The prefix of the operator's container name: a note is minted with `docker exec <containerPrefix>arkd arkd note --amount <sats>` and redeemed in a batch swap. |
 | `signerPubkey` | The operator's signer key; part of the shape, read by nothing. |
 

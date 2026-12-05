@@ -25,7 +25,7 @@ const world = {
   assets: { hero: "hero" }, hero: () => ({}), heroScript: (serial: bigint) => Uint8Array.of(Number(serial & 0xffn)),
 } as unknown as World;
 const coin = (over: Partial<Coin> = {}): Coin => ({
-  txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
+  txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
 });
 
 interface Kind { readonly states: string[]; readonly rolls: string[] }

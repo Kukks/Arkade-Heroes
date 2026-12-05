@@ -27,7 +27,7 @@ const deps: Deps = {
 const offlineWorld = async () =>
   openWorld(await planManifest(deps, "http://operator", "41".repeat(32), key, [{ seqSupply: 2n, gen0: 2n, treasury: key, price: 10_000n }], 43_200, { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }), deps);
 const coin = (script: Uint8Array, value: number, assets: [string, bigint][]) => ({
-  txid: "aa".repeat(32), vout: 1, value, script: hex.encode(script), isSpent: false, arkTxId: "", expiresAt: Math.floor(Date.now() / 1000) + 86_016, commitmentTxids: [],
+  txid: "aa".repeat(32), vout: 1, value, script: hex.encode(script), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: Math.floor(Date.now() / 1000) + 86_016, commitmentTxids: [],
   assets: assets.map(([assetId, n]) => ({ assetId, amount: String(n) })),
 });
 const idleHero = (world: World, serial = serialOf(0n, 1n)): Hero => ({
@@ -105,7 +105,7 @@ test("a summon that takes a lane's last SEQ or GEN0 unit burns it, leaving that 
 test("a death step pays the dying hero to its owner without its HERO units and records only the survivor, cleared unasked", () => {
   const [HERO, BAG] = ["aa".repeat(34), "bb".repeat(34)];
   const world = { assets: { hero: HERO }, hero: (serial: bigint) => ({ serial }), heroScript: () => Uint8Array.of(0x51) } as unknown as World;
-  const coin: Coin = { txid: "00".repeat(32), vout: 0, value: 5_330, script: "", isSpent: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] };
+  const coin: Coin = { txid: "00".repeat(32), vout: 0, value: 5_330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] };
   const program = new Uint8Array(32).fill(7);
   const hero = (serial: bigint, slot: number, assets: Coin["assets"]): Hero =>
     ({ serial, slot, coin: { ...coin, assets }, sheet: eggSheet(serial, new Uint8Array(32), program), state: eggState(serial, 0n) });
@@ -128,7 +128,7 @@ test("a death step pays the dying hero to its owner without its HERO units and r
 
 test("the owner's five signed actions are act legs: the signed code, then every field the action does not use empty", () => {
   const world = { hero: (serial: bigint) => ({ serial }), heroScript: () => Uint8Array.of(0x51), fund: () => ({}) } as unknown as World;
-  const coin: Coin = { txid: "00".repeat(32), vout: 0, value: 5_330, script: "", isSpent: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] };
+  const coin: Coin = { txid: "00".repeat(32), vout: 0, value: 5_330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [] };
   const [key, program, to] = [1, 2, 3].map((n) => new Uint8Array(32).fill(n)) as [Uint8Array, Uint8Array, Uint8Array];
   const [card, sig] = [new Uint8Array(64).fill(4), new Uint8Array(64).fill(5)];
   const hero: Hero = { serial: 11n, slot: 1, coin, sheet: eggSheet(11n, key, program), state: { ...eggState(11n, 0n), mode: Mode.IDLE } };

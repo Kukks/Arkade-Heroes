@@ -4,7 +4,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 // BN254 BLS verification for the drand bls-bn254-unchained-on-g1 scheme,
-// the same algorithm the on-chain library runs, in BigInt.
+// the same algorithm the Arkade Script library runs, in BigInt.
 
 const toBytes = (v: Uint8Array | string) => (typeof v === "string" ? hexToBytes(v) : v);
 const be = (b: Uint8Array) => BigInt("0x" + (bytesToHex(b) || "0"));

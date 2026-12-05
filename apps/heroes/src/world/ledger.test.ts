@@ -172,7 +172,7 @@ function serve(t: TestContext, txs: readonly Transaction[]) {
 }
 
 const read = (tx: Transaction, vout: number, serial: bigint) => readHero(rollWorld, {
-  txid: tx.id, vout, value: 330, script: hex.encode(heroScript(serial)), isSpent: false, arkTxId: "", expiresAt: undefined, commitmentTxids: [],
+  txid: tx.id, vout, value: 330, script: hex.encode(heroScript(serial)), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, commitmentTxids: [],
   assets: [{ assetId: heroId, amount: String(serial) }],
 });
 

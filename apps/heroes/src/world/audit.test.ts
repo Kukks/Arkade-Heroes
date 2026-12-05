@@ -76,11 +76,18 @@ const toLanes = (f: Fixture) => f.world.manifest.lanes.map((l, v) => bind(f, v, 
 
 const row = (txid: string, vout: number, script: string, more: object = {}) =>
   ({ outpoint: { txid, vout }, amount: "2000", script, isSpent: false, expiresAt: "1900000000", assets: [], ...more });
+const ctrl = (f: Fixture) => ({ assets: [{ assetId: f.world.assets.heroCtrl, amount: "1" }] });
 
-/** Serves the transactions; its rows report vault v spent by binds[v] to lane v, whatever the transactions say. */
-function serve(t: TestContext, f: Fixture, binds: readonly Bind[]) {
+interface Row { readonly isSpent?: boolean; readonly isSwept?: boolean; readonly isUnrolled?: boolean }
+// As the operator filters a listing: spendable lists only the coins it can spend now, renewable adds the swept ones.
+const listedBy = (q: URLSearchParams) => (r: Row) =>
+  q.has("spendableOnly") ? !(r.isSpent || r.isSwept || r.isUnrolled) : q.has("renewableOnly") ? !(r.isSpent || r.isUnrolled) : true;
+const unspendable: Row = { isUnrolled: true };
+
+/** Serves the transactions; its rows report vault v spent by binds[v] to lane v, whatever the transactions say, lane v's coin with `flags[v]`, and `more` beside them. */
+function serve(t: TestContext, f: Fixture, binds: readonly Bind[], o: { flags?: readonly Row[]; more?: readonly Row[] } = {}) {
   const txs = new Map([f.tx, f.trophy, ...binds.flatMap((b) => [b.checkpoint, b.tx])].map((tx) => [tx.id, tx]));
-  const lane = (v: number) => row(binds[v]!.tx.id, 0, f.world.manifest.lanes[v]!.script, { assets: [{ assetId: f.world.assets.heroCtrl, amount: "1" }] });
+  const lane = (v: number) => row(binds[v]!.tx.id, 0, f.world.manifest.lanes[v]!.script, { ...ctrl(f), ...o.flags?.[v] });
   const asked: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const u = new URL(input);
@@ -93,7 +100,8 @@ function serve(t: TestContext, f: Fixture, binds: readonly Bind[]) {
     const [txid, vout] = (u.searchParams.get("outpoints") ?? "").split(":");
     if (txid === f.tx.id) return Response.json({ vtxos: [row(txid, Number(vout), f.vault, { isSpent: true, arkTxid: binds[Number(vout)]!.tx.id })] });
     const v = binds.findIndex((b) => b.tx.id === txid);
-    return Response.json({ vtxos: v >= 0 ? [lane(v)] : binds.map((_, i) => lane(i)) });
+    const listed: Row[] = [...binds.map((_, i) => lane(i)), ...(o.more ?? [])];
+    return Response.json({ vtxos: v >= 0 ? [lane(v)] : listed.filter(listedBy(u.searchParams)) });
   });
   return asked;
 }
@@ -184,18 +192,31 @@ test("check 5 fails a TROPHY issued under a control asset, or not issued in the 
   }
 });
 
-test("check 4 counts a lane's coin that the indexer stops listing as spendable, as it does once the coin is swept, by listing renewable holders", async (t) => {
+test("check 4 counts a swept lane coin, which the operator lists as renewable but not as spendable", async (t) => {
   const f = await genesis([plan(1000n), plan(1000n)]);
-  serve(t, f, toLanes(f));
-  const listed = globalThis.fetch, gone = f.world.manifest.lanes[1]!.script;
-  const byAsset: string[] = [];
-  t.mock.method(globalThis, "fetch", async (input: string) => {
-    if (new URL(input).searchParams.has("assetIds")) byAsset.push(input);
-    const res = await listed(input);
-    if (new URL(input).searchParams.get("spendableOnly") !== "true") return res;
-    const { vtxos } = (await res.json()) as { vtxos: { script: string }[] };
-    return Response.json({ vtxos: vtxos.filter((v) => v.script !== gone) });
-  });
-  await audit(f.world);
-  assert.deepEqual(byAsset, [`${operator}/v1/indexer/vtxos?assetIds=${f.world.assets.heroCtrl}&renewableOnly=true&page.size=500&page.index=1`]);
+  serve(t, f, toLanes(f), { flags: [{}, { isSwept: true }] });
+  assert.deepEqual(await audit(f.world), new Set());
+});
+
+test("a lane whose control coin can no longer be spent or renewed is closed while the world passes, and vaults in that state after their binds count as spent", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)]);
+  const binds = toLanes(f);
+  const vaults = binds.map((b, v) => row(f.tx.id, v, f.vault, { ...ctrl(f), ...unspendable, isSpent: true, arkTxid: b.tx.id }));
+  serve(t, f, binds, { flags: [{}, unspendable], more: vaults });
+  assert.deepEqual(await audit(f.world), new Set([1n]));
+});
+
+test("a world whose every lane is closed passes its audit", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)]);
+  serve(t, f, toLanes(f), { flags: [unspendable, unspendable] });
+  assert.deepEqual(await audit(f.world), new Set([0n, 1n]));
+});
+
+test("check 4 still fails a HERO_CTRL coin anywhere but a lane, whether or not it can be spent", async (t) => {
+  const f = await genesis([plan(1000n)]);
+  const at = hex.encode(p2tr(key));
+  for (const flags of [{}, unspendable]) {
+    serve(t, f, toLanes(f), { more: [row("cd".repeat(32), 0, at, { ...ctrl(f), ...flags })] });
+    await assert.rejects(audit(f.world), new RegExp(`audit failed: 4 .*: ${"cd".repeat(32)}:0 at ${at}$`));
+  }
 });

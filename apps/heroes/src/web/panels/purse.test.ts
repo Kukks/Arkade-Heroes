@@ -20,7 +20,7 @@ function hero(value: bigint): Hero {
   const serial = serialOf(0n, 1n);
   return {
     serial, slot: 0, sheet: eggSheet(serial, KEY, KEY), state: { ...eggState(serial, 0n), mode: Mode.IDLE },
-    coin: { txid: "aa".repeat(32), vout: 0, value: Number(value), script: "", isSpent: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [] },
+    coin: { txid: "aa".repeat(32), vout: 0, value: Number(value), script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [] },
   };
 }
 

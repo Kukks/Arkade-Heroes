@@ -35,6 +35,7 @@ interface Vtxo {
   readonly assets?: readonly { readonly assetId: string; readonly amount: string }[];
   readonly arkTxid?: string;
   isSpent?: boolean;
+  isUnrolled?: boolean;
   expiresAt?: string | undefined;
 }
 type Line = Record<string, unknown> & { step?: string; error?: string };
@@ -145,13 +146,14 @@ async function operator(t: TestContext) {
     if (u.origin === url && u.pathname === "/v1/indexer/virtualTxs" && many.every((id) => txs.has(id))) return reply("txs", () => ({ txs: many.map((id) => txs.get(id)) }));
     if (u.origin === url && u.pathname === "/v1/indexer/vtxos") {
       const outpoints = q.getAll("outpoints"), scripts = q.getAll("scripts"), assetId = q.get("assetIds");
-      const spendable = (c: Vtxo) => q.get("spendableOnly") !== "true" || !c.isSpent;
+      const spendable = (c: Vtxo) => q.get("spendableOnly") !== "true" || !(c.isSpent || c.isUnrolled);
       const wire = (c: Vtxo) => ({ createdAt: "0", expiresAt: null, isPreconfirmed: true, isSwept: false, isUnrolled: false, commitmentTxids: [], ...c, isSpent: c.isSpent === true });
       if (outpoints.length) return reply("outpoint", () => ({ vtxos: coins.filter((c) => outpoints.includes(`${c.outpoint.txid}:${c.outpoint.vout}`)).map(wire) }));
       if (scripts.length) return reply("offers", () => ({ vtxos: coins.filter((c) => scripts.includes(c.script) && spendable(c)) }));
       if (assetId && q.get("pendingOnly") === "true") return reply("pending", () => ({ vtxos: [] }));
-      if (assetId && (q.get("spendableOnly") === "true" || q.get("renewableOnly") === "true")) {
-        return reply(assetId === world.assets.hero ? "heroes" : "lanes", () => ({ vtxos: coins.filter((c) => !c.isSpent && c.assets?.some((a) => a.assetId === assetId)) }));
+      const unfiltered = !["spendableOnly", "spentOnly", "recoverableOnly", "renewableOnly"].some((k) => q.has(k));
+      if (assetId && (unfiltered || q.get("spendableOnly") === "true")) {
+        return reply(assetId === world.assets.hero ? "heroes" : "lanes", () => ({ vtxos: coins.filter((c) => spendable(c) && c.assets?.some((a) => a.assetId === assetId)).map(wire) }));
       }
     }
     if (u.origin === url && init?.method === "POST" && u.pathname === "/v1/tx/submit") {
@@ -527,6 +529,29 @@ test("with the publisher key each due lane, stock and pool coin gets its own int
   assert.ok(renewals().every((l) => l.refused === "Failed to register intent: no batch in this test"), JSON.stringify(renewals()));
   assert.deepEqual(f.intents.map((p) => `${hex.encode(p.getInput(1).txid!)}:${p.getInput(1).index}`).sort(), [...due].sort());
   for (const shown of [JSON.stringify(f.logs), JSON.stringify(ready.body)]) assert.ok(!shown.toLowerCase().includes(key));
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("a lane whose control coin can no longer be spent closes, not the world: the server is ready, summons on the open lane only, and renews no coin it cannot spend", async (t) => {
+  const f = await operator(t);
+  const unspendable = { isUnrolled: true };
+  const [closed, open] = f.lanes as [Vtxo, Vtxo];
+  Object.assign(closed, unspendable);
+  const stock = f.add(paying(f.world.wilds.pkScript, 11_220n, 40), { assets: [{ assetId: f.manifest.wilds.trophy, amount: "100" }], ...unspendable });
+  const pool = f.add(paying(f.world.duel.pkScript, CARRIER, 41), unspendable);
+  for (const c of [...f.lanes, stock, pool]) delete c.expiresAt;
+  await f.start(20, "02".repeat(32));
+  await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
+  const d = await f.destination(60);
+  const [, dear] = f.manifest.lanes.map((l, i) => f.add(paying(d.script, l.price + CARRIER, 30 + i)));
+  assert.equal((await f.call("/api/offers", { destination: d.text, lane: "1" })).status, 200);
+  await until("a summon and a renewal", () => f.submitted.length > 0 && f.logs.some((l) => l.step === "renew"), Infinity);
+  const scans = f.count("offers");
+  await until("three more offer scans", () => f.count("offers") >= scans + 3, Infinity);
+  await f.stop();
+  assert.deepEqual(f.logs.filter((l) => l.step === "audit").map((l) => [l.passed, l.closed]), [[true, ["0"]]]);
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[outpointOf(open), outpointOf(dear!)]]);
+  assert.deepEqual(f.logs.filter((l) => l.step === "renew").map((l) => l.coin), [outpointOf(open)]);
   assert.deepEqual(f.unexpected, []);
 });
 

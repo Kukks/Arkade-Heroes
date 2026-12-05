@@ -9,6 +9,7 @@ import { EVMNET, roundAt } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { gen0Genome } from "../engine/genome.ts";
 import type { Spend } from "../world/actions.ts";
+import type { ClosedLanes } from "../world/audit.ts";
 import { revealed } from "../world/duel.ts";
 import { cleared, eggSheet, eggState, entered, serialOf, sessionId } from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
@@ -42,18 +43,18 @@ function serve(t: TestContext, route: (url: string) => Response | undefined = ()
   t.mock.method(globalThis, "fetch", async (input: string | URL) => route(String(input)) ?? json({ vtxos: [] }));
 }
 
-function game(wallet: object = {}, coordinated = false, w: World = world): Game {
+function game(wallet: object = {}, coordinated = false, w: World = world, closed?: ClosedLanes): Game {
   const player = {
     wallet: { getBalance: async () => ({ available: 50_000, recoverable: 0 }), ...wallet },
     key: KEY, program: PROGRAM, sign: async () => new Uint8Array(64), phrase: "",
   } as unknown as Player;
-  return new Game(w, player, {} as never, Promise.resolve(coordinated));
+  return new Game(w, player, {} as never, Promise.resolve(coordinated), closed);
 }
 
 function egg(serial: bigint, round: number, expiresAt = 4_000_000_000): Hero {
   return {
     serial, slot: 0,
-    coin: { txid: "bb".repeat(32), vout: 0, value: 330, script: OFFER, isSpent: false, arkTxId: "", expiresAt, assets: [], commitmentTxids: [] },
+    coin: { txid: "bb".repeat(32), vout: 0, value: 330, script: OFFER, isSpent: false, isUnrolled: false, arkTxId: "", expiresAt, assets: [], commitmentTxids: [] },
     sheet: eggSheet(serial, KEY, PROGRAM), state: eggState(serial, BigInt(round)),
   };
 }
@@ -130,6 +131,24 @@ test("an offer listed too near its expiry is not summonable and gets the page's 
   assert.deepEqual([stale, fresh, other].map(g.summonable), [false, true, false]);
   assert.match(g.offerNotice(stale) ?? "", /too close to expiring/);
   assert.deepEqual([g.offerNotice(fresh), g.offerNotice(other)], [null, null]);
+});
+
+test("a closed lane is never offered: the game summons on the first open lane, and with every lane closed it plays on, takes no offer and refuses to pay", async (t) => {
+  const offers = [listed(PAID), listed("cc".repeat(32), { amount: "20330" })];
+  serve(t, (url) => (url.includes(`scripts=${OFFER}`) ? json({ vtxos: offers }) : undefined));
+  const lanes = [world.manifest.lanes[0]!, { ...world.manifest.lanes[0]!, id: 1n, price: 20_000n }];
+  const two = { ...world, manifest: { ...world.manifest, lanes } } as World;
+  const one = game({}, false, two, new Set([0n]));
+  assert.deepEqual([one.lane?.id, one.cost], [1n, 20_330n]);
+  await one.refresh();
+  assert.deepEqual(one.snapshot.offers.map(one.summonable), [false, true]);
+  const none = game({ send: async () => assert.fail("paid with every lane closed") }, false, two, new Set([0n, 1n]));
+  assert.deepEqual([none.lane, none.cost], [undefined, undefined]);
+  await none.tick();
+  assert.equal(none.snapshot.loaded, true);
+  assert.deepEqual(none.snapshot.offers.map((c) => [none.summonable(c), none.offerAcknowledged(c), none.offerNotice(c)]), [[false, false, null], [false, false, null]]);
+  assert.equal(none.inFlight(none.snapshot), false);
+  await assert.rejects(none.pay(), /every lane of this world is closed/);
 });
 
 test("a refresh that fails shows the page's own sentence and the HTTP status; the error goes to the console", async (t) => {
@@ -279,7 +298,7 @@ function entrant(minted: bigint, module: Uint8Array, t: number, length: number, 
     module: module.slice(2), stake: 0n, death: 0n, energy: 0n, length: BigInt(length), terms: new Uint8Array(32), t: BigInt(t),
     value: 330n, seq: 1n, sessionNonce: 1n, sessionId: sessionId(serialOf(0n, 1n), 1n), partner,
   });
-  const coin = { txid: "cc".repeat(32), vout: slot, value: 330, script: hex.encode(heroScript(serial)), isSpent: false, arkTxId: "", expiresAt: 4_000_000_000, assets: [{ assetId: HERO, amount: serial.toString() }], commitmentTxids: [] };
+  const coin = { txid: "cc".repeat(32), vout: slot, value: 330, script: hex.encode(heroScript(serial)), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 4_000_000_000, assets: [{ assetId: HERO, amount: serial.toString() }], commitmentTxids: [] };
   return { serial, slot, coin, sheet: { ...eggSheet(serial, KEY, PROGRAM), genome: gen0Genome(sha256(Uint8Array.of(Number(minted)))) }, state };
 }
 

@@ -21,7 +21,7 @@ function hero(value: bigint, bag: readonly (readonly [string, bigint])[] = [], s
   const assets = [[HERO, serial] as const, ...bag].map(([assetId, n]) => ({ assetId, amount: String(n) }));
   return {
     serial, slot: 0, sheet: eggSheet(serial, KEY, KEY), state,
-    coin: { txid: "aa".repeat(32), vout: 0, value: Number(value), script: "", isSpent: false, arkTxId: "", expiresAt: undefined, assets, commitmentTxids: [] },
+    coin: { txid: "aa".repeat(32), vout: 0, value: Number(value), script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets, commitmentTxids: [] },
   };
 }
 
