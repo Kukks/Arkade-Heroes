@@ -15,13 +15,14 @@ env:
   HEROES_E2E_EVIDENCE: /tmp/heroes-e2e
   HEROES_E2E_STACK: /tmp/heroes-e2e/stack.json
   # arkade-regtest reads these over its defaults: the images and settings the suite is proven against.
-  REGTEST_PROFILES: 'ark'
+  REGTEST_PROFILES: 'ark,executor'
   AUTOMINE_INTERVAL: '0'
   ARKD_IMAGE: 'ghcr.io/arkade-os/arkd@sha256:34ffd4d7e12bb870b2f71cf79af9769b4999e8afe2197e9d00d251210aa93a13'
   ARKD_WALLET_IMAGE: 'ghcr.io/arkade-os/arkd-wallet@sha256:f1f674cce066bec11329c6784a55d373a05269d5e2a91a7080c8b35627575f51'
   ARKD_SIGNER_IMAGE: 'ghcr.io/arkade-os/arkd-signer@sha256:d6d1e008a0f51ed510b8924fb6175e93c83d1c0c96d9943f4656e7eb95aac185'
   BITCOIN_IMAGE: 'btcpayserver/bitcoin@sha256:a753d6fe3d8051ff03015ec77f068d9698b85b9abe8864a783ed22a572c9dcce'
-  EMULATOR_IMAGE: ''
+  EMULATOR_IMAGE: 'ghcr.io/arkade-os/emulator@sha256:9b5249b78522ef76db177c80621ba98608afea3c331959cc90fbdbbe371b8728'
+  EXECUTOR_IMAGE: 'ghcr.io/arkade-os/executor@sha256:617cf022cc42d3e738b70b2a4407cffa6d2508ce331a85a7b2a2923b68288999'
   ARK_OFFCHAIN_INPUT_FEE: '0.0'
   ARK_ONCHAIN_INPUT_FEE: '0.0'
   ARK_OFFCHAIN_OUTPUT_FEE: '0.0'
@@ -35,6 +36,8 @@ env:
   FULCRUM_WS_PORT: '20003'
   NBXPLORER_PORT: '22838'
   POSTGRES_PORT: '29372'
+  REGTEST_DIR: regtest
+  HEROES_E2E_EXECUTOR: http://localhost:7280
 
 jobs:
   operator:
@@ -75,6 +78,20 @@ jobs:
           sysctl net.ipv4.ip_local_port_range
           node regtest/regtest.mjs start
           docker stop lnd arkade-wallet arkade-explorer
+      - name: Let the executor renew a coin as soon as its window opens
+        run: |
+          cat > "$RUNNER_TEMP/executor-reserve.yml" <<'END'
+          services:
+            executor:
+              environment:
+                EXECUTOR_RESERVE: 24h
+          END
+          docker compose -p arkade-regtest --env-file "$REGTEST_DIR/.env.defaults" \
+            -f "$REGTEST_DIR/docker/compose.base.yml" -f "$REGTEST_DIR/docker/compose.ark.yml" -f "$REGTEST_DIR/docker/compose.evm.yml" \
+            -f "$RUNNER_TEMP/executor-reserve.yml" --profile executor up -d --no-deps executor
+          docker inspect executor --format '{{join .Config.Env "\n"}}' | grep -qx 'EXECUTOR_RESERVE=24h'
+          for i in $(seq 1 60); do curl -sf http://localhost:7280/v1/info > /dev/null && exit 0; sleep 2; done
+          echo "the executor did not answer after its restart"; exit 1
       - name: Show the operator's configuration
         run: |
           docker ps -a --no-trunc --format '{{.Names}}  {{.Image}}  {{.Status}}  {{.Ports}}'

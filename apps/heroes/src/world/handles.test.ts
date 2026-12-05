@@ -64,9 +64,10 @@ test("an unknown handle and a handle with no code for this world are clear error
   await assert.rejects(resolveHandle(other, "alice@example.test", new Map(), directory(entry)), /alice@example\.test has no hero code for this world/);
 });
 
-test("publishing binds the wallet's address and replaces only this world's code", async () => {
+test("publishing binds the wallet's own address, never its delegated twin, and replaces only this world's code", async () => {
   const arkadeAddress = new ArkAddress(new Uint8Array(32).fill(2), new Uint8Array(32).fill(3), "tark").encode();
-  const owner = { identity: SingleKey.fromHex("01".repeat(32)), getAddress: async () => arkadeAddress };
+  const twin = new ArkAddress(new Uint8Array(32).fill(2), new Uint8Array(32).fill(4), "tark").encode();
+  const owner = { identity: SingleKey.fromHex("01".repeat(32)), getOwnAddress: async () => arkadeAddress, getAddress: async () => twin };
   const d = await destination(key(1));
   const bound: unknown[] = [];
   const fetch = async (url: string, init?: RequestInit) => {

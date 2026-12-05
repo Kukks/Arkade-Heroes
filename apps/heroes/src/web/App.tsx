@@ -26,7 +26,7 @@ import { Welcome } from "./pages/Welcome.tsx";
 import { startupReason } from "./plain.ts";
 import { GameContext, go, sats, useSnapshot } from "./state.ts";
 import { SessionStrip } from "./ui/SessionStrip.tsx";
-import { destinationOf, normalPhrase, openPlayer, pinnedWorld, storePhrase, storedPhrase, worldRefusal } from "./wallet.ts";
+import { destinationOf, normalPhrase, openPlayer, pinnedExecutor, pinnedWorld, storePhrase, storedPhrase, worldRefusal } from "./wallet.ts";
 import "./app.css";
 
 const NAV = [["/", "Roster"], ["/play", "Play"], ["/wallet", "Wallet"]] as const;
@@ -34,6 +34,7 @@ const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight|forge)(\
 
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
+const EXECUTOR = pinnedExecutor(import.meta.env);
 
 type Opened = { readonly world: World; readonly live: Live };
 type Boot = { phase: "loading" } | { phase: "failed"; what: string; why: string; final: boolean } | ({ phase: "ready" } & Opened);
@@ -84,7 +85,7 @@ function session({ world, live }: Opened, phrase: string, explorer: string): Pro
   if (!s) {
     s = (async () => {
       const { operator, network, renewWindow } = world.manifest;
-      const player = await openPlayer(phrase, { operator, explorer, mainnet: network === MAINNET, renewWindow });
+      const player = await openPlayer(phrase, { operator, explorer, mainnet: network === MAINNET, renewWindow, executor: EXECUTOR });
       const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), live);
       game.start();
       return game;

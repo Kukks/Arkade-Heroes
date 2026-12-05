@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Mode } from "@arkade/packet-state";
-import { NOW, hero, signedOrder, signedStud, world } from "../../test/board-items.ts";
+import { NOW, hero, signedListing, signedOrder, signedStud, world } from "../../test/board-items.ts";
 import type { Hero } from "../world/ledger.ts";
+import { encodeListing } from "../world/listings.ts";
 import { encodeOrder } from "../world/orders.ts";
 import { encodeStud } from "../world/stud.ts";
 import { api } from "./api.ts";
@@ -123,6 +124,47 @@ test("a prune drops each item its hero no longer honours, two running drop each 
   writer.exec("ROLLBACK");
   b.prune(after, NOW + 600n);
   assert.deepEqual([b.orders(), b.studs()], [[], []]);
+});
+
+test("a listing is listed and replaced by its hero's next, a stud offer posted as one is refused, and a prune drops it once its hero is not idle, its epoch moved or it expired", () => {
+  const heroes = [1n, 2n, 3n, 4n].map((m) => hero(m));
+  const [kept, bumped, busy, egg] = heroes as [Hero, Hero, Hero, Hero];
+  const { b, heroOf } = boards(heroes);
+  const cheaper = encodeListing(signedListing(kept, { price: 30_000n }));
+  assert.equal(b.postListing(cheaper, heroOf, NOW), undefined);
+  assert.deepEqual(b.listings(), [cheaper]);
+  assert.deepEqual(b.postListing(encodeStud(signedStud(bumped)), heroOf, NOW), { status: 400, error: "the hero's owner did not sign this listing" });
+  const texts = new Map(heroes.map((h) => [h, encodeListing(signedListing(h))]));
+  for (const text of texts.values()) assert.equal(b.postListing(text, heroOf, NOW), undefined);
+  assert.deepEqual(b.listings(), [...texts.values()]);
+  const at = (h: Hero, state: Record<string, bigint>) => ({ ...h, state: { ...h.state, ...state } });
+  b.prune(byserial(kept, at(bumped, { epoch: 1n }), at(busy, { mode: Mode.SESSION }), at(egg, { mode: Mode.EGG })), NOW);
+  assert.deepEqual(b.listings(), [texts.get(kept)]);
+  b.prune(byserial(kept), NOW + 600n);
+  assert.deepEqual(b.listings(), []);
+});
+
+test("the listing routes: a post is 200 and listed, and a listing its owner did not sign or a body without it is 400 with fixed text", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  const offers = openOffers(":memory:");
+  t.after(() => {
+    offers.close();
+    db.close();
+  });
+  const h = hero(1n);
+  const app = api(world, offers, { blockers: () => [], heroes: () => byserial(h), stale: () => false }, openBoards(db, world));
+  const call = async (path: string, body?: string) => {
+    const res = await app.request(path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const notAfter = BigInt(Math.floor(Date.now() / 1000)) + 600n;
+  const listing = encodeListing(signedListing(h, { notAfter }));
+  assert.deepEqual(await call("/api/listings", JSON.stringify({ listing })), { status: 200, body: { ok: true } });
+  assert.deepEqual(await call("/api/listings"), { status: 200, body: { listings: [listing] } });
+  const forged = encodeListing({ ...signedListing(h, { notAfter }), price: 1_000n });
+  assert.deepEqual(await call("/api/listings", JSON.stringify({ listing: forged })), { status: 400, body: { error: "the hero's owner did not sign this listing" } });
+  assert.deepEqual(await call("/api/listings", JSON.stringify({ stud: listing })), { status: 400, body: { error: "body: an object whose one field, listing, is a string" } });
+  assert.deepEqual((await call("/api/listings")).body, { listings: [listing] });
 });
 
 test("the routes: a post is 200 and listed, a refusal or a malformed or oversized body is 400 with fixed text, and graves list newest first", async (t) => {

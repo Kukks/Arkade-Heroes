@@ -4,7 +4,7 @@ import { encodeDestination, type Destination } from "../../world/card.ts";
 import { handleMethod, publishHandle, resolveHandle } from "../../world/handles.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
-import { addressOf, assetLabel, isHandle, keyTail, lookupError, pinCheck, pinKey, pinnedSolver, pins, walletAssets } from "../wallet.ts";
+import { addressOf, assetLabel, isHandle, keyTail, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
 import "../ui/SignSheet.css";
 
 const DIRECTORY: string | undefined = import.meta.env.VITE_LNURL;
@@ -185,6 +185,7 @@ export function WalletPage() {
   const game = useGame();
   const snap = useSnapshot(game);
   const [address, setAddress] = useState("");
+  const [renewal, setRenewal] = useState<Renewal | undefined>(undefined);
   const [note, setNote] = useState("");
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
@@ -196,7 +197,14 @@ export function WalletPage() {
   const code = encodeDestination(game.dest);
   const mainnet = game.world.manifest.network === "bitcoin";
 
-  useEffect(() => { void game.player.wallet.getAddress().then(setAddress); }, [game]);
+  useEffect(() => {
+    void game.player.wallet.getAddress().then(setAddress);
+    // A registration moves the address to the executor's twin, so it is read again once the registration settles.
+    void game.player.renewal.then(async (r) => {
+      setAddress(await game.player.wallet.getAddress());
+      setRenewal(r);
+    });
+  }, [game]);
 
   const onRedeem = (e: FormEvent) => {
     e.preventDefault();
@@ -257,6 +265,7 @@ export function WalletPage() {
           <Outcome ok={recover.ok} error={recover.error} />
           <h2 className="hud">Your Arkade address</h2>
           <div className="addr-box"><span className="addr mono" data-testid="address">{address || "…"}</span>{address && <Copy text={address} label="Copy address" />}</div>
+          <p className="muted" data-testid="renewal">{renewalLine(renewal)}</p>
         </section>
 
         <section className="card">

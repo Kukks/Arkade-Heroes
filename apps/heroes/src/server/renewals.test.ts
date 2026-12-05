@@ -9,7 +9,7 @@ import { base64, hex } from "@scure/base";
 import { CSVMultisigTapscript, Transaction, asset } from "@arkade-os/sdk";
 import { renewPool } from "../world/duel.ts";
 import { CATALOG, planManifest } from "../world/genesis.ts";
-import { serialOf } from "../world/kernel.ts";
+import { bidTerms, serialOf } from "../world/kernel.ts";
 import type { Coin } from "../world/ledger.ts";
 import { openWorld, type Contract, type Deps, type World } from "../world/world.ts";
 import { LANE_WINDOW, RENEWED_SKIP, SKIP_MARGIN, dueRenewals, openOwn, publisherSigner, renewal } from "./renewals.ts";
@@ -79,7 +79,10 @@ test("each kind renews through its own contract's renew, whose script checks the
 test("among every contract a world with a Forge names, the publisher's key is in six leaves only: the vault's bind and the lane's, Forge's, stock's and both pools' renew", async () => {
   const world = await worldOf(43_200, undefined, true);
   const other = schnorr.getPublicKey(new Uint8Array(32).fill(3));
-  const made: Record<string, Contract> = { lane: world.lane(0n), hero: world.hero(serialOf(0n, 0n)), offer: world.offer(other, other), fund: world.fund(other) };
+  const made: Record<string, Contract> = {
+    lane: world.lane(0n), hero: world.hero(serialOf(0n, 0n)), offer: world.offer(other, other), fund: world.fund(other),
+    buyOffer: world.buyOffer(bidTerms(serialOf(0n, 0n), 10_000n, 1_900_000_000n), other, other),
+  };
   const plain = ["manifest", "worldId", "assets", "heroScript", "heroConstants", "client", "operator", "indexer"];
   const contracts = Object.entries(world).filter(([name]) => !plain.includes(name)).map(([name, v]) => [name, made[name] ?? v] as [string, Contract]);
   const holding = contracts.flatMap(([name, c]) => {

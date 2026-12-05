@@ -25,7 +25,7 @@ export const ENERGY_RATE = 360n;
 export const ENERGY_CAP = 100n;
 export const XP_PER_ENERGY = 10n;
 export const BAG_KINDS = 6;
-export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, STASH: 6, UNSTASH: 7, ATTEST: 8, RETIRE: 9, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14 } as const;
+export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, STASH: 6, UNSTASH: 7, ATTEST: 8, RETIRE: 9, BUY: 10, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14 } as const;
 
 const zero = (n: number) => new Uint8Array(n);
 const emptySession = () => ({
@@ -262,6 +262,29 @@ export const studDigest = (s: StudOffer): Uint8Array => actionDigest({
   worldId: s.worldId, action: Action.STUD, serial: s.serial, counter: { size: 2, value: s.epoch },
   params: [{ size: 8, value: s.studFee }, { size: 5, value: s.expiry }],
 });
+
+export interface Listing {
+  readonly worldId: Uint8Array;
+  readonly serial: bigint;
+  readonly epoch: bigint;
+  readonly price: bigint;
+  readonly notAfter: bigint;
+}
+
+export const listingDigest = (l: Listing): Uint8Array => actionDigest({
+  worldId: l.worldId, action: Action.BUY, serial: l.serial, counter: { size: 2, value: l.epoch },
+  params: [{ size: 8, value: l.price }, { size: 5, value: l.notAfter }],
+});
+
+const leBytes = (v: bigint, n: number) => Uint8Array.from({ length: n }, (_, i) => Number((v >> BigInt(8 * i)) & 0xffn));
+
+/** A bid as `BuyOffer` holds it: serial(8) | maxPrice(8) | notAfter(5) | zeros(11), little-endian. */
+export function bidTerms(serial: bigint, maxPrice: bigint, notAfter: bigint): Uint8Array {
+  if (serial < BASE || serial >= 1n << 63n || maxPrice < CARRIER || maxPrice >= 1n << 63n || notAfter < 0n || notAfter >= 1n << 40n) {
+    throw new RangeError("bid terms out of range");
+  }
+  return concatBytes(leBytes(serial, 8), leBytes(maxPrice, 8), leBytes(notAfter, 5), zero(11));
+}
 
 function bred(sheet: RecordData, state: RecordData, t: bigint, seq: bigint): RecordData {
   if (state.mode !== Mode.IDLE) throw new Error("hero idle");

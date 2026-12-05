@@ -110,7 +110,7 @@ var stateFields = []struct {
 	{"valueFloor", 92}, {"sessionFlags", 100}, {"sessionStart", 101}, {"sessionExpiry", 105}, {"sessionEnergy", 109},
 }
 
-// purseRow is one spend of a purse function; fund is the verdict of a Fund input, when the row has one.
+// purseRow is one spend of a purse function; fund is the verdict of each Fund or BuyOffer input, when the row has one.
 type purseRow struct {
 	id, name   string
 	mutate     func(*heroCase)
@@ -131,8 +131,8 @@ func (w *world) runPurse(t *testing.T, start func() heroCase, rows []purseRow) {
 			ptx, vin := w.buildHero(t, c)
 			verdicts := []verdict{{w.heroTree(t, c.tree), c.fn, vin, r.want, r.vm}}
 			for i, in := range slices.Concat(c.lead, []vmtest.Input{{}}, c.extra) {
-				if in.Instance != nil && in.Instance.Contract == fundArt {
-					verdicts = append(verdicts, verdict{in.Instance, "deposit", i + vin - len(c.lead), r.fund, nil})
+				if in.Instance != nil && (in.Instance.Contract == fundArt || in.Instance.Contract == w.buyOfferArt) {
+					verdicts = append(verdicts, verdict{in.Instance, in.Function, i + vin - len(c.lead), r.fund, nil})
 				}
 			}
 			w.check(t, r.id, ptx, c.clock, c.expiry, c.message, verdicts...)

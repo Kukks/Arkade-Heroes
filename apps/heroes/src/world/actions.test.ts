@@ -6,14 +6,14 @@ import { CSVMultisigTapscript, arkade } from "@arkade-os/sdk";
 import { Mode, Sheet, State, encode } from "@arkade/packet-state";
 import readerArtifact from "../../test/artifacts/reader.json" with { type: "json" };
 import {
-  RenewFirst, attest, attestHash, bump, checkEntryLife, deposit, dueForRenewal, laneNearFloor, moduleStep, offerNearFloor, readerOutpoint, retire, stash, stashFunding, summon, train,
-  transfer, unstash, withdraw, type Spend,
+  RenewFirst, attest, attestHash, bidFunding, bump, buy, cancelBid, checkEntryLife, deposit, dueForRenewal, laneNearFloor, moduleStep, offerNearFloor, readerOutpoint, retire, stash,
+  stashFunding, summon, train, transfer, unstash, withdraw, type Spend,
 } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import { planManifest } from "./genesis.ts";
-import { CARRIER, FUND_FLOOR, LANE_FLOOR, MAX_SESSION, OFFER_FLOOR, PURSE_CAP, cleared, eggSheet, eggState, serialOf } from "./kernel.ts";
+import { CARRIER, FUND_FLOOR, LANE_FLOOR, MAX_SESSION, OFFER_FLOOR, PURSE_CAP, bidTerms, cleared, eggSheet, eggState, serialOf, transferred } from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
-import type { Leg } from "./tx.ts";
+import { SIG, type Leg } from "./tx.ts";
 import { assetArg, assetIds, functionHash, openWorld, type Deps, type World } from "./world.ts";
 
 const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
@@ -236,4 +236,52 @@ test("stash and unstash are act legs that reroute only the named kind, and refus
   for (const amount of [0n, 11n]) assert.throws(() => unstash(world, full, { ...pay, amount }), /bag gives the units/);
   assert.throws(() => unstash(world, hero(659, [[gem, 10n]]), pay), /purse pays the carrier/);
   assert.equal(unstash(world, hero(660, [[gem, 10n]]), pay).spec.outputs[0]?.amount, CARRIER);
+});
+
+test("a sale is the hero's act with code 10 beside the bid's buy at the hero's slot: the hero continues to the buyer, the price goes to the seller and the rest back", async () => {
+  const world = await offlineWorld();
+  const hero = idleHero(world);
+  const [buyerKey, buyerProgram] = [7, 8].map((n) => schnorr.getPublicKey(new Uint8Array(32).fill(n))) as [Uint8Array, Uint8Array];
+  const terms = { serial: hero.serial, maxPrice: 50_000n, notAfter: 1_900_000_000n, buyer: { key: buyerKey, program: buyerProgram, card: new Uint8Array(64).fill(9) } };
+  const offer = world.buyOffer(bidTerms(hero.serial, 50_000n, 1_900_000_000n), buyerKey, buyerProgram);
+  assert.deepEqual(bidFunding(world, terms), { address: offer.address, amount: 50_330n });
+  const gem = Object.values(assetIds("42".repeat(32)))[1]!;
+  const listing = { price: 40_000n, notAfter: 1_850_000_000n, sig: new Uint8Array(64).fill(5) };
+  const s = buy(world, hero, listing, { coin: coin(offer.pkScript, 60_000, [[gem, 2n]]), terms });
+  assert.deepEqual(s.legs.map((l) => [l.fn, l.args]), [
+    ["act", [10n, 0n, buyerKey, buyerProgram, terms.buyer.card, 40_000n, new Uint8Array(32), 50_000n, 1_900_000_000n, 1_850_000_000n, listing.sig]],
+    ["buy", [0n]],
+  ]);
+  assert.equal(s.legs[1]!.contract.address, offer.address);
+  assert.deepEqual(s.spec.outputs, [
+    { script: world.heroScript(hero.serial), amount: 5_330n }, { script: p2tr(key), amount: 40_000n }, { script: p2tr(buyerProgram), amount: 20_000n },
+  ]);
+  assert.deepEqual(s.spec.assets, [
+    { assetId: gem, inputs: [{ vin: 1, amount: 2n }], outputs: [{ vout: 2, amount: 2n }] },
+    { assetId: world.assets.hero, inputs: [{ vin: 0, amount: hero.serial }], outputs: [{ vout: 0, amount: hero.serial }] },
+  ]);
+  const next = transferred(hero.sheet, hero.state, buyerKey, buyerProgram);
+  assert.deepEqual([next.state.epoch, next.state.seq], [(hero.state.epoch as bigint) + 1n, (hero.state.seq as bigint) + 1n]);
+  assert.deepEqual(s.spec.packets, { [Sheet.type]: encode(Sheet, next.sheet), [State.type]: encode(State, next.state) });
+});
+
+test("a sale refuses a bid for another hero, a price over its maximum, change under the carrier, a hero due for renewal and a bid coin within the renewal window; a cancelled bid goes back whole", async () => {
+  const world = await offlineWorld();
+  const now = 1_800_000_000;
+  const hero = { ...idleHero(world), coin: { ...idleHero(world).coin, expiresAt: now + 43_200 } };
+  const terms = { serial: hero.serial, maxPrice: 50_000n, notAfter: 1_900_000_000n, buyer: { key, program: key, card: new Uint8Array(64) } };
+  const at = world.buyOffer(bidTerms(hero.serial, 50_000n, 1_900_000_000n), key, key).pkScript;
+  const bid = (value: number, left = 43_200) => ({ ...coin(at, value, []), expiresAt: now + left });
+  const listing = { price: 40_000n, notAfter: 1_850_000_000n, sig: new Uint8Array(64) };
+  assert.doesNotThrow(() => buy(world, hero, listing, { coin: bid(40_330), terms }, now));
+  assert.throws(() => buy(world, hero, listing, { coin: bid(50_330), terms: { ...terms, serial: hero.serial + 1n } }, now), /^Error: a bid for another hero$/);
+  assert.throws(() => buy(world, hero, { ...listing, price: 50_001n }, { coin: bid(60_000), terms }, now), /the bid covers the price/);
+  assert.throws(() => buy(world, hero, listing, { coin: bid(40_329), terms }, now), /the bid holds the price and a carrier/);
+  assert.throws(() => buy(world, { ...hero, coin: { ...hero.coin, expiresAt: now + 43_199 } }, listing, { coin: bid(50_330), terms }, now), RenewFirst);
+  assert.throws(() => buy(world, hero, listing, { coin: bid(50_330, 43_199), terms }, now), /the bid coin expires within the hero's renewal window/);
+  const gem = Object.values(assetIds("42".repeat(32)))[1]!;
+  const sign = async () => new Uint8Array(64);
+  const back = cancelBid(world, { ...bid(50_330), assets: [{ assetId: gem, amount: "2" }] }, terms, sign);
+  assert.deepEqual(back.legs.map((l) => [l.contract.address, l.fn, l.args, l.signer]), [[world.buyOffer(bidTerms(hero.serial, 50_000n, 1_900_000_000n), key, key).address, "cancel", [SIG], sign]]);
+  assert.deepEqual(back.spec, { outputs: [{ script: p2tr(key), amount: 50_330n }], assets: [{ assetId: gem, inputs: [{ vin: 0, amount: 2n }], outputs: [{ vout: 0, amount: 2n }] }] });
 });

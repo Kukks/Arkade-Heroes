@@ -3,6 +3,7 @@ import { Mode } from "@arkade/packet-state";
 import { MIN_LENGTH, duelTerms } from "../src/world/duel.ts";
 import * as K from "../src/world/kernel.ts";
 import type { Hero } from "../src/world/ledger.ts";
+import type { SignedListing } from "../src/world/listings.ts";
 import type { PostedOrder } from "../src/world/orders.ts";
 import type { SignedStud } from "../src/world/stud.ts";
 import type { World } from "../src/world/world.ts";
@@ -33,4 +34,9 @@ export function signedOrder(h: Hero, over: Partial<PostedOrder> = {}, priv = own
 export function signedStud(h: Hero, over: Partial<SignedStud> = {}, priv = owner): SignedStud {
   const s: SignedStud = { serial: h.serial, epoch: h.state.epoch as bigint, studFee: 330n, expiry: NOW + 600n, sig: new Uint8Array(64), ...over };
   return { ...s, sig: schnorr.sign(K.studDigest({ ...s, worldId: world.worldId }), priv) };
+}
+
+export function signedListing(h: Hero, over: Partial<SignedListing> = {}, priv = owner): SignedListing {
+  const l: SignedListing = { serial: h.serial, epoch: h.state.epoch as bigint, price: 40_000n, notAfter: NOW + 600n, sig: new Uint8Array(64), ...over };
+  return { ...l, sig: schnorr.sign(K.listingDigest({ ...l, worldId: world.worldId }), priv) };
 }

@@ -3,14 +3,14 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
-import { ArkAddress, Wallet } from "@arkade-os/sdk";
+import { ArkAddress, RestExecutorProvider, Wallet } from "@arkade-os/sdk";
 import { p2tr } from "../world/address.ts";
 import { encodeDestination, signCard } from "../world/card.ts";
 import { handleMethod, resolveHandle } from "../world/handles.ts";
 import type { Manifest } from "../world/manifest.ts";
 import {
-  addressOf, assetLabel, assetTotals, isHandle, keyTail, newPhrase, normalPhrase, openPlayer, pinCheck, pinKey, pinnedSolver, pinnedWorld, pins, storePhrase, storedPhrase, walletAssets,
-  worldRefusal,
+  addressOf, assetLabel, assetTotals, awayWindow, isHandle, keyTail, newPhrase, normalPhrase, openPlayer, pinCheck, pinKey, pinnedExecutor, pinnedSolver, pinnedWorld, pins,
+  renewalLine, renewWhileAway, storePhrase, storedPhrase, walletAssets, worldRefusal,
 } from "./wallet.ts";
 
 const store = new Map<string, string>();
@@ -21,11 +21,15 @@ const net = { operator: "http://operator.test", explorer: "http://explorer.test"
 
 type Config = Parameters<typeof Wallet.create>[0];
 const addressAt = (program: number) => new ArkAddress(new Uint8Array(32).fill(2), new Uint8Array(32).fill(program), "tark").encode();
-function captureCreate(t: import("node:test").TestContext): { config?: Config } {
+type Registrar = { registerRenewal: (o: unknown) => Promise<unknown> };
+function captureCreate(t: import("node:test").TestContext, manager?: Registrar): { config?: Config } {
   const seen: { config?: Config } = {};
   t.mock.method(Wallet, "create", async (config: Config) => {
     seen.config = config;
-    return { identity: config.identity, getAddress: async () => addressAt(3), getOwnAddress: async () => addressAt(4) };
+    return {
+      identity: config.identity, getAddress: async () => addressAt(3), getOwnAddress: async () => addressAt(4),
+      getExecutorManager: async () => manager, getOperatorInfo: async () => ({ vtxoTreeExpiry: 86_016n }),
+    };
   });
   return seen;
 }
@@ -55,6 +59,57 @@ test("the wallet renews its own coins inside the world's renewal window and swee
 test("the player's program is the wallet's own address, not the address it receives at", async (t) => {
   captureCreate(t);
   assert.equal(hex.encode((await openPlayer(A, net)).program), "04".repeat(32));
+});
+
+test("VITE_EXECUTOR pins an http or https base URL; unset is off, and any other value is refused in a sentence", () => {
+  assert.equal(pinnedExecutor({}), undefined);
+  assert.equal(pinnedExecutor({ VITE_EXECUTOR: "" }), undefined);
+  assert.deepEqual(pinnedExecutor({ VITE_EXECUTOR: " http://127.0.0.1:7280/\n" }), { url: "http://127.0.0.1:7280/" });
+  assert.deepEqual(pinnedExecutor({ VITE_EXECUTOR: "https://executor.example" }), { url: "https://executor.example" });
+  for (const bad of ["executor.example", "localhost:7280", "ftp://executor.example", " "]) {
+    assert.deepEqual(pinnedExecutor({ VITE_EXECUTOR: bad }), { fault: `This page was built with VITE_EXECUTOR set to ${JSON.stringify(bad)}, which is not an http or https URL` });
+  }
+});
+
+test("the wallet gets an executor only when the build pins one, and registers its renewal with it once open", async (t) => {
+  const asked: unknown[] = [];
+  const seen = captureCreate(t, { registerRenewal: async (o) => asked.push(o) });
+  const off = await openPlayer(A, net);
+  assert.equal(seen.config && "executorProvider" in seen.config, false);
+  assert.deepEqual(await off.renewal, { state: "off" });
+  const refused = await openPlayer(A, { ...net, executor: { fault: "not a URL" } });
+  assert.equal(seen.config && "executorProvider" in seen.config, false);
+  assert.deepEqual(await refused.renewal, { state: "unavailable", reason: "not a URL" });
+  assert.deepEqual(asked, []);
+  const on = await openPlayer(A, { ...net, executor: { url: "http://executor.test:7280" } });
+  const provider = seen.config?.executorProvider;
+  assert.ok(provider instanceof RestExecutorProvider);
+  assert.equal(provider.url, "http://executor.test:7280");
+  assert.deepEqual(await on.renewal, { state: "on", host: "executor.test:7280" });
+  assert.deepEqual(asked, [{ renewalWindow: 43_200, maxFee: 0 }]);
+});
+
+test("a registration that fails leaves the wallet open, and its line says renewal while away is unavailable and why", async (t) => {
+  captureCreate(t, { registerRenewal: async () => { throw Object.assign(new Error("register delegation failed"), { status: 503 }); } });
+  const player = await openPlayer(A, { ...net, executor: { url: "http://executor.test" } });
+  assert.equal(hex.encode(player.program), "04".repeat(32));
+  assert.equal(renewalLine(await player.renewal),
+    "Renewal while you are away: unavailable. The executor at executor.test did not take this wallet (HTTP 503). Your sats are renewed only while this page is open.");
+  const bare = { getExecutorManager: async () => undefined, getOperatorInfo: async () => ({}) } as unknown as Wallet;
+  assert.deepEqual(await renewWhileAway(bare, "http://executor.test", 43_200), { state: "unavailable", reason: "The executor at executor.test did not take this wallet" });
+});
+
+test("the executor's window is the world's renewal window, cut below a lifetime the operator reports in seconds", () => {
+  assert.equal(awayWindow(43_200, undefined), 43_200);
+  assert.equal(awayWindow(43_200, 86_016n), 43_200);
+  assert.equal(awayWindow(172_800, 86_016n), 86_015);
+  assert.equal(awayWindow(172_800, 144n), 172_800);
+});
+
+test("the renewal line names who renews while the page is closed, and what they cannot do", () => {
+  assert.equal(renewalLine({ state: "on", host: "127.0.0.1:7280" }), "Renewal while you are away: on, by 127.0.0.1:7280. It can delay a renewal, not spend, and your exit stays yours.");
+  assert.equal(renewalLine({ state: "off" }), "Renewal while you are away: off. Your sats are renewed only while this page is open.");
+  assert.equal(renewalLine(undefined), "Renewal while you are away: …");
 });
 
 test("addressOf pays the program on the manifest's signer, with the network's prefix", () => {

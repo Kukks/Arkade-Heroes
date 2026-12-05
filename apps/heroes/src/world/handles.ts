@@ -27,12 +27,12 @@ export interface ResolvedHandle {
 
 export interface HandleOwner {
   readonly identity: ArkadeSigner;
-  getAddress(): Promise<string>;
+  getOwnAddress(): Promise<string>;
 }
 
 export const handleMethod = (worldId: Uint8Array) => `heroes-${hex.encode(worldId.subarray(0, 8))}`;
 
-/** Binds the wallet's Arkade address and this world's hero code to `username`; codes for other worlds stay. */
+/** Binds the wallet's own Arkade address and this world's hero code to `username`; codes for other worlds stay. */
 export async function publishHandle(dir: Directory, owner: HandleOwner, world: Pick<World, "worldId">, username: string, destination: Destination): Promise<string> {
   const domain = new URL(dir.baseUrl).hostname;
   const client = createLnurlClient({ baseUrl: dir.baseUrl, ...(dir.fetch && { fetchImpl: dir.fetch }) });
@@ -42,7 +42,7 @@ export async function publishHandle(dir: Directory, owner: HandleOwner, world: P
   const type = handleMethod(world.worldId);
   const methods = [...(owned?.paymentMethods ?? []).filter((m) => m.type !== type), { type, destination: encodeDestination(destination) }];
   await client.registerArkadeIdentity(await arkadeIdentityRequest({
-    identity: owner.identity, arkadeAddress: await owner.getAddress(), token, handle, methods, domain,
+    identity: owner.identity, arkadeAddress: await owner.getOwnAddress(), token, handle, methods, domain,
   }));
   return `${username}@${domain}`;
 }

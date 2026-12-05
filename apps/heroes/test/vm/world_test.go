@@ -132,6 +132,7 @@ type world struct {
 	hero, ctrl, seq, gen0, bag                  asset.AssetId
 	owner, receiver, stranger, publisher, buyer party
 	heroArt, laneArt, offerArt, vaultArt        *vmtest.Artifact
+	buyOfferArt                                 *vmtest.Artifact
 	heroes                                      map[int64]*vmtest.Instance
 	lanes                                       map[[2]int64]*vmtest.Instance
 	offer, vault                                *vmtest.Instance
@@ -191,6 +192,7 @@ func newWorld(t *testing.T) *world {
 	w.laneArt = vmtest.Compile(t, "../../contracts/kernel/mint_lane.ark")
 	w.offerArt = vmtest.Compile(t, "../../contracts/kernel/offer.ark")
 	w.vaultArt = vmtest.Compile(t, "../../contracts/kernel/genesis_vault.ark")
+	w.buyOfferArt = vmtest.Compile(t, "../../contracts/kernel/buy_offer.ark")
 	w.offer = w.offerFor(t, w.buyer.pub, w.buyer.program)
 	w.vault = vmtest.Tree(t, w.vaultArt, map[string][]byte{"publisherKey": w.publisher.pub}, w.server, w.emu.PubKey())
 	return w
@@ -202,6 +204,34 @@ func (w *world) offerFor(t *testing.T, key, program []byte) *vmtest.Instance {
 	return vmtest.Tree(t, w.offerArt, values, w.server, w.emu.PubKey())
 }
 
+func (w *world) bidFor(t *testing.T, terms []byte, buyer party) *vmtest.Instance {
+	values := map[string][]byte{"bid": terms, "buyerKey": buyer.pub, "buyerProgram": buyer.program}
+	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
+	return vmtest.Tree(t, w.buyOfferArt, values, w.server, w.emu.PubKey())
+}
+
+func bidTerms(serial, maxPrice, notAfter int64) []byte {
+	return cat(le(serial, 8), le(maxPrice, 8), le(notAfter, 5), make([]byte, 11))
+}
+
+// bidPieces is BuyOffer.buy either side of the buyer's program, key and bid, in that order.
+func (w *world) bidPieces(t *testing.T) map[string][]byte {
+	terms := bidTerms(base+1, 50_000, now+3_600)
+	script := w.bidFor(t, terms, w.buyer).Scripts["buy"]
+	at := []int{bytes.Index(script, w.buyer.program), bytes.Index(script, w.buyer.pub), bytes.Index(script, terms)}
+	for _, value := range [][]byte{w.buyer.program, w.buyer.pub, terms} {
+		if bytes.Count(script, value) != 1 {
+			t.Fatal("BuyOffer.buy must hold the buyer's program, key and bid once each")
+		}
+	}
+	if at[0] < 0 || at[1] < at[0]+32 || at[2] < at[1]+32 {
+		t.Fatal("BuyOffer.buy must hold the buyer's program, then the key, then the bid")
+	}
+	return map[string][]byte{
+		"bidPre": script[:at[0]], "bidMid": script[at[0]+32 : at[1]], "bidTail": script[at[1]+32 : at[2]], "bidSuf": script[at[2]+32:],
+	}
+}
+
 func (w *world) heroTree(t *testing.T, serial int64) *vmtest.Instance {
 	if inst, ok := w.heroes[serial]; ok {
 		return inst
@@ -210,6 +240,7 @@ func (w *world) heroTree(t *testing.T, serial int64) *vmtest.Instance {
 		"worldId": w.worldID, "serial": le(serial, 32), "engageHash": make([]byte, 32),
 		"renewWindow": vmtest.ScriptInt(t, heroRenewWindow), "breedHash": make([]byte, 32),
 	}
+	maps.Copy(values, w.bidPieces(t))
 	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
 	vmtest.PutAssetID(t, values, "seqAsset", w.seq)
 	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
@@ -455,7 +486,7 @@ var fired = map[string]bool{}
 func TestMain(m *testing.M) {
 	code := m.Run()
 	if testing.Verbose() && shared != nil {
-		for _, art := range []*vmtest.Artifact{shared.heroArt, shared.laneArt, shared.offerArt, shared.vaultArt, fundArt} {
+		for _, art := range []*vmtest.Artifact{shared.heroArt, shared.laneArt, shared.offerArt, shared.vaultArt, fundArt, shared.buyOfferArt} {
 			if art == nil {
 				continue
 			}

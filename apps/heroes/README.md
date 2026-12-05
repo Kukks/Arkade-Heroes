@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `src/engine` | The rules as pure functions: genomes and traits, breeding, fights, and how duels and death matches resolve. | no other layer |
 | `src/world` | The game on Arkade: opens a world from its manifest and the committed contract artifacts, reads heroes from the operator's indexer, and builds, signs and submits every Arkade transaction the game makes. | `engine` |
-| `src/server` | The coordination server: an HTTP API over a SQLite database, and a loop that summons paid offers, hatches eggs, steps sessions, watches item offers and renews the world's coins. | `world`, `engine` |
+| `src/server` | The coordination server: an HTTP API over a SQLite database, and a loop that summons paid offers, sells listed heroes to paid bids, hatches eggs, steps sessions, watches item offers and renews the world's coins. | `world`, `engine` |
 | `src/web` | The page, in React: keeps the player's wallet in the browser, and talks to the operator directly and to the coordination server when one answers. | `world`, `engine` |
 
 The app also uses four workspace packages from `packages/`: `@arkade/beacon` (drand rounds, relays and signature checks), `@arkade/packet-state` (the sheet, state and roll records), `@arkade/signed-actions` (the digests a hero's owner signs) and `@arkade/keeper` (finding and completing Arkade transactions the operator accepted).
@@ -28,6 +28,7 @@ The Arkade Script sources are in `contracts/`:
 | `GenesisVault` | `kernel/genesis_vault.ark` | One per lane at genesis: that lane's HERO_CTRL, SEQ and GEN0, until the publisher binds the coin to the lane's script. |
 | `Offer` | `kernel/offer.ark` | A funder's sats, spendable only on an egg minted in the same transaction and owned by the funder; the funder can cancel. |
 | `Fund` | `kernel/fund.ark` | A funder's sats and the units of at most one asset, spendable only into a hero the funder owns; the funder can cancel. |
+| `BuyOffer` | `kernel/buy_offer.ark` | A buyer's bid: sats for one hero at no more than a set price until a set time, spendable only beside that hero into a sheet naming the buyer, with the rest back to the buyer and no units to the seller; the buyer can cancel. |
 | `Wilds` | `modules/wilds.ark` | Stock coins of sats and TROPHY: each hunt spends one beside the hero and pays a win's TROPHY to the hero's owner. |
 | `Duel` | `modules/duel.ark` | Pool coins, 330 sats each at genesis: each step of a duel spends one ahead of the two heroes and recreates it, and a settled duel pays the stake to the winner. |
 | `DeathMatch` | `modules/death_match.ark` | Pool coins like the Duel's, for a duel whose owners both signed death: the loser of a decided fight is buried. |
@@ -39,6 +40,7 @@ Coin life rules the contracts enforce:
 - A session lasts at most `MAX_SESSION`, 21,600 seconds. A hero enters one only while its coin outlives the session's deadline by `MAX_SESSION` plus the world's renewal window, and a hero can renew only inside that window, so on an operator whose coins live about a day a hero can enter sessions only in part of each coin's life.
 - `Fund.deposit` refuses a Fund coin within `FUND_FLOOR`, 7,200 seconds, of its expiry; `breed` and `mate` refuse a parent whose coin is inside its renewal window.
 - `attest` takes exactly the hero and the reader coin, and its signature names the reader's outpoint (`readerOutpoint`); a plain `retire` spends the hero alone.
+- `Hero.act` code 10, `BUY`, sells an idle hero on its owner's signed listing of serial, epoch, price and expiry to the `BuyOffer` at input 1, paying the price to the seller's program and moving the epoch on, so a bump, transfer or sale ends every listing; `BuyOffer.buy` refuses a bid coin within `BID_FLOOR`, 7,200 seconds, of its expiry, and the world layer's `buy` refuses one inside the hero's renewal window.
 
 The world layer checks the entry rule before anything is signed: `checkEntryLife` throws `RenewFirst` ("Renew this hero first") from `enterHunt`, the duel and death-match orders and their acceptances, and `kernel.ts` mirrors the contracts' bound as `beforeRenewal`.
 
@@ -122,12 +124,12 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `genesis` | Creates a development world. | a regtest operator, `docker` |
 | `balance` | Prints fight-balance tables from simulated fights: `balance [pairings] [rounds]`, 4000 and 6 when left out. | |
 | `lineage` | Prints breeding tables over simulated generations: `lineage [children] [generations]`, 4000 and 16 when left out. | |
-| `test:e2e` | The end-to-end suite, `test/e2e/*.e2e.ts`, one file at a time. | a regtest operator, `docker`, `ARKADEC`, `HEROES_E2E_STACK` |
+| `test:e2e` | The end-to-end suite, `test/e2e/*.e2e.ts`, one file at a time. | a regtest operator, `docker`, `ARKADEC`, `HEROES_E2E_STACK`; `HEROES_E2E_EXECUTOR` for `executor.e2e.ts` |
 | `test:e2e:ln` | The Lightning end-to-end test, `test/e2e/*.ln.ts`. | as `test:e2e`, and `HEROES_E2E_LN_STACK` |
 | `test:web` | The two-player browser walkthrough. | a regtest operator, `docker`, Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE` |
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |
-| `test:web:act` | The acts in `test/web/acts`: `test:web:act [act ...]`. | as `test:web`, and `HEROES_E2E_LN_STACK` for the `ln` and `wallet` acts |
+| `test:web:act` | The acts in `test/web/acts`: `test:web:act [act ...]`. | as `test:web`, `HEROES_E2E_LN_STACK` for the `ln` and `wallet` acts, and `HEROES_E2E_EXECUTOR` for the `renewal` act |
 
 The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `pnpm build` cover every package; `pnpm test:vm` runs `go vet ./...` and `go test ./... -count=1` over every Go package in the repository; `pnpm gate` runs typecheck, test, build, `artifacts:check`, `fixture:check` and `test:vm` in that order, and is what CI runs.
 
@@ -137,7 +139,7 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | --- | --- | --- |
 | `ARKADEC` | `contracts/build.mjs`, the VM tests, the end-to-end suite | Path to the `arkadec` binary; `arkadec` on the `PATH` when unset. |
 | `HEROES_MANIFEST` | the coordination server (required) | The world's manifest, as `genesis` writes it. |
-| `HEROES_DB` | the coordination server (required) | A SQLite database for registered offers, watched item offers, the order and stud boards, graves, and the renewals of the world's own coins; created when missing. |
+| `HEROES_DB` | the coordination server (required) | A SQLite database for registered offers and bids, watched item offers, the order, stud and listing boards, graves, and the renewals of the world's own coins; created when missing. |
 | `PORT` | the coordination server | Port to listen on: 5310 when unset, `0` for any free port. |
 | `HEROES_TICK_MS` | the coordination server | Milliseconds from the end of one round of work to the start of the next: 2000 when unset. |
 | `HEROES_WEB` | the coordination server | A built page (`dist`) to serve beside the API. |
@@ -147,9 +149,11 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | `VITE_LNURL` | the page | Base URL of an lnurl-server; with it the wallet page offers a handle, a name to be paid by. |
 | `VITE_SOLVER`, `VITE_SOLVER_CARD` | the page | A swap solver's URL and its signed card, as JSON; with both, the wallet page offers Lightning. |
 | `VITE_WORLD` | the page | The SHA-256, in hex, of the exact bytes of `/world.json`; with it the page opens only that world (see [The page](#the-page)). |
+| `VITE_EXECUTOR` | the page | An executor's base URL; with it the wallet asks that executor to renew its coins while no page is open (see [The page](#the-page)). |
 | `HEROES_E2E_STACK` | `test:e2e`, `test:e2e:ln`, every `test:web*` script | Path to the [stack file](#the-stack-file) of a regtest operator. |
 | `HEROES_E2E_EVIDENCE` | the same | Directory for the logs, screenshots and worlds a run creates. The `test:web*` scripts require it; the end-to-end suite falls back to `heroes-e2e` in the system's temporary directory. |
 | `HEROES_E2E_LN_STACK` | `test:e2e:ln`, the `ln` and `wallet` acts | Path to the [Lightning stack file](#the-lightning-stack-file). |
+| `HEROES_E2E_EXECUTOR` | `executor.e2e.ts`, the `renewal` act | The base URL of an executor on the stack's operator. Without it `executor.e2e.ts` skips its tests and the `renewal` act fails. |
 | `HEROES_CONTRACTS_DIR` | the end-to-end suite | Where its debug builds find the kernel sources: `contracts/kernel` when unset. |
 | `HEROES_FUZZ`, `HEROES_FUZZ_OUT` | `TestFuzz` in `test/vm` | A case list from `test/vm/fuzz.ts` to replay on the VM, and where to write the calls on which the VM and the engine disagree. |
 
@@ -180,9 +184,10 @@ pnpm runs the script in `apps/heroes`, so relative paths in these variables reso
 2. waits until no lane spend is pending and the world passes its audit, answering 503 with the blockers on `/api/ready` until then; a lane whose control coin can no longer be spent or renewed is closed, which the audit passes and its log line lists by id under `closed`. Once it has passed, each round with no lane spend pending runs checks 4 and 7 again (`liveCheck`; `auditFixed` runs the other five, which read what never changes, at start only). A lane or Forge coin closed since is logged in a `live` line under `closed` or `closedForge`, and a closed lane is neither summoned on, renewed nor registered for. A unit outside the lanes and the Forge, or a second one at either, found by two rounds running fails the audit as at start; a unit the check cannot locate, such as one mid-spend, changes nothing. Each check reads the control coins the operator lists as spendable or renewable, and, only for a unit missing from them, the coins the last check found units in; only the audit run at start, or retried after a failure, looks through every coin that ever held a control asset;
 3. reads every hero coin, prunes the boards of each item its hero no longer honours or whose hero two complete reads in a row lack, and records as graves the heroes no longer there; then reads the coins at each watched item offer's address, keeping those that hold exactly the units their offer gives, and stops watching an address no registration or read has seen holding one for 24 hours;
 4. summons each registered offer once an open lane's price plus the 330-sat carrier sits at its Arkade address;
-5. hatches each egg once its drand round is out;
-6. takes the next step nobody else needs to sign for in each hunt, duel and death match: a hunt's beacon step, a fight's forfeit, reveal and run, a death match's burial, and the release of heroes whose session passed its deadline;
-7. with the publisher's key, renews the spendable lane, Forge, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, less the pool coins a duel or death match past its reveal still needs, and, on a tick whose keep phase could not read every session, less every pool coin (see [How long a module coin lives](#how-long-a-module-coin-lives)), each in a batch swap of its own, logging its commitment transaction.
+5. sells each listed hero to the first registered bid whose coin covers the listed price, a page's grace after that coin appears, one sale a hero a tick, skipping and logging once a bid past its expiry, a bid by the hero's own owner, or a bid coin or hero coin inside the renewal window;
+6. hatches each egg once its drand round is out;
+7. takes the next step nobody else needs to sign for in each hunt, duel and death match: a hunt's beacon step, a fight's forfeit, reveal and run, a death match's burial, and the release of heroes whose session passed its deadline;
+8. with the publisher's key, renews the spendable lane, Forge, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, less the pool coins a duel or death match past its reveal still needs, and, on a tick whose keep phase could not read every session, less every pool coin (see [How long a module coin lives](#how-long-a-module-coin-lives)), each in a batch swap of its own, logging its commitment transaction.
 
 A round of renewals takes, soonest to expire first within each group: the lane and Forge coins holding their control unit; the stock coins holding TROPHY; the world's own stock and pool coins; then at most four other coins at those addresses, since anyone can pay a coin to them. A coin refused in the last minute is left out before those four are chosen, so it holds no place. The world's own coins are told from the ledger alone: a coin at output 0 of a transaction whose input 0 spent, through its checkpoint, a coin at the same script, which only that module's covenant can make; or the coin a renewal of an own coin made, the one coin of that batch at that script and value, which `HEROES_DB` keeps across restarts. A round starts no further coin once it has made 60 reads, one coin taking at most three; a coin whose reads all answered is not read again, and one whose read failed is read in a later round. A coin not yet read counts as another's. A pool coin paid in when the world was created is another's until a step spends it. Each round that renews or reads logs a `round` line: the coins listed, the world's own, those still unread, and the reads and milliseconds it took. A `round` line with `pools` says the rounds have begun passing over every pool coin because the keep phase could not read a session, or are renewing them as they fall due again.
 
@@ -197,6 +202,8 @@ A round of renewals takes, soonest to expire first within each group: the lane a
 | `POST /api/offers` | Registers a paid offer, `{"destination": ..., "lane": ...}`, for the coordination server to summon; 410 when that lane is closed. |
 | `GET /api/orders`, `POST /api/orders` | The board of signed fight orders, one per hero. |
 | `GET /api/studs`, `POST /api/studs` | The board of studs offered for breeding, one per hero. |
+| `GET /api/listings`, `POST /api/listings` | The board of heroes listed for sale, one signed listing per hero. |
+| `POST /api/bids` | Registers a paid bid, `{"destination": ..., "serial": ..., "maxPrice": ..., "notAfter": ...}` as decimal strings, for the coordination server to match; the server rebuilds the bid's address from these, and answers 409 while every coin there is inside the renewal window. |
 | `GET /api/graves` | Serials of heroes that left the ledger, newest first. |
 | `POST /api/items` | Watches a paid item offer, `{"address": ..., "giveAsset": ..., ...}` with its eight terms as strings, once the operator lists an unspent coin at that address holding exactly the units it gives; 400 when the terms do not make that address or either side names an asset other than this world's items and TROPHY, 402 before it is paid, 409 when the offer is a minute or less from its `notAfter` or its coin is too near expiry to fill. |
 | `GET /api/items` | `{"items": [...]}`: each watched item offer coin a page may fill now, with its offer's terms and script. |
@@ -234,12 +241,20 @@ curl -s http://localhost:5310/world.json | sha256sum | cut -d' ' -f1   # a runni
 
 The coordination server serves `serializeManifest(world.manifest)`: the manifest file it read, parsed and written out again. `serializeManifest` gives the same bytes for the same manifest, whatever the key order or spacing of that file, and `genesis` writes `manifest.json` in this same form, so the `sha256sum` of a `manifest.json` that `genesis` wrote is what a coordination server started on it serves. For a manifest file written any other way, hash what the server serves.
 
+With `VITE_EXECUTOR` set at build time to an executor's base URL, the wallet asks that executor to renew its coins while no page is open. `pinnedExecutor(env)` in `src/web/wallet.ts` reads the value, ignoring space around it. `openPlayer` hands the executor to `Wallet.create`, then `renewWhileAway` registers the renewal, and `Player.renewal` resolves to the outcome; it never fails the session. The registration's `maxFee` is `MAX_FEE`, 0 sats: an operator that charges no intent fees renews a coin at its full value, and the executor accepts 0; under an operator that charges them, the executor cannot renew with a `maxFee` of 0. Its window is the manifest's `renewWindow`, or one second less than the VTXO lifetime the operator reports when the lifetime is no longer than that window, the widest window the SDK takes (`awayWindow`); arkd v0.9.27 reports no lifetime, so the SDK takes the manifest's window as it is. While the registration is live, `getAddress()`, the address the wallet page shows, is the executor's twin of the wallet's own address; hero sheets, payouts, the hero code and the `Offer` name keep the own address. In the SDK's words, the executor can delay a renewal, not spend, and the exit stays the player's. Beside the address, `renewalLine` gives one of three lines, with `data-testid="renewal"`:
+
+- `Renewal while you are away: on, by <host>. It can delay a renewal, not spend, and your exit stays yours.`
+- `Renewal while you are away: off. Your sats are renewed only while this page is open.`, when the build has no `VITE_EXECUTOR`.
+- `Renewal while you are away: unavailable.`, then the reason and the second sentence of the off line, when the value is not an http or https URL or the executor did not take the registration.
+
+The SDK pays its own change and renewals of `maxFee` plus dust (330 sats on regtest) or less to the own address, since the executor cannot renew them. An open page renews a coin at the twin itself once half the window is left, to the own address unless the coin carries assets; the executor renews it after the window opens, at the latest by the coin's expiry less the executor's `EXECUTOR_RESERVE`, 15 minutes by default. A handle (`publishHandle`) names the own address, which a watch does not change; the receive address the wallet page shows is the twin while the watch is live.
+
 ## Tests
 
 ### Without an operator
 
 - **Unit tests**: `pnpm --filter @heroes/app test` runs `src/**/*.test.ts`. Run a single file with `pnpm --filter @heroes/app exec tsx --test src/engine/fight.test.ts`.
-- **VM tables**: `pnpm --filter @heroes/app test:vm`. The Go tests in `test/vm` compile the contracts with `arkadec`, run their Arkade Script on the emulator's VM through `packages/vmtest`, and take their inputs and expected records from `test/vm/testdata`. One test: `go test ./apps/heroes/test/vm -run TestWildsHunt`.
+- **VM tables**: `pnpm --filter @heroes/app test:vm`. The Go tests in `test/vm` compile the contracts with `arkadec`, run their Arkade Script on the emulator's VM through `packages/vmtest`, and take their inputs and expected records from `test/vm/testdata`. One test: `go test ./apps/heroes/test/vm -run TestWildsHunt`. `market_test.go` holds the sale's rows, each naming the statement of `Hero.act` and of `BuyOffer.buy` that refuses it.
 - **Fuzzing**: [`test/vm/fuzz.ts`](test/vm/fuzz.ts) writes random library calls with the engine's answers, of kind `fight`, `genetics`, `outside` or `levels`, and `TestFuzz` replays them on the VM; without `HEROES_FUZZ` it is skipped. Go runs the test in `test/vm`, so pass absolute paths:
 
   ```sh
@@ -255,13 +270,19 @@ The coordination server serves `serializeManifest(world.manifest)`: the manifest
 
 The other tests need a regtest operator on this machine, the stack file that describes it in `HEROES_E2E_STACK`, and a `docker` command that reaches the operator's container. Each test file and each act creates a world of its own on the operator and funds its wallets with operator notes, so runs do not depend on each other. Eggs hatch and fights resolve on drand rounds fetched from the public drand relays, so these runs also need the internet.
 
-- **End-to-end suite** (`test:e2e`): each file in `test/e2e` drives part of the game through real Arkade transactions on the operator, one file at a time. Most files also compile the contracts with `arkadec --debug`, so that a refusal names the `require` that failed. A run writes an HTTP log and evidence JSON to `HEROES_E2E_EVIDENCE`; `server.e2e.ts` runs the coordination server as a child process. Run a single file with `pnpm --filter @heroes/app exec tsx --test test/e2e/duel.e2e.ts`.
+- **End-to-end suite** (`test:e2e`): each file in `test/e2e` drives part of the game through real Arkade transactions on the operator, one file at a time. Most files also compile the contracts with `arkadec --debug`, so that a refusal names the `require` that failed. A run writes an HTTP log and evidence JSON to `HEROES_E2E_EVIDENCE`; `server.e2e.ts` runs the coordination server as a child process, and `market.e2e.ts` lists a hero, lets the server sell it to a registered bid, and cancels a second bid. Run a single file with `pnpm --filter @heroes/app exec tsx --test test/e2e/duel.e2e.ts`.
 - **Lightning** (`test:e2e:ln`): `test/e2e/lightning.ln.ts` pays and receives over Lightning through a swap solver and claims a handle on an lnurl-server, both named by the Lightning stack file in `HEROES_E2E_LN_STACK`.
-- **Browser** (`test/web`): these scripts drive the Google Chrome on the machine through `playwright-core`, which brings no browser of its own. Each run writes its log, screenshots and worlds to a new directory under `HEROES_E2E_EVIDENCE`, and fails on any console error or warning, failed request, or request to an origin other than the page, the operator, the explorer, the drand relays and the Lightning stack.
+- **Renewal while away** (`executor.e2e.ts`, in `test:e2e`): it needs an executor on the stack's operator, its base URL in `HEROES_E2E_EXECUTOR`, and skips its tests without it. A wallet registers with the executor, a second wallet pays 1,000 sats and 21 units of an asset it issued to its twin, both close, and the test waits for the executor to renew that coin: the same script and assets, a value of at least the old one less `MAX_FEE`, and a later expiry. A wallet then reopened from the same key holds it and still receives at the twin. The window the test asks for makes the coin due three minutes after it lands, and the test fails if the coin is not renewed 15 minutes after that. An executor renews a coin by the later of its due time and its expiry less `EXECUTOR_RESERVE`, earlier only when another coin it watches forces a batch first, so one with the default reserve of 15 minutes may wait until 15 minutes before the coin expires, about 23.6 hours after its batch on an operator whose coins live 86,016 seconds, and the test then fails. Run it against an executor started with `EXECUTOR_RESERVE=24h`, as CI does:
+
+  ```sh
+  HEROES_E2E_EXECUTOR=http://localhost:7280 pnpm --filter @heroes/app exec tsx --test test/e2e/executor.e2e.ts
+  ```
+
+- **Browser** (`test/web`): these scripts drive the Google Chrome on the machine through `playwright-core`, which brings no browser of its own. Each run writes its log, screenshots and worlds to a new directory under `HEROES_E2E_EVIDENCE`, and fails on any console error or warning, failed request, or request to an origin other than the page, the operator, the explorer, the drand relays, the Lightning stack and the executor in `HEROES_E2E_EXECUTOR`.
   - `test:web` (`walkthrough.ts`): two players in two browser contexts create and fund wallets, summon across a reload and give a hero, then go through the cancel and the refusals; a second part runs with a coordination server.
   - `test:web:spend` (`spend.ts`): one summon and one hatch submitted from a page through the world layer.
   - `test:web:replay` (`replay.ts`): the fight replay page at 1280 and 390 pixels, against the engine; no operator.
-  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `death`, `fight`, `forge`, `graves`, `hero`, `hunt`, `ln`, `purse`, `shell` and `wallet`; `arena`, `breed`, `death`, `graves`, `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. The `arena` act also stashes an item with its world's `funding.key` and posts a challenge declaring it through the world layer. One act: `pnpm --filter @heroes/app test:web:act purse`.
+  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `death`, `fight`, `forge`, `graves`, `hero`, `hunt`, `ln`, `purse`, `renewal`, `shell` and `wallet`; `arena`, `breed`, `death`, `graves`, `shell` and `wallet` also start a coordination server, `ln` and `wallet` need `HEROES_E2E_LN_STACK`, and `renewal` needs `HEROES_E2E_EXECUTOR`: its page, built with `VITE_EXECUTOR`, shows the on line and receives a note at the twin. The `arena` act also stashes an item with its world's `funding.key` and posts a challenge declaring it through the world layer. One act: `pnpm --filter @heroes/app test:web:act purse`.
 
 #### The stack file
 

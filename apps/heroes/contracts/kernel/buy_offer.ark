@@ -1,0 +1,41 @@
+pragma arkade ^0.2.0;
+
+// A buyer's sats, spendable for one thing: the hero `bid` names, at no more than its price, into a sheet
+// that names this buyer. bid = serial(8) | maxPrice(8) | notAfter(5) | zeros(11).
+contract BuyOffer(AssetId heroAsset, bytes32 bid, pubkey buyerKey, bytes32 buyerProgram) {
+  const int BASE = 4294967296;
+  const int BID_FLOOR = 7200;
+
+  @allow(unsigned-spend-path, "spent only into a hero this buyer comes to own")
+  @allow(output-script-unchecked, "the hero beside it pins outputs 0 and 1")
+  function buy(int slot) {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs.length == 2 && this.activeInputIndex == 1, "follows a hero");
+    require(!checkTime(this.expiry - BID_FLOOR), "bid too near expiry");
+    require(!checkTime(bytes2uint(substr(bid, 16, 5))), "bid not expired");
+    bytes mine = left(bid, 8);
+    require(bytes2uint(mine) >= BASE, "a hero");
+    require(tx.inputs[0].assets.lookup(heroAsset) == bytes2uint(mine), "the hero of this bid");
+    bytes before = substr(tx.inputs[0].packet(72), slot * 122, 122);
+    bytes state = substr(tx.inputs[0].packet(73), slot * 111, 111);
+    require(left(before, 8) == mine && left(state, 8) == mine, "the records of this bid's hero");
+    require(substr(state, 31, 1) == 0x00, "the hero is idle");
+    require(substr(before, 8, 32) != buyerKey, "not already mine");
+    require(tx.packet(72) == mine + buyerKey + buyerProgram + right(before, 50), "mine after");
+    require(tx.numOutputs == 5, "three outputs");
+    require(tx.outputs[1].value <= bytes2uint(substr(bid, 8, 8)), "at most my price");
+    require(tx.outputs[1].assets.length == 0, "no units to the seller");
+    let back = tx.outputs[2].script;
+    require(back.version == 1 && back.program == buyerProgram, "change to me");
+    require(tx.outputs[1].value + tx.outputs[2].value == tx.input.current.value, "spent whole on the hero");
+  }
+
+  function cancel(signature sig) {
+    require(checkSig(sig, buyerKey), "buyer");
+  }
+
+  function exit(signature sig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkSig(sig, buyerKey));
+  }
+}

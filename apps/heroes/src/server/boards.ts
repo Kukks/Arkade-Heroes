@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Hero } from "../world/ledger.ts";
+import { checkListing, decodeListing, listingRefusal } from "../world/listings.ts";
 import { checkOrder, decodeOrder, orderRefusal } from "../world/orders.ts";
 import { checkStud, decodeStud, studRefusal } from "../world/stud.ts";
 import type { World } from "../world/world.ts";
@@ -83,12 +84,14 @@ export function openBoards(db: DatabaseSync, world: World) {
     check: (o, h, now) => void checkOrder(world, o, h, now), refusal: (o, h, now) => orderRefusal(world, o, h, now),
   });
   const studs = board(db, { table: "studs", decode: decodeStud, check: (s, h, now) => checkStud(world, s, h, now), refusal: studRefusal });
+  const listings = board(db, { table: "listings", decode: decodeListing, check: (l, h, now) => checkListing(world, l, h, now), refusal: listingRefusal });
   return {
-    postOrder: orders.post, orders: orders.list, postStud: studs.post, studs: studs.list,
+    postOrder: orders.post, orders: orders.list, postStud: studs.post, studs: studs.list, postListing: listings.post, listings: listings.list,
     /** Drops every item its hero in `heroes` no longer honours, or whose hero both `heroes` and the last prune's lack. */
     prune(heroes: ReadonlyMap<bigint, Hero>, now: bigint): void {
       orders.prune(heroes, now);
       studs.prune(heroes, now);
+      listings.prune(heroes, now);
     },
   };
 }
@@ -114,4 +117,6 @@ export function boardRoutes(app: Hono, boards: Boards, heroOf: HeroOf): void {
   app.get("/api/orders", (c) => c.json({ orders: boards.orders() }));
   app.post("/api/studs", limit, post("stud", boards.postStud));
   app.get("/api/studs", (c) => c.json({ studs: boards.studs() }));
+  app.post("/api/listings", limit, post("listing", boards.postListing));
+  app.get("/api/listings", (c) => c.json({ listings: boards.listings() }));
 }

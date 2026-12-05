@@ -12,8 +12,9 @@ import wildsArtifact from "../../contracts/artifacts/wilds.json" with { type: "j
 import duelArtifact from "../../contracts/artifacts/duel.json" with { type: "json" };
 import deathMatchArtifact from "../../contracts/artifacts/death_match.json" with { type: "json" };
 import forgeArtifact from "../../contracts/artifacts/forge.json" with { type: "json" };
+import buyOfferArtifact from "../../contracts/artifacts/buy_offer.json" with { type: "json" };
 import { heroConstants, heroOutput, serialBytes, type LaneConstants } from "./address.ts";
-import { serialOf } from "./kernel.ts";
+import { bidTerms, serialOf } from "./kernel.ts";
 import { validateRenewWindow, validateStockWindow, type Manifest } from "./manifest.ts";
 
 export type Contract = arkade.ArkadeContract;
@@ -40,6 +41,8 @@ export interface World {
   lane(id: bigint): Contract;
   offer(ownerKey: Uint8Array, ownerProgram: Uint8Array): Contract;
   fund(ownerKey: Uint8Array): Contract;
+  /** The BuyOffer holding `bid`, as `bidTerms` packs it, for this buyer. */
+  buyOffer(bid: Uint8Array, buyerKey: Uint8Array, buyerProgram: Uint8Array): Contract;
   readonly vault: Contract;
   readonly wilds: Contract;
   readonly duel: Contract;
@@ -68,20 +71,49 @@ type OfferPieces = Record<"offerPre" | "offerMid" | "offerSuf", Uint8Array>;
 const offerHash = (p: OfferPieces, key: Uint8Array, program: Uint8Array) =>
   arkade.arkadeScriptHash(concatBytes(p.offerPre, key, p.offerMid, program, p.offerSuf));
 
+/** Where `b` starts in the hex `script`, if it appears there exactly once and byte-aligned; otherwise -1. */
+function onceIn(script: string, b: Uint8Array): number {
+  const i = script.indexOf(hex.encode(b));
+  return i % 2 === 0 && script.lastIndexOf(hex.encode(b)) === i ? i : -1;
+}
+
 /** Offer.summon either side of its owner's key and program, as MintLane splices them; they must rebuild three owners' hashes. */
 function offerPieces(offerAt: (key: Uint8Array, program: Uint8Array) => Contract): OfferPieces {
   const owners = [1, 3, 5].map((n) => [schnorr.getPublicKey(new Uint8Array(32).fill(n)), schnorr.getPublicKey(new Uint8Array(32).fill(n + 1))] as const);
   const [key, program] = owners[0]!;
   const script = hex.encode(offerAt(key, program).vtxoScript.functionByName("summon")?.arkadeScript ?? new Uint8Array());
-  const once = (b: Uint8Array) => {
-    const i = script.indexOf(hex.encode(b));
-    return i % 2 === 0 && script.lastIndexOf(hex.encode(b)) === i ? i : -1;
-  };
+  const once = (b: Uint8Array) => onceIn(script, b);
   const i = once(key), j = once(program);
   if (i < 0 || j < i + 64) throw new Error("Offer.summon must hold its owner's key, then program, once each");
   const pieces = { offerPre: hex.decode(script.slice(0, i)), offerMid: hex.decode(script.slice(i + 64, j)), offerSuf: hex.decode(script.slice(j + 64)) };
   for (const [k, q] of owners) {
     if (hex.encode(functionHash(offerAt(k, q), "summon")) !== hex.encode(offerHash(pieces, k, q))) throw new Error("Offer.summon's pieces depend on the owner");
+  }
+  return pieces;
+}
+
+type BidPieces = Record<"bidPre" | "bidMid" | "bidTail" | "bidSuf", Uint8Array>;
+type BidAt = (bid: Uint8Array, key: Uint8Array, program: Uint8Array) => Contract;
+
+const bidHash = (p: BidPieces, bid: Uint8Array, key: Uint8Array, program: Uint8Array) =>
+  arkade.arkadeScriptHash(concatBytes(p.bidPre, program, p.bidMid, key, p.bidTail, bid, p.bidSuf));
+
+/** BuyOffer.buy either side of its buyer's program, key and bid, as Hero splices them; they must rebuild three bids by three buyers. */
+export function bidPieces(bidAt: BidAt): BidPieces {
+  const bids = [1, 3, 5].map((n) => [
+    bidTerms(serialOf(BigInt(n), 7n), 10_000n * BigInt(n), 1_800_000_000n + BigInt(n)),
+    schnorr.getPublicKey(new Uint8Array(32).fill(n)), schnorr.getPublicKey(new Uint8Array(32).fill(n + 1)),
+  ] as const);
+  const [bid, key, program] = bids[0]!;
+  const script = hex.encode(bidAt(bid, key, program).vtxoScript.functionByName("buy")?.arkadeScript ?? new Uint8Array());
+  const [i, j, k] = [program, key, bid].map((b) => onceIn(script, b)) as [number, number, number];
+  if (i < 0 || j < i + 64 || k < j + 64) throw new Error("BuyOffer.buy must hold its buyer's program, then key, then bid, once each");
+  const pieces = {
+    bidPre: hex.decode(script.slice(0, i)), bidMid: hex.decode(script.slice(i + 64, j)),
+    bidTail: hex.decode(script.slice(j + 64, k)), bidSuf: hex.decode(script.slice(k + 64)),
+  };
+  for (const [b, x, q] of bids) {
+    if (hex.encode(functionHash(bidAt(b, x, q), "buy")) !== hex.encode(bidHash(pieces, b, x, q))) throw new Error("BuyOffer.buy's pieces depend on the bid");
   }
   return pieces;
 }
@@ -93,6 +125,7 @@ const FUND = program(fundArtifact);
 const DUEL = program(duelArtifact);
 const DEATH_MATCH = program(deathMatchArtifact);
 const FORGE = program(forgeArtifact);
+const BUY_OFFER = program(buyOfferArtifact);
 
 /** The Forge of a world whose TROPHY is `trophy`, selling kind k for `prices[k - 1]`. */
 export const forgeContract = (client: arkade.Arkade, trophy: string, prices: readonly bigint[], publisher: Uint8Array): Contract =>
@@ -128,8 +161,10 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
   const heroAsset = assetArg(assets.hero);
   const beacon = publicKeyFields(EVMNET.publicKey);
   const seqAsset = assetArg(assets.seq);
+  const bidAt: BidAt = (bid, buyerKey, buyerProgram) => client.contract(BUY_OFFER, { heroAsset, bid, buyerKey, buyerProgram });
+  const bids = bidPieces(bidAt);
   const heroAt = (serial: Uint8Array, engageHash: Uint8Array, breedHash: Uint8Array) =>
-    client.contract(p.hero, { heroAsset, worldId, beacon, serial, engageHash, renewWindow, seqAsset, breedHash });
+    client.contract(p.hero, { heroAsset, worldId, beacon, serial, engageHash, renewWindow, seqAsset, breedHash, ...bids });
   const hashOf = (c: Contract, fn: string) => {
     const script = c.vtxoScript.functionByName(fn)?.arkadeScript;
     if (!script) throw new Error(`Hero has no ${fn} script`);
@@ -187,8 +222,14 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
     renewWindow, stockWindow: BigInt(validateStockWindow(manifest.wilds.stockWindow, manifest.renewWindow)), publisher,
   });
 
+  const buyOffer = (bid: Uint8Array, buyerKey: Uint8Array, buyerProgram: Uint8Array) => {
+    const c = bidAt(bid, buyerKey, buyerProgram);
+    if (hex.encode(functionHash(c, "buy")) !== hex.encode(bidHash(bids, bid, buyerKey, buyerProgram))) throw new Error("BuyOffer buy hash differs from the hero's pieces");
+    return c;
+  };
+
   return {
-    manifest, worldId, assets, hero, heroScript, lane, wilds, offer,
+    manifest, worldId, assets, hero, heroScript, lane, wilds, offer, buyOffer,
     fund: (ownerKey) => client.contract(FUND, { heroAsset, ownerKey }),
     vault: client.contract(p.vault, { publisherKey: publisher }),
     duel: client.contract(DUEL, {

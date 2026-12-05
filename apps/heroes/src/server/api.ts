@@ -3,11 +3,11 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { hex } from "@scure/base";
 import { Sheet, State, encode } from "@arkade/packet-state";
-import { offerFunding, offerNearFloor } from "../world/actions.ts";
+import { bidFunding, dueForRenewal, offerFunding, offerNearFloor } from "../world/actions.ts";
 import { decodeDestination } from "../world/card.ts";
 import { kindId } from "../world/forge.ts";
 import { ITEM_FIELDS, NO_ASSET, decodeItemTerms, holds, itemLapsed, itemNearFloor, itemOffer } from "../world/items.ts";
-import { CARRIER } from "../world/kernel.ts";
+import { CARRIER, bidTerms } from "../world/kernel.ts";
 import type { Live } from "../world/audit.ts";
 import { coinsAt, type Coin, type Hero } from "../world/ledger.ts";
 import { serializeManifest } from "../world/manifest.ts";
@@ -15,7 +15,7 @@ import type { World } from "../world/world.ts";
 import { MAX_BODY, boardRoutes, type Boards } from "./boards.ts";
 import type { Graves } from "./graves.ts";
 import type { Items } from "./items.ts";
-import type { Offers } from "./offers.ts";
+import type { Bids, Offers } from "./offers.ts";
 
 export interface View {
   blockers(): string[];
@@ -30,6 +30,8 @@ const DECIMAL = /^(0|[1-9][0-9]*)$/;
 const KEY = /^[0-9a-f]{64}$/;
 /** A registration's coin read gives up here, so the page can wait out the server's slowest answer. */
 export const OFFER_READ_MS = 10_000;
+const NO_ANSWER = "the operator's coin listing did not answer; try again";
+const BID_FIELDS = ["destination", "serial", "maxPrice", "notAfter"] as const;
 
 export const heroJson = (h: Hero) => ({
   serial: h.serial.toString(), txid: h.coin.txid, vout: String(h.coin.vout), value: String(h.coin.value),
@@ -40,7 +42,31 @@ export const heroJson = (h: Hero) => ({
 const bad = (c: Context, error: string) => c.json({ error }, 400);
 const ownerOf = (h: Hero) => (h.sheet.ownerKey instanceof Uint8Array ? hex.encode(h.sheet.ownerKey) : "");
 
-export function api(world: World, offers: Offers, view: View, boards?: Boards, graves?: Graves, items?: Items): Hono {
+async function readBody(c: Context, fields: readonly string[], unknown: string): Promise<Record<string, unknown> | Response> {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "body: not JSON");
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return bad(c, "body: not an object");
+  const o: Record<string, unknown> = Object.fromEntries(Object.entries(body));
+  if (Object.keys(o).some((k) => !fields.includes(k))) return bad(c, `body: an unknown field; ${unknown}`);
+  return o;
+}
+
+/** The unspent coins at `script` the operator lists, or undefined if it does not answer within OFFER_READ_MS. */
+async function coinsAnswered(world: World, script: string): Promise<Coin[] | undefined> {
+  try {
+    const late = AbortSignal.timeout(OFFER_READ_MS);
+    const coins = await Promise.race([coinsAt(world.manifest.operator, [script], true), new Promise<never>((_, reject) => late.addEventListener("abort", reject))]);
+    return coins.filter((x) => x.script === script && !x.isSpent);
+  } catch {
+    return undefined;
+  }
+}
+
+export function api(world: World, offers: Offers, view: View, boards?: Boards, graves?: Graves, items?: Items, bids?: Bids): Hono {
   const app = new Hono();
   app.use("*", cors({ origin: "*", exposeHeaders: ["X-Heroes-Stale"] }));
 
@@ -75,16 +101,10 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     return h ? c.json(heroJson(h)) : c.json({ error: "no live hero has this serial" }, 404);
   });
 
-  app.post("/api/offers", bodyLimit({ maxSize: MAX_BODY, onError: (c) => bad(c, `body: over ${MAX_BODY} bytes`) }), async (c) => {
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return bad(c, "body: not JSON");
-    }
-    if (typeof body !== "object" || body === null || Array.isArray(body)) return bad(c, "body: not an object");
-    const o: Record<string, unknown> = Object.fromEntries(Object.entries(body));
-    if (Object.keys(o).some((k) => k !== "destination" && k !== "lane")) return bad(c, "body: an unknown field; a registration has destination and lane only");
+  const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => bad(c, `body: over ${MAX_BODY} bytes`) });
+  app.post("/api/offers", limit, async (c) => {
+    const o = await readBody(c, ["destination", "lane"], "a registration has destination and lane only");
+    if (o instanceof Response) return o;
     if (typeof o.destination !== "string") return bad(c, "destination: not a string");
     if (typeof o.lane !== "string" || !DECIMAL.test(o.lane)) return bad(c, "lane: not a decimal integer string");
     const lane = BigInt(o.lane);
@@ -100,14 +120,9 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     const f = offerFunding(world, dest, lane);
     const script = hex.encode(world.offer(dest.key, dest.program).pkScript);
     const prices = new Set(world.manifest.lanes.map((l) => Number(l.price + CARRIER)));
-    let paid: Coin[];
-    try {
-      const late = AbortSignal.timeout(OFFER_READ_MS);
-      const coins = await Promise.race([coinsAt(world.manifest.operator, [script], true), new Promise<never>((_, reject) => late.addEventListener("abort", reject))]);
-      paid = coins.filter((x) => x.script === script && !x.isSpent && prices.has(x.value));
-    } catch {
-      return c.json({ error: "the operator's coin listing did not answer; try again" }, 503);
-    }
+    const coins = await coinsAnswered(world, script);
+    if (!coins) return c.json({ error: NO_ANSWER }, 503);
+    const paid = coins.filter((x) => prices.has(x.value));
     if (!paid.length) return c.json({ error: "no unspent coin of a lane's price plus the carrier at this destination's offer address; pay it, then register" }, 402);
     if (paid.every((x) => offerNearFloor(x, Math.floor(Date.now() / 1000)))) {
       return c.json({ error: "the coin at this destination's offer address is too near expiry to summon with; take it back, then pay again" }, 409);
@@ -160,6 +175,42 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     });
     app.get("/api/items", (c) => c.json({ items: items.open(Math.floor(Date.now() / 1000)) }));
   }
+  if (bids) app.post("/api/bids", limit, async (c) => {
+    const o = await readBody(c, BID_FIELDS, "a bid has destination, serial, maxPrice and notAfter only");
+    if (o instanceof Response) return o;
+    if (typeof o.destination !== "string") return bad(c, "destination: not a string");
+    for (const k of BID_FIELDS.slice(1)) {
+      const v = o[k];
+      if (typeof v !== "string" || !DECIMAL.test(v)) return bad(c, `${k}: not a decimal integer string`);
+    }
+    const [serial, maxPrice, notAfter] = BID_FIELDS.slice(1).map((k) => BigInt(o[k] as string)) as [bigint, bigint, bigint];
+    let bid: Uint8Array;
+    try {
+      bid = bidTerms(serial, maxPrice, notAfter);
+    } catch {
+      return bad(c, "bid: a hero's serial, a maximum of at least the carrier, and an expiry that fit a bid");
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (notAfter <= BigInt(now)) return bad(c, "notAfter: already passed");
+    let buyer;
+    try {
+      buyer = decodeDestination(world, o.destination);
+    } catch {
+      return bad(c, "destination: not a hero destination with a payout card its key signed");
+    }
+    const f = bidFunding(world, { serial, maxPrice, notAfter, buyer });
+    const script = hex.encode(world.buyOffer(bid, buyer.key, buyer.program).pkScript);
+    const coins = await coinsAnswered(world, script);
+    if (!coins) return c.json({ error: NO_ANSWER }, 503);
+    const paid = coins.filter((x) => BigInt(x.value) >= f.amount);
+    if (!paid.length) return c.json({ error: "no unspent coin of at least the bid's maximum plus the carrier at this bid's address; pay it, then register" }, 402);
+    if (paid.every((x) => dueForRenewal(world, x, now))) {
+      return c.json({ error: "every coin at this bid's address expires within the hero's renewal window; take it back, then pay again" }, 409);
+    }
+    const refused = bids.add({ script, serial, maxPrice, notAfter, key: hex.encode(buyer.key), program: hex.encode(buyer.program), card: hex.encode(buyer.card) });
+    if (refused) return c.json({ error: refused }, 503);
+    return c.json({ address: f.address, amount: f.amount.toString() });
+  });
 
   if (boards) boardRoutes(app, boards, (serial) => view.heroes().get(serial));
   if (graves) app.get("/api/graves", (c) => c.json({ graves: graves.list().map(String) }));

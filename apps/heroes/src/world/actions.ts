@@ -9,7 +9,7 @@ import {
   CARRIER, ENTRY_SLACK, FUND_FLOOR, LANE_FLOOR, LEAD_MAX, LEAD_MIN, MAX_SESSION, OFFER_FLOOR, beforeRenewal, bredEggSheet, bredEggState, breedRoll, cleared, damBred, eggSheet, eggState, entered, entryRoll,
   hatched, hatchedBred, serialOf, sessionId, sireBred, transferred, type SessionTerms,
 } from "./kernel.ts";
-import { Action, BAG_KINDS, PURSE_CAP, attested, bumped, deposited, stashed, trained, unstashed, withdrawn, type Outpoint } from "./kernel.ts";
+import { Action, BAG_KINDS, PURSE_CAP, attested, bidTerms, bumped, deposited, stashed, trained, unstashed, withdrawn, type Outpoint } from "./kernel.ts";
 import { assetsOf, held, type Coin, type Hero } from "./ledger.ts";
 import { SIG, type Leg, type ProofLeg, type Signer, type Spec } from "./tx.ts";
 import { assetArg, functionHash, type Contract, type World } from "./world.ts";
@@ -213,6 +213,56 @@ export const transfer = (world: World, hero: Hero, t: { to: Destination; notAfte
   heroSpend(world, hero, "act", actArgs(hero, Action.TRANSFER, { key: t.to.key, program: t.to.program, card: t.to.card, notAfter: t.notAfter, sig: t.ownerSig }),
     transferred(hero.sheet, hero.state, t.to.key, t.to.program));
 
+/** A bid for one hero: its BuyOffer address is built from these. */
+export interface BidTerms {
+  readonly serial: bigint;
+  readonly maxPrice: bigint;
+  readonly notAfter: bigint;
+  readonly buyer: Owner;
+}
+
+const bidOffer = (world: World, b: BidTerms) => world.buyOffer(bidTerms(b.serial, b.maxPrice, b.notAfter), b.buyer.key, b.buyer.program);
+
+/** What a wallet pays, and where, to bid up to `maxPrice`: the price and a carrier for the change. */
+export const bidFunding = (world: World, b: BidTerms): { address: string; amount: bigint } =>
+  ({ address: bidOffer(world, b).address, amount: b.maxPrice + CARRIER });
+
+/** Sells `hero` on its owner's listing to the bid at `coin`: the hero continues to the buyer, the price to the seller's program, the rest back to the buyer. */
+export function buy(world: World, hero: Hero, listing: { price: bigint; notAfter: bigint; sig: Uint8Array },
+  bid: { coin: Coin; terms: BidTerms & { buyer: Destination } }, nowSeconds = Math.floor(Date.now() / 1000)): Spend {
+  const { coin, terms } = bid;
+  if (terms.serial !== hero.serial) throw new Error("a bid for another hero");
+  if (listing.price > terms.maxPrice) throw new RangeError("the bid covers the price");
+  const change = BigInt(coin.value) - listing.price;
+  if (change < CARRIER) throw new RangeError("the bid holds the price and a carrier");
+  if (dueForRenewal(world, hero.coin, nowSeconds)) throw new RenewFirst(hero.serial);
+  if (dueForRenewal(world, coin, nowSeconds)) throw new RangeError("the bid coin expires within the hero's renewal window");
+  const { key, program, card } = terms.buyer;
+  return {
+    legs: [
+      heroLeg(world, hero, "act", actArgs(hero, Action.BUY, {
+        key, program, card, amount: listing.price, energy: terms.maxPrice, t: terms.notAfter, notAfter: listing.notAfter, sig: listing.sig,
+      })),
+      { coin, contract: bidOffer(world, terms), fn: "buy", args: [BigInt(hero.slot)] },
+    ],
+    spec: {
+      outputs: [
+        heroContinuation(world, hero),
+        { script: p2tr(hero.sheet.ownerProgram as Uint8Array), amount: listing.price },
+        { script: p2tr(program), amount: change },
+      ],
+      assets: keptAssets([hero], 0, carried(coin, 1, 2)),
+      packets: records(transferred(hero.sheet, hero.state, key, program)),
+    },
+  };
+}
+
+/** Takes a bid back whole: its sats and any units it carries go to the buyer's program. */
+export const cancelBid = (world: World, coin: Coin, terms: BidTerms, sign: Signer): Spend => ({
+  legs: [{ coin, contract: bidOffer(world, terms), fn: "cancel", args: [SIG], signer: sign }],
+  spec: { outputs: [{ script: p2tr(terms.buyer.program), amount: BigInt(coin.value) }], assets: carried(coin, 0, 0) },
+});
+
 const entryArgs = (s: SessionTerms & { t: bigint }) => [s.t, s.module, s.stake, s.death, s.energy, s.length, s.terms];
 
 export function enter(world: World, hero: Hero, s: SessionTerms & { t: bigint; notAfter: bigint; sig: Uint8Array }): Spend {
@@ -401,6 +451,10 @@ export const bump = (world: World, hero: Hero, b: { notAfter: bigint; sig: Uint8
 
 type Group = NonNullable<Spec["assets"]>[number];
 
+/** Every unit `coin` carries, from input `vin` to output `vout`. */
+const carried = (coin: Coin, vin: number, vout: number): Group[] =>
+  coin.assets.map(({ assetId, amount }) => ({ assetId, inputs: [{ vin, amount: BigInt(amount) }], outputs: [{ vout, amount: BigInt(amount) }] }));
+
 const rerouted = (hero: Hero, assetId: string, inputs: Group["inputs"], outputs: Group["outputs"]): Group[] =>
   [...keptAssets([hero]).filter((g) => g.assetId !== assetId), { assetId, inputs, outputs }];
 
@@ -489,8 +543,5 @@ export function retire(world: World, hero: Hero, r: { payout: Uint8Array; notAft
 /** Takes a Fund coin back whole: its sats and every unit it carries go to `toProgram`, as no deposit can take a coin with units. */
 export const cancelFund = (world: World, fund: Coin, ownerKey: Uint8Array, toProgram: Uint8Array, sign: Signer): Spend => ({
   legs: [{ coin: fund, contract: world.fund(ownerKey), fn: "cancel", args: [SIG], signer: sign }],
-  spec: {
-    outputs: [{ script: p2tr(toProgram), amount: BigInt(fund.value) }],
-    assets: fund.assets.map(({ assetId, amount }) => ({ assetId, inputs: [{ vin: 0, amount: BigInt(amount) }], outputs: [{ vout: 0, amount: BigInt(amount) }] })),
-  },
+  spec: { outputs: [{ script: p2tr(toProgram), amount: BigInt(fund.value) }], assets: carried(fund, 0, 0) },
 });

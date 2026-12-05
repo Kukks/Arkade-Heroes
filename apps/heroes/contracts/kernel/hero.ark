@@ -14,7 +14,9 @@ struct Rec {
 // State, packet 73, 111 B: serial 0, xp 8, energyAt 12, fertileAt 16, breedsLeft 20, seq 21, epoch 25,
 // sessionNonce 27, mode 31 (0 idle, 1 egg, 2 in a session), modeRound 32, session fields 40.
 // Roll, packet 74, 96 B: serial 0. A coin's records are the ones that start with its HERO amount.
-contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial, bytes32 engageHash, int renewWindow, AssetId seqAsset, bytes32 breedHash) {
+// `bidPre`, `bidMid`, `bidTail` and `bidSuf` are BuyOffer.buy's script either side of the buyer's program, key and bid.
+contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial, bytes32 engageHash, int renewWindow, AssetId seqAsset, bytes32 breedHash,
+  bytes bidPre, bytes bidMid, bytes bidTail, bytes bidSuf) {
   const int BASE = 4294967296;
   const int COMMON = 52;
   const int TRANSFER = 1;
@@ -26,6 +28,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
   const int UNSTASH = 7;
   const int ATTEST = 8;
   const int RETIRE = 9;
+  const int BUY = 10;
   const int ENTER = 16;
   const int ORDER = 17;
   const int ACCEPT = 18;
@@ -427,6 +430,8 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
       require(tx.inputs.length == 2 && this.activeInputIndex == 0, "two inputs, hero first");
       let o = tx.inputs[1].outpoint;
       fundOutpoint = o.txid + int2bytes(o.vout, 4);
+    } else if (code == BUY) {
+      require(tx.inputs.length == 2 && this.activeInputIndex == 0, "two inputs, hero first");
     } else {
       require(tx.inputs.length == 1, "one input");
     }
@@ -434,6 +439,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     require(substr(h.state, 31, 1) == 0x00, "idle");
     require(!checkTime(notAfter), "not expired");
     bytes params = "";
+    bytes counter = substr(h.state, 21, 4);
     bytes sheet = h.sheet;
     bytes state = h.state;
     if (code == TRANSFER) {
@@ -442,6 +448,24 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
       require(checkSigFromStack(signature(card), key, Auth.cardDigest(worldId + program)), "receiver's payout card");
       require(this.tunnel(0), "hero continues");
       params = key + program;
+      sheet = h.mine + key + program + right(h.sheet, 50);
+      state = bumped(h.state);
+    } else if (code == BUY) {
+      // A sale: amount is the listed price, energy and t are the bid's maximum and expiry, and the listing counts epochs.
+      require(toProgram == int2bytes(0, 32), "unused fields empty");
+      require(size(key) == 32 && size(program) == 32, "key and program are 32 bytes");
+      require(checkSigFromStack(signature(card), key, Auth.cardDigest(worldId + program)), "buyer's payout card");
+      require(amount >= CARRIER, "price at least a carrier");
+      require(energy >= amount, "the bid covers the price");
+      require(!checkTime(t), "bid not expired");
+      bytes bid = h.mine + int2bytes(energy, 8) + unsigned(t, 5) + int2bytes(0, 11);
+      require(tx.inputs[1].arkadeScriptHash == merkleRoot("ArkScriptHash", "TapBranch", "", bidPre + program + bidMid + key + bidTail + bid + bidSuf), "the buyer's bid");
+      require(tx.numOutputs == 5, "three outputs");
+      require(this.tunnel(0), "hero continues");
+      let paid = tx.outputs[1].script;
+      require(paid.version == 1 && paid.program == substr(h.sheet, 40, 32) && tx.outputs[1].value == amount, "price to the seller");
+      params = int2bytes(amount, 8);
+      counter = substr(h.state, 25, 2);
       sheet = h.mine + key + program + right(h.sheet, 50);
       state = bumped(h.state);
     } else if (code == UNSTASH) {
@@ -513,7 +537,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
         }
       }
     }
-    bytes32 digest = Auth.actionDigest(worldId + int2bytes(code, 1) + h.mine + substr(h.state, 21, 4) + params + fundOutpoint + unsigned(notAfter, 5));
+    bytes32 digest = Auth.actionDigest(worldId + int2bytes(code, 1) + h.mine + counter + params + fundOutpoint + unsigned(notAfter, 5));
     if (code == TRANSFER) {
       require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner signed the transfer");
     } else {

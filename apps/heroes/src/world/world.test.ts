@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schnorr } from "@noble/curves/secp256k1.js";
+import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript, asset } from "@arkade-os/sdk";
 import { CATALOG, planManifest } from "./genesis.ts";
-import { instantiate, openWorld, type Deps } from "./world.ts";
+import { bidTerms, serialOf } from "./kernel.ts";
+import { bidPieces, instantiate, openWorld, type Contract, type Deps } from "./world.ts";
 
 const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
 const on = (network: string): Deps => ({
@@ -35,4 +37,13 @@ test("openWorld recomputes the Forge from the world's TROPHY and prices, and tak
   await assert.rejects(openWorld({ ...manifest, wilds: { ...manifest.wilds, trophy: "cd".repeat(32) + "0000" } }, deps), /forge: recomputed script/);
   const kind1 = asset.AssetId.create(txid, 1).toString();
   await assert.rejects(openWorld({ ...manifest, gear: { ...gear, ctrl: kind1 } }, deps), new RegExp(`gear: control asset ${kind1} is not group 0 of ${txid}`));
+});
+
+test("a BuyOffer for a bid and buyer outside the three its pieces were checked on rebuilds from them, and a buy script holding the buyer's program twice is refused", async () => {
+  const manifest = await planManifest(on("regtest"), "http://operator", "41".repeat(32), key, [{ seqSupply: 1000n, gen0: 1000n, treasury: key, price: 10_000n }], 43_200, { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 });
+  const world = await openWorld(manifest, on("regtest"));
+  const [buyer, program] = [17, 18].map((n) => schnorr.getPublicKey(new Uint8Array(32).fill(n))) as [Uint8Array, Uint8Array];
+  assert.doesNotThrow(() => world.buyOffer(bidTerms(serialOf(9n, 77n), 123_456n, 1_987_654_321n), buyer, program));
+  const twice = (bid: Uint8Array, k: Uint8Array, p: Uint8Array) => ({ vtxoScript: { functionByName: () => ({ arkadeScript: concatBytes(p, p, k, bid) }) } }) as unknown as Contract;
+  assert.throws(() => bidPieces(twice), /must hold its buyer's program, then key, then bid, once each/);
 });

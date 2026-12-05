@@ -9,11 +9,12 @@ import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Grace, every, pending } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
-import { hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
+import { buy, dueForRenewal, hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
 import { auditFixed, isStray, liveCheck, type Live } from "../world/audit.ts";
 import { holds } from "../world/items.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, heroCoins, laneCoin, readHero, type Coin, type Hero } from "../world/ledger.ts";
+import { decodeListing, listingRefusal } from "../world/listings.ts";
 import { parseManifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
 import { coinLists, look, needs, nextStep, withBeacon, withPartner, type Need, type Seen, type Step } from "../world/sessions.ts";
@@ -23,7 +24,7 @@ import { api } from "./api.ts";
 import { openBoards } from "./boards.ts";
 import { openGraves } from "./graves.ts";
 import { openItems } from "./items.ts";
-import { openOffers } from "./offers.ts";
+import { openBids, openOffers } from "./offers.ts";
 import { RENEWED_SKIP, dueRenewals, openOwn, publisherSigner, renewal, type Due } from "./renewals.ts";
 
 export interface Config {
@@ -71,8 +72,10 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const graves = openGraves(db);
   const items = openItems(db);
   const own = openOwn(db, world);
+  const bids = openBids(db);
   const grace = new Grace();
   const offerGrace = new Grace(PAGE_GRACE_MS);
+  const bidGrace = new Grace(PAGE_GRACE_MS);
 
   let laneSpendsPending = true, audited = false, auditError = "not run yet", nextAudit = 0, complete = false, completeAt = 0, ready = false;
   let live: Live = { closed: new Set(), closedForge: new Set(), seen: [] }, strays = 0;
@@ -152,6 +155,52 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (!rows.length) return;
     const coins = await coinsAt(url, rows.map((r) => r.script), true);
     items.sweep(new Map(rows.map((r) => [r.script, coins.filter((c) => c.script === r.script && holds(c, r.terms))])));
+  }
+
+  /** Sells each listed hero to the first registered bid that covers its price, one sale a hero a tick. */
+  async function matchBids() {
+    const registered = bids.all();
+    if (!registered.length) return;
+    const scripts = new Set(registered.map((r) => r.script));
+    const coins = (await coinsAt(url, [...scripts], true)).filter((c) => scripts.has(c.script));
+    bids.sweep(coins.map((c) => c.script));
+    const due = new Set(bidGrace.due(coins.map(outpoint)));
+    const now = Math.floor(Date.now() / 1000);
+    const listed = new Map(boards.listings().map((text) => decodeListing(text)).map((l) => [l.serial, l]));
+    const sold = new Set<bigint>();
+    for (const r of registered) {
+      const listing = listed.get(r.serial), hero = bySerial.get(r.serial);
+      if (!listing || !hero || sold.has(r.serial) || listing.price > r.maxPrice || listingRefusal(listing, hero, BigInt(now))) continue;
+      for (const coin of coins.filter((c) => c.script === r.script && BigInt(c.value) >= listing.price + CARRIER && due.has(outpoint(c)))) {
+        const line = { step: "buy", serial: r.serial, bid: outpoint(coin) };
+        if (BigInt(now) >= r.notAfter) {
+          skip(coin, { ...line, skipped: "bid expired" });
+          continue;
+        }
+        if (dueForRenewal(world, coin, now)) {
+          skip(coin, { ...line, skipped: "bid within the hero's renewal window" });
+          continue;
+        }
+        if (r.key === hex.encode(hero.sheet.ownerKey as Uint8Array)) {
+          skip(coin, { ...line, skipped: "the bid is the owner's own" });
+          continue;
+        }
+        if (dueForRenewal(world, hero.coin, now)) {
+          skip(hero.coin, { ...line, skipped: "the hero is due for renewal" });
+          break;
+        }
+        try {
+          const buyer = { key: hex.decode(r.key), program: hex.decode(r.program), card: hex.decode(r.card) };
+          const s = buy(world, hero, listing, { coin, terms: { serial: r.serial, maxPrice: r.maxPrice, notAfter: r.notAfter, buyer } }, now);
+          log({ ...line, arkTxid: (await spend(world, s.legs, s.spec)).arkTxid });
+          sold.add(r.serial);
+          break;
+        } catch (e) {
+          bidGrace.refused(outpoint(coin));
+          log({ ...line, refused: msg(e) });
+        }
+      }
+    }
   }
 
   function unserved(serial: bigint, round: number, e: unknown) {
@@ -327,6 +376,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     ready = isReady;
     if (!audited) return;
     await phase("summon", summonOffers);
+    await phase("buy", matchBids);
     await phase("hatch", hatchEggs);
     await phase("keep", keepSessions);
     await phase("renew", renewCoins);
@@ -334,7 +384,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (completeAt !== lastComplete) completeAt = Date.now();
   }
 
-  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live }, boards, graves, items);
+  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live }, boards, graves, items, bids);
   if (web) {
     const files = serveStatic({ root: web });
     const dotSegment = /(?:^|[/\\])\./;

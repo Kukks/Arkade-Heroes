@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { hex } from "@scure/base";
-import { fundedWallet as fund, readStack, type FundedWallet } from "../../../tools/regtest.ts";
+import type { WalletConfig } from "@arkade-os/sdk";
+import { fundedWallet as fund, keyWallet as open, readStack, type FundedWallet } from "../../../tools/regtest.ts";
 
 export type { FundedWallet };
 
@@ -11,6 +12,8 @@ const stackFile = process.env.HEROES_E2E_STACK;
 if (!stackFile) throw new Error("HEROES_E2E_STACK is not set: point it at the stack.json of a running regtest operator");
 
 export const stack = readStack(stackFile);
+/** An executor's base URL on the same operator; the tests that need one are skipped without it. */
+export const executorUrl = process.env.HEROES_E2E_EXECUTOR || undefined;
 export const contractsDir = process.env.HEROES_CONTRACTS_DIR ?? fileURLToPath(new URL("../../../contracts/kernel/", import.meta.url));
 export const evidenceDir = process.env.HEROES_E2E_EVIDENCE ?? join(tmpdir(), "heroes-e2e");
 export const runId = new Date().toISOString().replace(/[:.]/g, "-");
@@ -56,3 +59,4 @@ export async function waitFor<T>(what: string, fn: () => Promise<T | undefined |
 }
 
 export const fundedWallet = (sats: number): Promise<FundedWallet> => fund(stack, sats);
+export const keyWallet = (privateKey?: Uint8Array, more?: Partial<WalletConfig>): Promise<FundedWallet> => open(stack, privateKey, more);

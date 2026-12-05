@@ -1,0 +1,284 @@
+{
+  "formatVersion": 1,
+  "contractName": "BuyOffer",
+  "constructorInputs": [
+    {
+      "name": "heroAsset",
+      "type": "AssetId"
+    },
+    {
+      "name": "bid",
+      "type": "bytes32"
+    },
+    {
+      "name": "buyerKey",
+      "type": "pubkey"
+    },
+    {
+      "name": "buyerProgram",
+      "type": "bytes32"
+    }
+  ],
+  "functions": [
+    {
+      "name": "buy",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "slot",
+            "type": "int"
+          }
+        ],
+        "asm": [
+          "<buyerProgram>",
+          "<buyerKey>",
+          "<bid>",
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_INSPECTNUMINPUTS",
+          "2",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "1",
+          "OP_NUMEQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "OP_PUSHEXPIRY",
+          "7200",
+          "OP_SUB",
+          "OP_CHECKTIME",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_DUP",
+          "16",
+          "5",
+          "OP_SUBSTR",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "OP_CHECKTIME",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_DUP",
+          "8",
+          "OP_LEFT",
+          "OP_DUP",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "4294967296",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "0",
+          "<heroAsset.txid>",
+          "<heroAsset.gidx>",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_OVER",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "OP_NUMEQUALVERIFY",
+          "72",
+          "0",
+          "OP_INSPECTINPUTPACKET",
+          "OP_VERIFY",
+          "OP_5",
+          "OP_PICK",
+          "122",
+          "OP_MUL",
+          "122",
+          "OP_SUBSTR",
+          "73",
+          "0",
+          "OP_INSPECTINPUTPACKET",
+          "OP_VERIFY",
+          "OP_6",
+          "OP_ROLL",
+          "111",
+          "OP_MUL",
+          "111",
+          "OP_SUBSTR",
+          "OP_OVER",
+          "8",
+          "OP_LEFT",
+          "OP_3",
+          "OP_PICK",
+          "OP_EQUAL",
+          "OP_IF",
+          "OP_DUP",
+          "8",
+          "OP_LEFT",
+          "OP_3",
+          "OP_PICK",
+          "OP_EQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "31",
+          "1",
+          "OP_SUBSTR",
+          "0x00",
+          "OP_EQUALVERIFY",
+          "OP_DUP",
+          "8",
+          "32",
+          "OP_SUBSTR",
+          "OP_4",
+          "OP_PICK",
+          "OP_EQUAL",
+          "OP_NOT",
+          "OP_VERIFY",
+          "72",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "OP_ROT",
+          "OP_4",
+          "OP_ROLL",
+          "OP_CAT",
+          "OP_4",
+          "OP_PICK",
+          "OP_CAT",
+          "OP_ROT",
+          "50",
+          "OP_RIGHT",
+          "OP_CAT",
+          "OP_EQUALVERIFY",
+          "OP_INSPECTNUMOUTPUTS",
+          "5",
+          "OP_NUMEQUALVERIFY",
+          "1",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_SWAP",
+          "8",
+          "8",
+          "OP_SUBSTR",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "OP_LESSTHANOREQUAL",
+          "OP_VERIFY",
+          "1",
+          "OP_INSPECTOUTASSETCOUNT",
+          "0",
+          "OP_NUMEQUALVERIFY",
+          "2",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "1",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "OP_2DUP",
+          "OP_SWAP",
+          "OP_EQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "1",
+          "OP_INSPECTOUTPUTVALUE",
+          "2",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_ADD",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_NUMEQUAL",
+          "OP_NIP",
+          "OP_NIP"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "buy",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:buy>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cancel",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "sig",
+            "type": "signature"
+          }
+        ],
+        "asm": [
+          "<buyerKey>",
+          "OP_CHECKSIG"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "cancel",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:cancel>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "exit",
+      "leaves": [
+        {
+          "name": "exit",
+          "witness": [
+            {
+              "name": "sig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            }
+          ],
+          "asm": [
+            "<OPERATOR_EXIT_DELAY>",
+            "OP_CHECKSEQUENCEVERIFY",
+            "OP_DROP",
+            "<buyerKey>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:f15419ad2da04fcda82d548c15c5bd33ef2293307a43ac86088f59e323f7a744",
+  "source": {
+    "entry": "buy_offer.ark",
+    "files": {
+      "buy_offer.ark": "pragma arkade ^0.2.0;\n\n// A buyer's sats, spendable for one thing: the hero `bid` names, at no more than its price, into a sheet\n// that names this buyer. bid = serial(8) | maxPrice(8) | notAfter(5) | zeros(11).\ncontract BuyOffer(AssetId heroAsset, bytes32 bid, pubkey buyerKey, bytes32 buyerProgram) {\n  const int BASE = 4294967296;\n  const int BID_FLOOR = 7200;\n\n  @allow(unsigned-spend-path, \"spent only into a hero this buyer comes to own\")\n  @allow(output-script-unchecked, \"the hero beside it pins outputs 0 and 1\")\n  function buy(int slot) {\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(tx.inputs.length == 2 && this.activeInputIndex == 1, \"follows a hero\");\n    require(!checkTime(this.expiry - BID_FLOOR), \"bid too near expiry\");\n    require(!checkTime(bytes2uint(substr(bid, 16, 5))), \"bid not expired\");\n    bytes mine = left(bid, 8);\n    require(bytes2uint(mine) >= BASE, \"a hero\");\n    require(tx.inputs[0].assets.lookup(heroAsset) == bytes2uint(mine), \"the hero of this bid\");\n    bytes before = substr(tx.inputs[0].packet(72), slot * 122, 122);\n    bytes state = substr(tx.inputs[0].packet(73), slot * 111, 111);\n    require(left(before, 8) == mine && left(state, 8) == mine, \"the records of this bid's hero\");\n    require(substr(state, 31, 1) == 0x00, \"the hero is idle\");\n    require(substr(before, 8, 32) != buyerKey, \"not already mine\");\n    require(tx.packet(72) == mine + buyerKey + buyerProgram + right(before, 50), \"mine after\");\n    require(tx.numOutputs == 5, \"three outputs\");\n    require(tx.outputs[1].value <= bytes2uint(substr(bid, 8, 8)), \"at most my price\");\n    require(tx.outputs[1].assets.length == 0, \"no units to the seller\");\n    let back = tx.outputs[2].script;\n    require(back.version == 1 && back.program == buyerProgram, \"change to me\");\n    require(tx.outputs[1].value + tx.outputs[2].value == tx.input.current.value, \"spent whole on the hero\");\n  }\n\n  function cancel(signature sig) {\n    require(checkSig(sig, buyerKey), \"buyer\");\n  }\n\n  function exit(signature sig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(sig, buyerKey));\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "fingerprint": "sha256:1a7cfc2f9d44959d3c253b30f4065af74a15c0ebe226259da4ddc41b31f53e82"
+}

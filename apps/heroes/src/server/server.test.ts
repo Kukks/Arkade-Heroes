@@ -13,10 +13,12 @@ import { CSVMultisigTapscript, Extension, Transaction, asset, type ExtensionPack
 import { EVMNET, EVMNET_RELAYS, roundAt, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
 import { gen0Genome } from "../engine/genome.ts";
-import { encodeDestination, signCard } from "../world/card.ts";
+import { p2tr } from "../world/address.ts";
+import { decodeDestination, encodeDestination, signCard } from "../world/card.ts";
 import { DUEL_LEAD, duelTerms, revealed, type Pair } from "../world/duel.ts";
 import { planManifest } from "../world/genesis.ts";
-import { BASE, CARRIER, LANE_FLOOR, OFFER_FLOOR, cleared, eggSheet, eggState, entered, entryRoll, serialOf, sessionId } from "../world/kernel.ts";
+import { BASE, CARRIER, LANE_FLOOR, OFFER_FLOOR, bidTerms, cleared, eggSheet, eggState, entered, entryRoll, listingDigest, serialOf, sessionId } from "../world/kernel.ts";
+import { encodeListing } from "../world/listings.ts";
 import { serializeManifest } from "../world/manifest.ts";
 import { connect, openWorld, programsOf, type Deps, type World } from "../world/world.ts";
 import { bindKey, signBind } from "../../test/bind-signature.ts";
@@ -938,4 +940,80 @@ test("no live check runs while a lane spend is pending; once none is, the next t
   assert.deepEqual(pendingSpend, [0, []]);
   assert.deepEqual(blockers, [notPlaced(stray)]);
   assert.deepEqual(f.unexpected, []);
+});
+
+/** An idle hero's records under the seller key keyOf(70), and that seller's listing of it. */
+const idle = (world: World, serial: bigint): { sheet: RecordData; state: RecordData } =>
+  ({ sheet:{ ...eggSheet(serial, keyOf(70), keyOf(71)), genome: gen0Genome(sha256(world.heroScript(serial))) }, state: { ...eggState(serial, 0n), mode: Mode.IDLE } });
+function listed(world: World, serial: bigint, price: bigint, notAfter: bigint) {
+  const l = { serial, epoch: 0n, price, notAfter };
+  return encodeListing({ ...l, sig: schnorr.sign(listingDigest({ worldId: world.worldId, ...l }), new Uint8Array(32).fill(70)) });
+}
+
+async function bidder(f: Awaited<ReturnType<typeof operator>>, n: number, serial: bigint, maxPrice: bigint, notAfter: bigint) {
+  const d = await f.destination(n);
+  const { key, program } = decodeDestination(f.world, d.text);
+  const script = f.world.buyOffer(bidTerms(serial, maxPrice, notAfter), key, program).pkScript;
+  const register = () => f.call("/api/bids", { destination: d.text, serial: String(serial), maxPrice: String(maxPrice), notAfter: String(notAfter) });
+  return { key, program, maxPrice, script, register };
+}
+
+test("a page's grace after a bid is paid, the keeper sells a listed hero to the first registered bid covering its price, once: the price to the seller, the rest to the buyer", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  const serial = serialOf(0n, 4n);
+  const records = idle(f.world, serial);
+  const [hero] = f.session([records], [], 40);
+  hero!.expiresAt = String(nowSeconds() + 86_400);
+  await f.start();
+  await f.ready();
+  const notAfter = BigInt(nowSeconds() + 3_600);
+  assert.equal((await f.call("/api/listings", { listing: listed(f.world, serial, 4_000n, notAfter) })).status, 200);
+  const bids = [await bidder(f, 60, serial, 3_999n, notAfter), await bidder(f, 61, serial, 5_000n, notAfter), await bidder(f, 62, serial, 6_000n, notAfter)];
+  const coins = bids.map((b, i) => f.add(paying(b.script, b.maxPrice + CARRIER, 50 + i)));
+  for (const b of bids) assert.equal((await b.register()).status, 200);
+  await ticks(f, 3);
+  assert.equal(f.submitted.length, 0);
+  t.mock.timers.tick(GRACE_MS);
+  await until("a sale", () => f.submitted.length > 0);
+  await until("the listing pruned", async () => ((await f.call("/api/listings")).body.listings as string[]).length === 0);
+  await f.stop();
+  assert.equal(f.submitted.length, 1);
+  const { tx, spent } = f.submitted[0]!;
+  assert.deepEqual(spent, [outpointOf(hero!), outpointOf(coins[1]!)]);
+  assert.deepEqual([0, 1, 2].map((i) => [hex.encode(tx.getOutput(i).script!), tx.getOutput(i).amount]), [
+    [hex.encode(f.world.heroScript(serial)), CARRIER], [hex.encode(p2tr(keyOf(71))), 4_000n], [hex.encode(p2tr(bids[1]!.program)), 1_330n],
+  ]);
+  const sheet = decode(Sheet, packetOf(tx, Sheet.type)), state = decode(State, packetOf(tx, State.type));
+  assert.deepEqual([sheet.ownerKey, sheet.ownerProgram, state.epoch, state.seq], [bids[1]!.key, bids[1]!.program, 1n, (records.state.seq as bigint) + 1n]);
+  assert.deepEqual(f.logs.filter((l) => l.step === "buy").map((l) => [l.serial, l.bid, l.arkTxid]), [[serial.toString(), outpointOf(coins[1]!), tx.id]]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("an expired bid, a bid coin within the hero's renewal window, the owner's own bid and a hero due for renewal are each skipped and logged once, and nothing is sold", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  const [s1, s2] = [serialOf(0n, 5n), serialOf(0n, 6n)];
+  const [fresh] = f.session([idle(f.world, s1)], [], 41);
+  const [due] = f.session([idle(f.world, s2)], [], 42);
+  fresh!.expiresAt = String(nowSeconds() + 86_400);
+  due!.expiresAt = String(nowSeconds() + f.manifest.renewWindow - 1);
+  await f.start();
+  await f.ready();
+  const later = BigInt(nowSeconds() + 3_600);
+  for (const s of [s1, s2]) assert.equal((await f.call("/api/listings", { listing: listed(f.world, s, 4_000n, later) })).status, 200);
+  const bids = [
+    await bidder(f, 60, s1, 5_000n, BigInt(nowSeconds() + 1)), await bidder(f, 61, s1, 5_000n, later), await bidder(f, 70, s1, 5_000n, later), await bidder(f, 62, s2, 5_000n, later),
+  ];
+  const coins = bids.map((b, i) => f.add(paying(b.script, b.maxPrice + CARRIER, 60 + i)));
+  for (const b of bids) assert.equal((await b.register()).status, 200);
+  coins[1]!.expiresAt = String(nowSeconds() + f.manifest.renewWindow - 1);
+  t.mock.timers.tick(GRACE_MS);
+  const reasons = ["bid expired", "bid within the hero's renewal window", "the bid is the owner's own", "the hero is due for renewal"];
+  const lines = (skipped: string) => f.logs.filter((l) => l.step === "buy" && l.skipped === skipped);
+  await until("each bid skipped", () => reasons.every((r) => lines(r).length > 0));
+  await ticks(f, 3);
+  await f.stop();
+  assert.deepEqual(reasons.map((r) => lines(r).map((l) => [l.serial, l.bid])), [s1, s1, s1, s2].map((s, i) => [[s.toString(), outpointOf(coins[i]!)]]));
+  assert.deepEqual([f.submitted, f.unexpected], [[], []]);
 });
