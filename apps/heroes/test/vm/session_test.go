@@ -267,6 +267,8 @@ func TestHeroEngage(t *testing.T) {
 			partner(c, unhex(t, s.Idle.Sheet), unhex(t, s.Pair.Idle.State))
 		}, "slot holds my record", nil},
 		{"G39", "partner slot past the records", func(c *heroCase) { setInt(t, c, "partnerSlot", 1) }, "slot in range", nil},
+		{"G40", "the challenger's item byte changed after signing", func(c *heroCase) { c.witness["terms"] = flip(c.witness["terms"], 8) }, "orderer signed the order", nil},
+		{"G41", "the acceptor's item byte changed after signing", func(c *heroCase) { c.witness["acceptTerms"] = flip(c.witness["acceptTerms"], 0) }, "acceptor signed the acceptance", nil},
 	})
 }
 

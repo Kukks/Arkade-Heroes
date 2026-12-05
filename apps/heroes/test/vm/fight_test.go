@@ -59,7 +59,7 @@ func TestFight(t *testing.T) {
 	contract := vmtest.Compile(t, "testdata/fight.ark")
 	emu := vmtest.FixedPrivateKey(2).PubKey()
 	server := vmtest.FixedPrivateKey(1).PubKey()
-	functions := []string{"derive", "one", "six", "level", "odds"}
+	functions := []string{"derive", "one", "six", "level", "odds", "gear"}
 	instance := vmtest.Instantiate(t, contract, functions, nil, server, emu)
 	for _, name := range functions {
 		t.Logf("%s script: %d bytes", name, len(instance.Scripts[name]))
@@ -126,6 +126,31 @@ func TestFight(t *testing.T) {
 	if played == 0 || len(fixture.Fights[0].One) == 0 {
 		t.Fatal("no one-round checkpoints in fight fixture")
 	}
+	raw, err = os.ReadFile("../../src/engine/gear-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors []struct {
+		Block, Equipped string
+		Kind            int64
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil || len(vectors) != 91 {
+		t.Fatalf("gear vectors: %d, %v", len(vectors), err)
+	}
+	raised := 0
+	for i, v := range vectors {
+		t.Run(fmt.Sprintf("gear-%02d-kind-%d", i, v.Kind), func(t *testing.T) {
+			run(t, "gear", map[string][]byte{"block": unhex(t, v.Block), "kind": vmtest.ScriptInt(t, v.Kind)}, unhex(t, v.Equipped), "")
+		})
+		if v.Block != v.Equipped {
+			raised = i
+		}
+	}
+	t.Run("gear-unequipped-block", func(t *testing.T) {
+		v := vectors[raised]
+		run(t, "gear", map[string][]byte{"block": unhex(t, v.Block), "kind": vmtest.ScriptInt(t, v.Kind)}, unhex(t, v.Block), "equipped")
+	})
+
 	first := fixture.Fights[0]
 	t.Run("wrong-state-byte", func(t *testing.T) { step(t, first, "one", first.One[0], "fight state") })
 	t.Run("flipped-winner", func(t *testing.T) { step(t, first, "six", first.Six, "fight decision") })

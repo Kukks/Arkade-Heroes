@@ -4,13 +4,13 @@ import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { join } from "node:path";
 import { schnorr } from "@noble/curves/secp256k1.js";
-import { hex } from "@scure/base";
-import { ArkAddress } from "@arkade-os/sdk";
+import { base64, hex } from "@scure/base";
+import { ArkAddress, Transaction } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import * as A from "../../src/world/actions.ts";
 import { audit } from "../../src/world/audit.ts";
 import { signCard, type Destination } from "../../src/world/card.ts";
-import { FORGE_COINS, forgeCoins, forgeItem, itemsOf, kindId, renewForge } from "../../src/world/forge.ts";
+import { FORGE_COINS, forgeCoins, forgeItem, itemsOf, kindId, leafKeys, renewForge } from "../../src/world/forge.ts";
 import { CATALOG, createWorld, stockSats } from "../../src/world/genesis.ts";
 import * as K from "../../src/world/kernel.ts";
 import { assetsOf, coinAt, coinsAt, held, holders, laneCoin, readHero, type Coin, type Hero } from "../../src/world/ledger.ts";
@@ -120,7 +120,32 @@ test("a hunt wins TROPHY, its owner forges an item at the test price and stashes
     { art: forgeArt, c: world.forge!, fn: "forge" }, "price burned", [forges[0]!, won], (r) => record("Lucky Charm for the test price", r));
 
   const supplyBefore = await trophySupply();
-  const forged = await forgeItem(world, { forge: forges[0]!, kind: 1, coins: [won], to: ownerScript }, owner.identity);
+  // What the operator's answer signs, input by input and checkpoint by checkpoint, beside the keys each leaf names.
+  let sent: { arkTx: string; checkpoints: string[] } | undefined;
+  let answer: { finalArkTx?: string; signedCheckpointTxs: string[] } | undefined;
+  const operator = Object.create(world.operator) as World["operator"];
+  operator.submitTx = async (arkTx: string, checkpoints: string[]) => {
+    sent = { arkTx, checkpoints };
+    answer = await world.operator.submitTx(arkTx, checkpoints);
+    return answer as Awaited<ReturnType<World["operator"]["submitTx"]>>;
+  };
+  // Whether the ledger lists a forge's outputs before the operator finalizes it: what the page's retry drops a kept forge on.
+  let before: unknown;
+  operator.finalizeTx = async (arkTxid: string, checkpoints: string[]) => {
+    before = { next: !!(await coinAt(url, arkTxid, 0)), item: !!(await coinAt(url, arkTxid, 1)), lootSpent: (await coinAt(url, won.txid, won.vout))?.isSpent };
+    return world.operator.finalizeTx(arkTxid, checkpoints);
+  };
+  const forged = await forgeItem({ ...world, operator }, { forge: forges[0]!, kind: 1, coins: [won], to: ownerScript }, owner.identity);
+  record("before finalize", before);
+  const psbt = (s: string) => Transaction.fromPSBT(base64.decode(s));
+  const signs = (tx: Transaction, i: number) => (tx.getInput(i).tapScriptSig ?? []).map(([d]) => hex.encode(d.pubKey));
+  const ours = psbt(sent!.arkTx);
+  record("answer signatures", {
+    arkTx: Array.from({ length: ours.inputsLength }, (_, i) => ({ input: i, leafNames: leafKeys(ours, i).keys, answerSigns: signs(psbt(answer!.finalArkTx!), i) })),
+    checkpoints: sent!.checkpoints.map((cp, i) => ({
+      checkpoint: psbt(cp).id, leafNames: leafKeys(psbt(cp), 0).keys, answerSigns: signs(psbt(answer!.signedCheckpointTxs[i]!), 0),
+    })),
+  });
   const [next, item] = [await listed(forged.arkTxid, 0), await listed(forged.arkTxid, 1)];
   await until("the loot spent", async () => (await coinAt(url, won.txid, won.vout))?.isSpent);
   const supplyAfter = await trophySupply();

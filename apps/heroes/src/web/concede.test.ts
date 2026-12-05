@@ -64,7 +64,7 @@ test("so when that first challenge is the one accepted and its hero loses, the p
   }));
   const pair = [staked[0], { ...staked[1], state: { ...staked[1].state, xp: 5_000n } }] as unknown as Pair;
   const challenger = pair[0];
-  assert.equal(decided(pair, hex.decode(f.friendly.signature)).loser, 0, "the challenger loses this pair's fight");
+  assert.equal(decided(world, pair, hex.decode(f.friendly.signature)).loser, 0, "the challenger loses this pair's fight");
 
   const before: Hero = {
     ...challenger, coin: { ...challenger.coin, expiresAt: f.t + f.length + 600 + 2 * f.renewWindow },

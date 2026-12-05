@@ -6,12 +6,12 @@ import { LOCI, hidden } from "../../engine/genome.ts";
 import { RenewFirst, type Spend } from "../../world/actions.ts";
 import { BAG_KINDS, acceptDeathMatch, engageDeathMatch, loserOf, nextStep, orderDeathMatch } from "../../world/death-match.ts";
 import type { DuelOrder, Pair } from "../../world/duel.ts";
-import { fateOf, historyOf, type Fought, type Outing } from "../../world/graves.ts";
+import { fateOf, historyOf, type Fighter, type Fought, type Outing } from "../../world/graves.ts";
 import { CARRIER, entered, type SessionTerms } from "../../world/kernel.ts";
-import { virtualTx, type Hero } from "../../world/ledger.ts";
+import { packetsOf, virtualTx, type Hero } from "../../world/ledger.ts";
 import type { Signer } from "../../world/tx.ts";
 import type { World } from "../../world/world.ts";
-import { liveOf, rangeOf, rangeText, ratingOf, when, type Engagement, type Live } from "../duels.ts";
+import { itemIn, liveOf, rangeOf, rangeText, ratingOf, when, type Engagement, type Live } from "../duels.ts";
 import type { Game } from "../game.ts";
 import { renewalRefusal } from "../pages/renewal.ts";
 import { plain } from "../plain.ts";
@@ -124,9 +124,9 @@ export async function engageInBackground(game: Game, s: Spend, orderer: Hero, ac
 
 export type DeathLive = Live | { readonly kind: "burying"; readonly loser: 0 | 1 };
 
-/** Where a death match stands for a pair in slot order, read from its records alone; `now` is in unix seconds. */
-export function deathLive(pair: Pair, now: number): DeathLive {
-  const live = liveOf(pair, [pair[0].roll!, pair[1].roll!], now);
+/** Where a death match stands for a pair in slot order, read from its records and the items its heroes hold; `now` is in unix seconds. */
+export function deathLive(world: World, pair: Pair, now: number): DeathLive {
+  const live = liveOf(world, pair, [pair[0].roll!, pair[1].roll!], now);
   if (live.kind !== "running") return live;
   const raw = [encode(Roll, pair[0].roll!), encode(Roll, pair[1].roll!)] as const;
   return nextStep(pair, raw).fn === "bury" ? { kind: "burying", loser: loserOf(pair, raw) } : live;
@@ -142,7 +142,7 @@ export type After =
   | { readonly kind: "forfeited"; readonly against: bigint; readonly stake: bigint; readonly won: boolean | undefined }
   | { readonly kind: "freed" }
   | { readonly kind: "none" };
-export interface Burial { readonly took: readonly Took[]; readonly round: number; readonly sessionId: Uint8Array; readonly deadSide: 0 | 1 }
+export interface Burial { readonly took: readonly Took[]; readonly round: number; readonly sessionId: Uint8Array; readonly deadSide: 0 | 1; readonly items: readonly [number, number] }
 export type Ended = Exclude<After, { kind: "buried" }> | (Extract<After, { kind: "buried" }> & Burial);
 
 /** What the panel says of the step that made coin `txid`, from the hero's newest outing; anything but a death match's end is none. */
@@ -168,8 +168,12 @@ export async function endedOf(world: World, hero: Hero): Promise<Ended> {
     throw new Error(`the ledger does not show hero ${after.dead} buried by the step that made hero ${hero.serial}'s coin`);
   }
   const deadSide = same(after.fight.a.genome, fate.last.sheet.genome as Uint8Array) ? 0 : 1;
+  const rolls = (await packetsOf(world.manifest.operator, fate.last.coin.txid))[Roll.type] ?? new Uint8Array(0);
+  const records = [0, 1].map((slot) => rolls.subarray(slot * Roll.size, (slot + 1) * Roll.size));
+  const item = (side: Fighter, role: number) => itemIn(side, records.find((r) => r[9] === role) ?? new Uint8Array(0));
   return {
     ...after, took: tookOf(deadSide === 0 ? b.genome : after.fight.a.genome, hero.sheet.genome as Uint8Array),
     round: duelRound(fate.last.state.sessionStart as bigint), sessionId: fate.last.state.sessionId as Uint8Array, deadSide,
+    items: [item(after.fight.a, 0), item(b, 1)],
   };
 }

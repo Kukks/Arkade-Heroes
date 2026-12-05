@@ -1,5 +1,5 @@
 import { hex } from "@scure/base";
-import { MAX_DUEL, MIN_LENGTH, type DuelOrder } from "../../world/duel.ts";
+import { MAX_DUEL, MIN_LENGTH, heldKind, type DuelOrder } from "../../world/duel.ts";
 import { heroBySerial } from "../../world/heroes.ts";
 import { acceptDigest } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
@@ -67,14 +67,14 @@ export async function readBoard(world: World, want: Kind): Promise<Board> {
 }
 
 const chances = new Map<string, number>();
-export function chanceOf(orderer: Hero, acceptor: Hero): number {
-  const key = [orderer, acceptor].map((h) => `${hex.encode(h.sheet.genome as Uint8Array)}.${h.state.xp}`).join(" ");
+export function chanceOf(orderer: Hero, acceptor: Hero, item = 0): number {
+  const key = [orderer, acceptor].map((h) => `${hex.encode(h.sheet.genome as Uint8Array)}.${h.state.xp}`).join(" ") + ` ${item}`;
   let c = chances.get(key);
-  if (c === undefined) chances.set(key, (c = acceptorChance(orderer, acceptor)));
+  if (c === undefined) chances.set(key, (c = acceptorChance(orderer, acceptor, item)));
   return c;
 }
 
-const opponent = (orderer: Hero, acceptor: Hero): Opponent => ({ rating: ratingOf(orderer), chance: chanceOf(orderer, acceptor) });
+const opponent = (orderer: Hero, acceptor: Hero, item: number): Opponent => ({ rating: ratingOf(orderer), chance: chanceOf(orderer, acceptor, item) });
 
 /** The accept sheet's lines on opponent `n` for acceptor `k`, saying so when the records signed over differ from the shown ones. */
 export function opponentLines(n: string, k: string, { shown, live }: Pick<Accepting, "shown" | "live">): string[] {
@@ -100,5 +100,9 @@ export async function acceptOf(world: World, row: Row, hero: Hero, key: Uint8Arr
     worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: c.order.digest, acceptTerms: new Uint8Array(32),
     ordererSheet: orderer!.sheet, ordererState: orderer!.state, acceptNotAfter,
   });
-  return { row: { ...row, order: c.order }, orderer: orderer!, acceptor, acceptNotAfter, expected, shown: opponent(row.orderer, hero), live: opponent(orderer!, acceptor) };
+  const item = (h: Hero) => heldKind(world, h, row.posted.item);
+  return {
+    row: { ...row, order: c.order }, orderer: orderer!, acceptor, acceptNotAfter, expected,
+    shown: opponent(row.orderer, hero, item(row.orderer)), live: opponent(orderer!, acceptor, item(orderer!)),
+  };
 }

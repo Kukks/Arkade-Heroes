@@ -13,6 +13,7 @@ import * as DM from "../../src/world/death-match.ts";
 import * as D from "../../src/world/duel.ts";
 import * as K from "../../src/world/kernel.ts";
 import type { Coin } from "../../src/world/ledger.ts";
+import { GEARED, geared } from "./duel-fixture.ts";
 
 const out = new URL("./testdata/death-match.json", import.meta.url);
 const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8"));
@@ -129,6 +130,19 @@ function burial(kind: Kind, nonce: bigint) {
   }
 }
 
+function gearedBurial(nonce: bigint, kinds: readonly [number, number]) {
+  const s = session(nonce, STAKE, FULL);
+  const runs = [enc(D.revealed(s.pair, sig, kinds))];
+  let step = DM.nextStep(s.pair, runs[0]!);
+  for (; step.fn === "run"; step = DM.nextStep(s.pair, runs.at(-1)!)) runs.push(enc(step.next));
+  if (step.fn !== "bury") throw new Error(`gear: the driver calls for ${step.fn} after reveal`);
+  const absorbed = K.absorbed(sheets[step.winner], sheets[1 - step.winner]!, runs.at(-1)![0].subarray(41, 73), ABSORB_CHANCE);
+  return {
+    ...s.json, winner: step.winner, revealed: runs[0]!.map(hex), first: runs[1]!.map(hex), before: runs.at(-2)!.map(hex), decided: runs.at(-1)!.map(hex),
+    absorbed: hex(encode(Sheet, absorbed)),
+  };
+}
+
 const reveal = session(5n, STAKE, FULL);
 const fixture = {
   module: hex(module), t: Number(t), length: Number(LENGTH), value: Number(VALUE),
@@ -141,6 +155,10 @@ const fixture = {
   burials: Object.fromEntries(KINDS.map((kind) => [kind, burial(kind, found.get(kind)!)])),
   // The same fight without a stake: the records and the absorb depend only on the beacon and the session id.
   friendly: { kind: KINDS[0], ...session(found.get(KINDS[0])!, 0n, FULL).json },
+  gear: {
+    revealed: Object.fromEntries(GEARED.map((k) => [k.join(","), geared(reveal.pair, sig, k)])),
+    burial: gearedBurial(5n, GEARED[2]),
+  },
 };
 
 export function writeDeathMatchFixture(check: boolean) {

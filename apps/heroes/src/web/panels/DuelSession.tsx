@@ -2,8 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
-import { ROUND_CAP, duelRound, duelSeed } from "../../engine/duel.ts";
-import { levelOf } from "../../engine/fight.ts";
+import { duelRound, duelSeed } from "../../engine/duel.ts";
 import { challengerOf, type Pair } from "../../world/duel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { decodeOrder } from "../../world/orders.ts";
@@ -13,9 +12,8 @@ import { listOrders } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
 import {
   REFUSED, autoConcede, challenge, decided, engagementOf, forgetEngagement, freedNow, kindOf, liveOf, onEngagement, pairBefore, rangeOf, rangeText,
-  rememberDuel, settledOf, when, type Engagement, type Settled,
+  rememberDuel, replayOf, settledOf, when, type Engagement, type Settled,
 } from "../duels.ts";
-import { fightPath } from "../fight-link.ts";
 import { nowSeconds } from "../game.ts";
 import { sessionOf } from "../modules.ts";
 import { plain } from "../plain.ts";
@@ -34,13 +32,7 @@ interface Check { readonly label: string; readonly value: string; readonly ok: b
 const bytes = (v: unknown) => v as Uint8Array;
 const sidOf = (pair: Pair) => bytes(pair[0].state.sessionId);
 const termsOf = (h: Hero) => bytes(h.roll!.data).subarray(1, 33);
-const side = (h: Hero) => ({ genome: bytes(h.sheet.genome), level: levelOf(h.state.xp as bigint) });
 const signatureOf = (round: number) => fetchRound(round).then((r) => hex.decode(r.signature));
-
-function replayOf(pair: Pair, sig: Uint8Array): string {
-  const c = challengerOf(pair);
-  return `#${fightPath({ seed: duelSeed(sig, sidOf(pair)), a: side(pair[c]), b: side(pair[1 - c]!), rounds: ROUND_CAP })}`;
-}
 
 export function useBeacon(round: number | undefined): Beacon {
   const [got, setGot] = useState<Beacon>(null);
@@ -91,7 +83,7 @@ function InDuel({ hero }: { hero: Hero }) {
     return () => { live = false; };
   }, [game, at]);
   const ready = pair && !("error" in pair) && pair.every((h) => h.roll) ? pair : undefined;
-  const state = ready && liveOf(ready, [ready[0].roll!, ready[1].roll!], now);
+  const state = ready && liveOf(game.world, ready, [ready[0].roll!, ready[1].roll!], now);
   const round = ready && duelRound(ready[0].state.sessionStart as bigint);
   const beacon = useBeacon(state?.kind === "drawn" || state?.kind === "running" ? round : undefined);
 
@@ -105,7 +97,7 @@ function InDuel({ hero }: { hero: Hero }) {
   const mine = (h: Hero) => snap.heroes.some((x) => x.serial === h.serial);
   const auto = autoConcede(sidOf(ready));
   const sig = beacon && "sig" in beacon ? beacon.sig : undefined;
-  const outcome = sig && decided(ready, sig);
+  const outcome = sig && decided(game.world, ready, sig);
   return (
     <Panel title={`In a duel: ${n} against ${k}`}>
       <div className="kv">
@@ -122,7 +114,7 @@ function InDuel({ hero }: { hero: Hero }) {
         <Status tone="wait">Drand round {round} is drawn. Reading it…</Status>
       ) : (
         <>
-          <Status tone="info">Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins. <a href={replayOf(ready, sig!)}>Watch the fight</a></Status>
+          <Status tone="info">Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins. <a href={replayOf(game.world, ready, sig!)}>Watch the fight</a></Status>
           {state.kind === "drawn" && (mine(ready[outcome.loser]) && auto
             ? <Status tone="wait">Conceding for {serialLabel(ready[outcome.loser].serial)}, as you agreed on the sheet.</Status>
             : mine(ready[1 - outcome.loser]!) && !mine(ready[outcome.loser])
@@ -145,8 +137,8 @@ async function afterOf(world: World, hero: Hero): Promise<After> {
   const pair = await pairBefore(world, hero);
   if (!pair) return (await freedNow(world, hero)) ? { kind: "freed" } : { kind: "none" };
   const round = duelRound(pair[0].state.sessionStart as bigint);
-  const sig = settledOf(pair, hero).how === "forfeited" ? undefined : await signatureOf(round).catch(() => undefined);
-  return { kind: "settled", settled: settledOf(pair, hero, sig), round, sig };
+  const sig = settledOf(world, pair, hero).how === "forfeited" ? undefined : await signatureOf(round).catch(() => undefined);
+  return { kind: "settled", settled: settledOf(world, pair, hero, sig), round, sig };
 }
 
 /** When `hero`'s open challenge of `kind` expires, the board's error when it could not be read, or undefined when it has none. */
@@ -163,14 +155,14 @@ export async function listedUntil(world: World, hero: Hero, kind: "duel" | "deat
   return undefined;
 }
 
-async function proofOf(s: Settled, round: number): Promise<Check[]> {
+async function proofOf(world: World, s: Settled, round: number): Promise<Check[]> {
   let sig: string;
   try {
     sig = (await fetchRound(round)).signature;
   } catch (e) {
     return [{ label: `Signature of round ${round} from drand`, value: plain("Could not fetch it", e), ok: false }];
   }
-  const lost = decided(s.pair, hex.decode(sig)).loser;
+  const lost = decided(world, s.pair, hex.decode(sig)).loser;
   return [
     { label: `Signature of round ${round} from drand`, value: sig, ok: null },
     { label: "Checks against the drand public key", value: EVMNET.publicKey, ok: verifyBeacon(EVMNET.publicKey, BigInt(round), sig) },
@@ -180,12 +172,13 @@ async function proofOf(s: Settled, round: number): Promise<Check[]> {
 }
 
 function Proof({ settled, round }: { settled: Settled; round: number }) {
+  const { world } = useGame();
   const [checks, setChecks] = useState<Check[] | "running" | null>(null);
   const passed = Array.isArray(checks) && checks.every((c) => c.ok !== false) && checks.some((c) => c.ok === true);
   return (
     <>
       <div className="btn-row">
-        <button type="button" className="btn" disabled={checks === "running"} onClick={() => { setChecks("running"); void proofOf(settled, round).then(setChecks); }}>
+        <button type="button" className="btn" disabled={checks === "running"} onClick={() => { setChecks("running"); void proofOf(world, settled, round).then(setChecks); }}>
           {checks === "running" ? "Verifying…" : "Verify the fight"}
         </button>
       </div>
@@ -211,6 +204,7 @@ function Proof({ settled, round }: { settled: Settled; round: number }) {
 }
 
 function Result({ hero, settled: s, round, sig }: { hero: Hero; settled: Settled; round: number; sig: Uint8Array | undefined }) {
+  const { world } = useGame();
   const i = s.pair[0].serial === hero.serial ? 0 : 1;
   const won = s.loser === undefined ? undefined : s.loser !== i;
   const loser = s.loser === undefined ? undefined : serialLabel(s.pair[s.loser].serial);
@@ -224,7 +218,7 @@ function Result({ hero, settled: s, round, sig }: { hero: Hero; settled: Settled
       </p>
       <p>{how}</p>
       <p className="duel-sats mono">{s.stake === 0n ? "Nothing was staked." : won ? `+${sats(s.stake)} to your wallet` : `−${sats(s.stake)} from ${serialLabel(hero.serial)}'s purse`}</p>
-      {sig && <p><a href={replayOf(s.pair, sig)}>Watch the fight</a></p>}
+      {sig && <p><a href={replayOf(world, s.pair, sig)}>Watch the fight</a></p>}
       {s.how !== "forfeited" && <Proof settled={s} round={round} />}
     </>
   );

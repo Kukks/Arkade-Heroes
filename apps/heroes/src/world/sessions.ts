@@ -1,11 +1,10 @@
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, decode } from "@arkade/packet-state";
-import { bandOf, duelRound, rating } from "../engine/duel.ts";
-import { block, levelOf } from "../engine/fight.ts";
+import { duelRound } from "../engine/duel.ts";
 import { abort, type Spend } from "./actions.ts";
 import * as DM from "./death-match.ts";
-import { challengerOf, duelCoins, forfeit, lifeOf, reveal, run, usableDuelCoin, type Pair } from "./duel.ts";
+import { challengerOf, duelCoins, forfeit, inBand, lifeOf, reveal, run, usableDuelCoin, wielded, type Pair } from "./duel.ts";
 import { MAX_SESSION } from "./kernel.ts";
 import { coinAt, packetsOf, readHero, unitsAt, virtualTx, type Coin, type Hero } from "./ledger.ts";
 import { hunt, huntRound, huntTerms, resolveHunt, stockCoins, usableStock, type Stock } from "./wilds.ts";
@@ -85,7 +84,8 @@ function dueling(world: World, s: Seen, now: number, kind: "duel" | "deathMatch"
   const pool = usableDuelCoin(world, s.pool, a.state.sessionExpiry as bigint, ra[8] === 0 ? undefined : lifeOf(world, pair), BigInt(Math.floor(now) + MARGIN));
   if (!pool) return undefined;
   const m = kind === "duel" ? { forfeit, reveal, run } : DM;
-  const fn = kind === "duel" ? duelNext(pair, rolls) : DM.nextStep(pair, rolls).fn;
+  const kinds = wielded(world, pair, rolls);
+  const fn = kind === "duel" ? duelNext(pair, rolls, kinds) : DM.nextStep(pair, rolls, kinds).fn;
   const step = (spend: () => Spend): Ready => ({ fn, heroes: pair, coin: pool, spends: () => [spend()] });
   if (fn === "forfeit") return step(() => m.forfeit(world, pool, pair));
   if (fn === "run") return step(() => m.run(world, pool, pair, rolls));
@@ -93,17 +93,14 @@ function dueling(world: World, s: Seen, now: number, kind: "duel" | "deathMatch"
   const round = duelRound(a.state.sessionStart as bigint);
   if (now < timeOfRound(round, EVMNET) + BEACON_DELAY) return undefined;
   const sig = s.beacon;
-  return sig ? step(() => m.reveal(world, pool, pair, sig)) : { fn: "beacon", round };
+  return sig ? step(() => m.reveal(world, pool, pair, sig, rolls)) : { fn: "beacon", round };
 }
 
 /** The Duel's step at these records: it has no bury, as its run settles a decided fight. */
-function duelNext(pair: Pair, [ra, rb]: readonly [Uint8Array, Uint8Array]): "forfeit" | "reveal" | "run" {
-  if (ra[8] !== 0) return "run";
+function duelNext(pair: Pair, rolls: readonly [Uint8Array, Uint8Array], kinds: readonly [number, number]): "forfeit" | "reveal" | "run" {
+  if (rolls[0][8] !== 0) return "run";
   const c = challengerOf(pair);
-  const acceptor = pair[1 - c]!;
-  const { low, high } = bandOf((c === 0 ? ra : rb).slice(10, 42));
-  const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(acceptor.state.xp as bigint)));
-  return r < low || r > high ? "forfeit" : "reveal";
+  return inBand(rolls[c].subarray(10, 42), pair[1 - c]!, kinds[1 - c]) ? "reveal" : "forfeit";
 }
 
 export interface Need {

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Mode } from "@arkade/packet-state";
 import { bump } from "../../world/actions.ts";
-import { MIN_LENGTH, duelTerms, type DuelOrder } from "../../world/duel.ts";
+import { MIN_LENGTH, duelTerms, heldKind, type DuelOrder } from "../../world/duel.ts";
 import { heroBySerial } from "../../world/heroes.ts";
 import { bumpDigest, orderDigest } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
@@ -46,6 +46,7 @@ function Terms({ row }: { row: Row }) {
 }
 
 function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: ReactNode; takers: readonly Taker[] | undefined; status: Status | null; onAccept: (row: Row, h: Hero) => void }) {
+  const item = heldKind(useGame().world, row.orderer, row.posted.item);
   return (
     <li className="challenge" aria-label={`Challenge from hero ${serialLabel(row.orderer.serial)}`}>
       <HeroCard serial={row.orderer.serial} generation={Number(row.orderer.sheet.generation)} genome={row.orderer.sheet.genome as Uint8Array} />
@@ -58,7 +59,7 @@ function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: Re
             <ul className="takers">
               {takers.map(({ hero, refusal }) => {
                 const k = serialLabel(hero.serial);
-                const share = refusal ? 0 : chanceOf(row.orderer, hero);
+                const share = refusal ? 0 : chanceOf(row.orderer, hero, item);
                 return (
                   <li key={hero.serial.toString()} className={refusal ? "taker out" : "taker"}>
                     <span><b>{k}</b> <span className="mono muted">rating {ratingOf(hero)}</span></span>

@@ -43,6 +43,10 @@ type matchFixture struct {
 		matchSession
 		Kind string
 	}
+	Gear struct {
+		Revealed map[string][]string
+		Burial   matchBurial
+	}
 }
 
 type match struct {
@@ -105,6 +109,7 @@ func loadMatch(t *testing.T) *match {
 		"renewWindow": vmtest.ScriptInt(t, heroRenewWindow), "poolWindow": vmtest.ScriptInt(t, m.f.PoolWindow),
 	}
 	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
+	values["gear"] = gearTxid[:]
 	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
 		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
 		if !ok {

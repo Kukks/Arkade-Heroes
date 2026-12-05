@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { DUEL_LEAD, ROUND_CAP, rating, resolveDuel } from "../../src/engine/duel.ts";
-import { block, levelOf } from "../../src/engine/fight.ts";
+import { block, encodeBlock, equip, levelOf } from "../../src/engine/fight.ts";
 import { Locus } from "../../src/engine/genome.ts";
 import * as D from "../../src/world/duel.ts";
 import * as K from "../../src/world/kernel.ts";
@@ -96,10 +96,23 @@ function session(nonce: bigint, stake: bigint, band: { low: number; high: number
 
 const enc = (records: readonly RecordData[]) => records.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
 
+export function geared(pair: D.Pair, sig: Uint8Array, kinds: readonly [number, number]): string[] {
+  const records = D.revealed(pair, sig, kinds).map((r) => encode(Roll, r));
+  pair.forEach((h, i) => {
+    const bare = block(h.sheet.genome as Uint8Array, levelOf(h.state.xp as bigint));
+    const want = hex(encodeBlock(equip(bare, kinds[i]!)));
+    if (hex(records[i]!.subarray(10, 35)) !== want || (kinds[i] !== 0) === (want === hex(encodeBlock(bare)))) throw new Error(`gear ${kinds}: hero ${i}'s block`);
+  });
+  return records.map(hex);
+}
+
+// Swift Boots and Lucky Charm: flat rises, so every block they touch changes.
+export const GEARED = [[3, 0], [0, 4], [3, 4]] as const;
+
 /** The step a run row starts from: the first for `continues`, the settling one otherwise. */
-function runRow(kind: Kind, nonce: bigint) {
+function runRow(kind: Kind, nonce: bigint, kinds: readonly [number, number] = [0, 0]) {
   const s = session(nonce, STAKE, FULL);
-  let rolls = enc(D.revealed(s.pair, sig));
+  let rolls = enc(D.revealed(s.pair, sig, kinds));
   for (let stage = 1; ; stage++) {
     const o = D.ran(s.pair, rolls);
     if (kind === "continues" || o.over) {
@@ -107,6 +120,21 @@ function runRow(kind: Kind, nonce: bigint) {
     }
     rolls = enc(o.next);
   }
+}
+
+const loserOf = (pair: D.Pair, kinds: readonly [number, number]) => {
+  let o = D.ran(pair, enc(D.revealed(pair, sig, kinds)));
+  while (!o.over) o = D.ran(pair, enc(o.next));
+  return o.winner === 0 ? "acceptor" : "challenger";
+};
+
+/** The first staked session the challenger loses bare and wins once the acceptor's Swift Boots apply. */
+function bootsSession() {
+  for (let nonce = 4n; nonce < 4_004n; nonce++) {
+    const s = session(nonce, STAKE, FULL);
+    if (loserOf(s.pair, [0, 0]) === "challenger" && loserOf(s.pair, [0, 3]) === "acceptor") return { ...s.json, revealed: geared(s.pair, sig, [0, 3]) };
+  }
+  throw new Error("duel fixture: no session where the acceptor's Swift Boots change the loser");
 }
 
 const friendly = session(4n, 0n, FULL);
@@ -122,6 +150,11 @@ const fixture = {
   staked: session(5n, STAKE, FULL).json,
   forfeit: session(6n, STAKE, { low: acceptorRating + 1, high: acceptorRating + 100 }).json,
   runs: Object.fromEntries(KINDS.map((kind) => [kind, runRow(kind, found.get(kind)!)])),
+  gear: {
+    revealed: Object.fromEntries(GEARED.map((k) => [k.join(","), geared(friendly.pair, sig, k)])),
+    run: runRow("continues", 4n, GEARED[2]),
+    boots: bootsSession(),
+  },
 };
 
 export function writeDuelFixture(check: boolean) {

@@ -51,7 +51,7 @@ export interface World {
   readonly indexer: IndexerProvider;
 }
 
-function program(json: unknown): arkade.Program {
+export function program(json: unknown): arkade.Program {
   if (!arkade.isCompilerArtifact(json)) throw new Error("not an arkadec artifact");
   return arkade.programFromArtifact(json);
 }
@@ -170,6 +170,7 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
   };
 
   const publisher = hex.decode(manifest.publisher);
+  const gear = manifest.gear ? assetArg(manifest.gear.ctrl).txid : new Uint8Array(32);
   const lanes = new Map(manifest.lanes.map((l) => [l.id, client.contract(p.lane, {
     heroAsset, heroCtrl: assetArg(assets.heroCtrl), seqAsset, gen0Asset: assetArg(assets.gen0),
     worldId, laneId: l.id, seqSupply: l.seqSupply, treasury: hex.decode(l.treasury), price: l.price, publisher,
@@ -192,11 +193,11 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
     vault: client.contract(p.vault, { publisherKey: publisher }),
     duel: client.contract(DUEL, {
       heroAsset, worldId, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
-      renewWindow, poolWindow: BigInt(manifest.duel.poolWindow), publisher,
+      renewWindow, poolWindow: BigInt(manifest.duel.poolWindow), publisher, gear,
     }),
     deathMatch: client.contract(DEATH_MATCH, {
       heroAsset, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
-      renewWindow, poolWindow: BigInt(manifest.deathMatch.poolWindow), publisher,
+      renewWindow, poolWindow: BigInt(manifest.deathMatch.poolWindow), publisher, gear,
     }),
     ...(manifest.gear && { forge: forgeContract(client, manifest.wilds.trophy, manifest.gear.kinds.map((k) => k.price), publisher) }),
     heroConstants: constants, client, operator: deps.operator, indexer: deps.indexer,

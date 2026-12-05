@@ -1,8 +1,8 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes, utf8ToBytes } from "@noble/hashes/utils.js";
-import { K, block, fight, initialState, monster, type FightRound, type FightState, type FighterBlock, type Side } from "../engine/fight.ts";
+import { GEAR, K, block, equip, fight, initialState, monster, type FightRound, type FightState, type FighterBlock, type Side } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
-import type { FightLink } from "./fight-link.ts";
+import type { FightLink, HeroSide } from "./fight-link.ts";
 
 export interface Corner {
   /** What the log calls this fighter. */
@@ -49,10 +49,16 @@ export interface FightReplay {
 }
 
 const other = (s: Side): Side => (s === 0 ? 1 : 0);
+const STAT = { atk: "attack", def: "defence", init: "initiative", fortune: "fortune" } as const;
+const itemText = (k: number) => {
+  const g = GEAR[k - 1]!;
+  return `, with an item of +${g.pct ? `${g.pct}%` : g.flat} ${STAT[g.stat]}`;
+};
 
 function corners({ seed, a, b }: FightLink): [Corner, Corner] {
-  const hero = (name: string, s: { genome: Uint8Array; level: number }): Corner =>
-    ({ name, title: `Hero, level ${s.level}`, genome: s.genome, level: s.level, block: block(s.genome, s.level) });
+  const hero = (name: string, s: HeroSide): Corner => ({
+    name, title: `Hero, level ${s.level}${s.item ? itemText(s.item) : ""}`, genome: s.genome, level: s.level, block: equip(block(s.genome, s.level), s.item ?? 0),
+  });
   if ("genome" in b) return [hero("Hero A", a), hero("Hero B", b)];
   const m = monster(seed, b.element, b.depth);
   const name = `Wild ${ELEMENTS[b.element]} creature`;

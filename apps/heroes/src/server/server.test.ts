@@ -794,6 +794,70 @@ test("the renewal round passes over a pool coin within the life of a duel past i
   assert.deepEqual(f.unexpected, []);
 });
 
+/** A duel past its reveal whose heroes' life ends before its deadline plus MAX_SESSION, a pool coin expiring within that life and one past it. */
+function pastReveal(f: Awaited<ReturnType<typeof operator>>) {
+  const now = nowSeconds();
+  const [a, b] = [serialOf(0n, 2n), serialOf(0n, 3n)];
+  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
+    module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
+  });
+  const records = [duelist(a, b), duelist(b, a)];
+  const heroes = records.map((r, slot) => ({ ...r, serial: [a, b][slot]!, slot })) as unknown as Pair;
+  const life = now + 3_600 + f.manifest.renewWindow + 600;
+  const pair = f.session(records, revealed(heroes, new Uint8Array(96)), 41);
+  for (const c of pair) c.expiresAt = String(life);
+  const [within, past] = [life, life + 1].map((e, i) => f.add(paying(f.world.duel.pkScript, CARRIER, 42 + i), { expiresAt: String(e) })) as [Vtxo, Vtxo];
+  return { serials: [a, b] as const, pair, within, past };
+}
+
+const forever = (what: string, check: () => boolean | Promise<boolean>) => until(what, check, Infinity);
+const poolLines = (f: Awaited<ReturnType<typeof operator>>) => f.logs.filter((l) => l.step === "round" && l.pools).map((l) => l.pools);
+
+test("the renewal round passes over the pool coin of a session whose read failed on that tick", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: AT_ROUND });
+  const f = await operator(t);
+  const { past } = pastReveal(f);
+  const pool = hex.encode(f.world.duel.pkScript);
+  let refuse = false;
+  // A round lists every address it renews at once, so refusing the keeper's one-address pool listing leaves the round itself working.
+  f.before.set("offers", () => {
+    const scripts = f.requests.at(-1)!.url.searchParams.getAll("scripts");
+    if (refuse && scripts.length === 1 && scripts[0] === pool) throw new Error("the pool listing is not served");
+  });
+  await f.start(20, "02".repeat(32));
+  await forever("ready", async () => (await f.call("/api/ready")).status === 200);
+  await forever("the renewal of the coin living past the duel's life", () => renewed(f).includes(outpointOf(past)));
+  refuse = true;
+  await forever("the session's read failing", () => f.logs.some((l) => l.step === "keep" && l.error));
+  const from = f.count("heroes");
+  await forever("three more ticks", () => f.count("heroes") >= from + 3);
+  await f.stop();
+  assert.deepEqual(renewed(f), [outpointOf(past)]);
+  assert.deepEqual(poolLines(f), ["passed over: a session the keep phase could not read"]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("the renewal round passes over the pool coin of a session whose hero coin it could not read on that tick", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: AT_ROUND });
+  const f = await operator(t);
+  const { serials, pair, past } = pastReveal(f);
+  await f.start(20, "02".repeat(32));
+  await forever("ready", async () => (await f.call("/api/ready")).status === 200);
+  await forever("the renewal of the coin living past the duel's life", () => renewed(f).includes(outpointOf(past)));
+  // The hero's unit moves to a coin whose transaction the operator will not serve, so the scan can no longer read that hero.
+  const moved = f.add(paying(f.world.heroScript(serials[0]), CARRIER, 44), { assets: [{ assetId: f.world.assets.hero, amount: serials[0].toString() }] });
+  f.fail.add(`tx ${moved.outpoint.txid}`);
+  pair[0]!.isSpent = true;
+  await forever("the hero coin unread", () => f.logs.some((l) => l.step === "scan" && l.error));
+  const from = f.count("heroes");
+  await forever("three more ticks", () => f.count("heroes") >= from + 3);
+  await f.stop();
+  assert.deepEqual(renewed(f), [outpointOf(past)]);
+  assert.deepEqual(poolLines(f), ["passed over: a session the keep phase could not read"]);
+  assert.deepEqual(f.unexpected, []);
+});
+
 const auditBlockers = async (f: Awaited<ReturnType<typeof operator>>) => (((await f.call("/api/ready")).body.blockers ?? []) as string[]).filter((b) => b.startsWith("audit: "));
 const offLanes = (f: Awaited<ReturnType<typeof operator>>, seed: number, extra: Partial<Vtxo> = {}) =>
   f.add(paying(Uint8Array.of(0x51), CARRIER, seed), { assets: [{ assetId: f.world.assets.heroCtrl, amount: "1" }], ...extra });

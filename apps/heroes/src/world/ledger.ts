@@ -167,8 +167,8 @@ export async function packetsOf(url: string, txid: string): Promise<Record<numbe
   return out;
 }
 
-/** Units of `assetId` that the transaction's asset packet gives output `vout`; a group issued here has the id it issues. */
-export function unitsAt(tx: Transaction, assetId: string, vout: number): bigint {
+/** The asset packet's groups, each under the id it names or the one it issues; none when the transaction carries no asset packet. */
+function assetGroups(tx: Transaction): { readonly id: string; readonly outputs: readonly { vout: number; amount: bigint }[] }[] {
   let packets: readonly ExtensionPacket[] = [];
   try {
     packets = Extension.fromTx(tx).getPackets();
@@ -176,12 +176,27 @@ export function unitsAt(tx: Transaction, assetId: string, vout: number): bigint 
     if (!(e instanceof ExtensionNotFoundError)) throw e;
   }
   const p = packets.find((x) => x.type() === asset.Packet.PACKET_TYPE);
+  return (p ? asset.Packet.fromBytes(p.serialize()).groups : [])
+    .map((g, i) => ({ id: (g.assetId ?? asset.AssetId.create(tx.id, i)).toString(), outputs: g.outputs }));
+}
+
+/** Units of `assetId` that the transaction's asset packet gives output `vout`; a group issued here has the id it issues. */
+export function unitsAt(tx: Transaction, assetId: string, vout: number): bigint {
   let units = 0n;
-  (p ? asset.Packet.fromBytes(p.serialize()).groups : []).forEach((g, i) => {
-    if ((g.assetId ?? asset.AssetId.create(tx.id, i)).toString() !== assetId) return;
+  for (const g of assetGroups(tx)) {
+    if (g.id !== assetId) continue;
     for (const o of g.outputs) if (o.vout === vout) units += o.amount;
-  });
+  }
   return units;
+}
+
+/** Units of every asset the transaction's asset packet gives output `vout`. */
+export function assetsAt(tx: Transaction, vout: number): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  for (const g of assetGroups(tx)) {
+    for (const o of g.outputs) if (o.vout === vout) out.set(g.id, (out.get(g.id) ?? 0n) + o.amount);
+  }
+  return out;
 }
 
 export async function laneCoin(world: World, id: bigint): Promise<Coin> {

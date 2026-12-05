@@ -10,6 +10,7 @@ import { duelRound, rating } from "../engine/duel.ts";
 import { block, levelOf } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import { duelTerms, ran, revealed, type Pair } from "./duel.ts";
+import { kindId } from "./forge.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import { MARGIN, needs, nextStep, withPartner, type Seen, type Step } from "./sessions.ts";
@@ -243,4 +244,27 @@ test("past the reveal, once the clock is within MAX_SESSION and the renewal wind
   assert.equal(needs(world, duel(stageOne)), undefined, "heroes living their deadline plus MAX_SESSION and the renewal window need no coin kept");
   const short = fighters(burials[0]!).map((h) => ({ ...h, coin: coin({ expiresAt: matchEnd + RENEW }) }));
   assert.equal(needs(world, match(burials[0]!, burials[0]!.decided, { heroes: short }))?.script, hex.encode(world.deathMatch.pkScript));
+});
+
+test("the keeper reveals with the items the heroes hold, writing the records the VM rows accept, and forfeits an acceptor its held item lifts out of the band", () => {
+  const gear = { txid: "ab".repeat(32) };
+  const geared = { ...world, manifest: { renewWindow: RENEW, gear } } as unknown as World;
+  const holding = (h: Hero, kind: number): Hero => ({ ...h, coin: { ...h.coin, assets: [{ assetId: kindId(gear, kind), amount: "1" }] } });
+  const declaring = (rolls: readonly string[]) => rolls.map((r, i) => hex.encode(Uint8Array.from(hex.decode(r), (b, at) => (at === (i === 0 ? 18 : 10) ? [3, 4][i]! : b))));
+  const armed = fighters(dm.reveal).map((h, i) => holding(h, [3, 4][i]!)) as unknown as Pair;
+  const revealing = nextStep(geared, match(dm.reveal, declaring(dm.reveal.rolls), { heroes: armed, beacon: hex.decode(dm.signature) }), matchAt);
+  assert.ok(revealing?.fn === "reveal");
+  assert.equal(hex.encode(revealing.spends()[0]!.spec.packets![Roll.type]!), dm.gear.revealed["3,4"].join(""));
+  const bare = nextStep(geared, match(dm.reveal, declaring(dm.reveal.rolls), { beacon: hex.decode(dm.signature) }), matchAt);
+  assert.ok(bare?.fn === "reveal");
+  assert.equal(hex.encode(bare.spends()[0]!.spec.packets![Roll.type]!), dm.reveal.revealed.join(""), "declared and not held");
+
+  const duelists: Pair = [holding(challenger, 3), holding(acceptor, 4)];
+  const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(acceptor.state.xp as bigint)));
+  const banded = (low: number, high: number) => [encode(Roll, K.entryRoll(challenger.serial, 0, duelTerms(low, high, 3))), encode(Roll, K.entryRoll(acceptor.serial, 1, Uint8Array.of(4, ...new Uint8Array(31))))];
+  assert.equal(nextStep(geared, duel(banded(r, r), { heroes: duelists }), Number(START))?.fn, "forfeit");
+  assert.equal(nextStep(geared, duel(banded(r, r)), Number(START)), undefined, "declared and not held");
+  const step = nextStep(geared, duel(banded(r + 2, r + 2), { heroes: duelists, beacon: sig }), revealAt);
+  assert.ok(step?.fn === "reveal");
+  assert.deepEqual(step.spends()[0]!.spec.packets![Roll.type], concatBytes(...revealed(duelists, sig, [3, 4]).map((x) => encode(Roll, x))));
 });

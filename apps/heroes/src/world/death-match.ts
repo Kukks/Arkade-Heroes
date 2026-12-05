@@ -2,11 +2,11 @@ import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import type { RecordData } from "@arkade/packet-state";
 import { ABSORB_CHANCE } from "../engine/death-match.ts";
-import { ROUND_CAP, bandOf, duelRound, rating } from "../engine/duel.ts";
-import { block, decodeBlock, decodeState, encodeState, fight, levelOf, type Side } from "../engine/fight.ts";
+import { ROUND_CAP, duelRound } from "../engine/duel.ts";
+import { decodeBlock, decodeState, encodeState, fight, type Side } from "../engine/fight.ts";
 import { checkEntryLife, engage, moduleStep, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
-import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, beaconAt, carried, challengerOf, duelTerms, lifeOf, revealed, rollsOf, usableDuelCoin, type DuelAcceptance, type Pair, type Step } from "./duel.ts";
+import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, bandOfTerms, beaconAt, carried, challengerOf, checkItem, duelTerms, inBand, lifeOf, revealed, rollsOf, usableDuelCoin, wielded, type DuelAcceptance, type Pair, type Step } from "./duel.ts";
 import { CARRIER, absorbed, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, readHero, type Coin, type Hero } from "./ledger.ts";
 import { checkOrder, postedOf } from "./orders.ts";
@@ -25,13 +25,6 @@ export interface DeathMatchOrder {
 
 const program = (world: World) => world.deathMatch.pkScript.slice(2);
 const bytes = (v: unknown) => v as Uint8Array;
-const blockOf = (h: Hero) => block(bytes(h.sheet.genome), levelOf(h.state.xp as bigint));
-
-function inBand(terms: Uint8Array, acceptor: Hero): boolean {
-  const { low, high } = bandOf(terms);
-  const r = rating(blockOf(acceptor));
-  return low <= r && r <= high;
-}
 
 function checkTerms(world: World, t: SessionTerms) {
   if (hex.encode(t.module) !== hex.encode(program(world))) throw new Error("not a death match of this world");
@@ -39,7 +32,7 @@ function checkTerms(world: World, t: SessionTerms) {
   if (t.energy !== 0n) throw new Error("a death match spends no energy");
   if (t.stake < 0n || (t.stake > 0n && t.stake < CARRIER)) throw new RangeError(`a stake is 0 or at least ${CARRIER} sats`);
   if (t.length < BigInt(MIN_LENGTH) || t.length > BigInt(MAX_DUEL)) throw new RangeError(`a death match lasts ${MIN_LENGTH}..${MAX_DUEL} s`);
-  bandOf(t.terms);
+  bandOfTerms(t.terms);
 }
 
 function buriable(world: World, h: Hero) {
@@ -49,27 +42,30 @@ function buriable(world: World, h: Hero) {
 const digestOf = (world: World, orderer: Hero, o: Pick<DeathMatchOrder, "terms" | "nonce" | "expiry">) =>
   orderDigest({ ...o.terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: o.nonce, expiry: o.expiry });
 
-export async function orderDeathMatch(world: World, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint }, sign: Signer): Promise<DeathMatchOrder> {
-  const terms = { module: program(world), stake: o.stake, death: 1n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high) };
+export async function orderDeathMatch(world: World, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, sign: Signer): Promise<DeathMatchOrder> {
+  const terms = { module: program(world), stake: o.stake, death: 1n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high, o.item) };
   checkTerms(world, terms);
   buriable(world, orderer);
   checkEntryLife(world, orderer, o.expiry + terms.length);
+  checkItem(world, orderer, o.item ?? 0);
   const order = { terms, nonce: (orderer.state.sessionNonce as bigint) + 1n, expiry: o.expiry };
   const digest = digestOf(world, orderer, order);
   return { ...order, digest, orderSig: await sign(digest) };
 }
 
 /** Signs only an order it recomputed from the terms it checked and found signed by the orderer's owner. */
-export async function acceptDeathMatch(world: World, order: DeathMatchOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000))): Promise<DuelAcceptance> {
+export async function acceptDeathMatch(world: World, order: DeathMatchOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000)), item = 0): Promise<DuelAcceptance> {
   // checkOrder takes any module of the world, and a duel is accepted only through acceptDuel.
   if (hex.encode(order.terms.module) !== hex.encode(program(world))) throw new Error("not a death match of this world");
   const digest = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
   buriable(world, orderer);
   buriable(world, acceptor);
-  if (!inBand(order.terms.terms, acceptor)) throw new Error("the acceptor is outside the challenger's band");
+  checkItem(world, acceptor, item);
+  if (!inBand(order.terms.terms, acceptor, item)) throw new Error("the acceptor is outside the challenger's band");
   const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
   for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + order.terms.length);
   const acceptTerms = new Uint8Array(32);
+  acceptTerms[0] = item;
   const accepted = acceptDigest({
     worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: digest,
     acceptTerms, ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter,
@@ -89,10 +85,10 @@ export type Next =
   | { readonly fn: "bury"; readonly winner: Side };
 
 /** The one step the DeathMatch accepts at these records (raw, in input order); a winner of 0 is the challenger. */
-export function nextStep(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Next {
+export function nextStep(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array], kinds: readonly [number, number] = [0, 0]): Next {
   const c = challengerOf(heroes);
   const rc = rolls[c]!, ra = rolls[1 - c]!;
-  if (rc[8] === 0) return { fn: inBand(rc.subarray(10, 42), heroes[1 - c]!) ? "reveal" : "forfeit" };
+  if (rc[8] === 0) return { fn: inBand(rc.subarray(10, 42), heroes[1 - c]!, kinds[1 - c]) ? "reveal" : "forfeit" };
   const a = decodeBlock(rc.subarray(10, 35)), b = decodeBlock(ra.subarray(10, 35));
   const round = rc[40]!;
   const state = decodeState(concatBytes(rc.subarray(35, 40), ra.subarray(35, 40)));
@@ -121,8 +117,9 @@ export function forfeit(world: World, pool: Coin, heroes: Pair): Spend {
     heroes.map((hero, i) => ({ hero, amount: i === loser ? (lost.state.valueFloor as bigint) : BigInt(hero.coin.value), clear: true })));
 }
 
-export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array): Spend =>
-  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), revealed(heroes, sig));
+export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array, rolls: readonly [Uint8Array, Uint8Array]): Spend =>
+  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })),
+    revealed(heroes, sig, wielded(world, heroes, rolls)));
 
 export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Spend {
   const s = nextStep(heroes, rolls);
@@ -165,9 +162,9 @@ export async function settleDeathMatch(world: World, start: Pair, o: { pool?: Co
   const steps: Step[] = [];
   for (;;) {
     const rolls = await rollsOf(world, heroes);
-    const { fn } = nextStep(heroes, rolls);
+    const { fn } = nextStep(heroes, rolls, wielded(world, heroes, rolls));
     const s = fn === "forfeit" ? forfeit(world, pool, heroes)
-      : fn === "reveal" ? reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)))
+      : fn === "reveal" ? reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)), rolls)
       : fn === "run" ? run(world, pool, heroes, rolls) : bury(world, pool, heroes, rolls);
     const sent = await spend(world, s.legs, s.spec);
     steps.push({ fn, ...sent });

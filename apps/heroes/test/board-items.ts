@@ -25,9 +25,9 @@ export function hero(minted: bigint, state: Readonly<Record<string, bigint>> = {
 export function signedOrder(h: Hero, over: Partial<PostedOrder> = {}, priv = owner): PostedOrder {
   const o: PostedOrder = {
     module: world.duel.pkScript.slice(2), serial: h.serial, epoch: h.state.epoch as bigint, nonce: (h.state.sessionNonce as bigint) + 1n,
-    stake: 330n, death: 0n, length: BigInt(MIN_LENGTH), low: 0, high: 0xffff_ffff, expiry: NOW + 600n, orderSig: new Uint8Array(64), ...over,
+    stake: 330n, death: 0n, length: BigInt(MIN_LENGTH), low: 0, high: 0xffff_ffff, item: 0, expiry: NOW + 600n, orderSig: new Uint8Array(64), ...over,
   };
-  return { ...o, orderSig: schnorr.sign(K.orderDigest({ ...o, energy: 0n, terms: duelTerms(o.low, o.high), worldId: world.worldId }), priv) };
+  return { ...o, orderSig: schnorr.sign(K.orderDigest({ ...o, energy: 0n, terms: duelTerms(o.low, o.high, o.item), worldId: world.worldId }), priv) };
 }
 
 export function signedStud(h: Hero, over: Partial<SignedStud> = {}, priv = owner): SignedStud {

@@ -113,13 +113,13 @@ const fighters = (s: { states: string[] }, rolls: string[]): Pair => [0, 1].map(
 interface Burial { states: string[]; before: string[]; decided: string[]; winner: 0 | 1; changed: number; absorbed: string }
 
 test("in session a death match forfeits an acceptor outside the range, waits for its round, runs, is burying once decided, and is freed at its deadline", () => {
-  assert.deepEqual(deathLive(fighters(dm.forfeit, dm.forfeit.rolls), dm.t), { kind: "forfeit", rating: dm.acceptorRating, ...dm.forfeit.band });
+  assert.deepEqual(deathLive(world, fighters(dm.forfeit, dm.forfeit.rolls), dm.t), { kind: "forfeit", rating: dm.acceptorRating, ...dm.forfeit.band });
   const reveal = fighters(dm.reveal, dm.reveal.rolls);
-  assert.deepEqual(deathLive(reveal, dm.t), { kind: "waiting", round: dm.round, at: timeOfRound(dm.round, EVMNET) });
-  assert.deepEqual(deathLive(reveal, dm.t + dm.length - MARGIN), { kind: "deadline" });
+  assert.deepEqual(deathLive(world, reveal, dm.t), { kind: "waiting", round: dm.round, at: timeOfRound(dm.round, EVMNET) });
+  assert.deepEqual(deathLive(world, reveal, dm.t + dm.length - MARGIN), { kind: "deadline" });
   for (const [kind, b] of Object.entries(dm.burials) as [string, Burial][]) {
-    assert.equal(deathLive(fighters(b, b.before), dm.t).kind, "running", kind);
-    assert.deepEqual(deathLive(fighters(b, b.decided), dm.t), { kind: "burying", loser: 1 - b.winner }, kind);
+    assert.equal(deathLive(world, fighters(b, b.before), dm.t).kind, "running", kind);
+    assert.deepEqual(deathLive(world, fighters(b, b.decided), dm.t), { kind: "burying", loser: 1 - b.winner }, kind);
   }
 });
 

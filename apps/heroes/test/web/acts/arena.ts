@@ -1,14 +1,28 @@
-// Two players duel: a staked duel the loser's page concedes, a challenge withdrawn under an open accept sheet, and a duel accepted by link and fought step by step.
+// Two players duel: a staked duel the loser's page concedes, a challenge withdrawn under an open accept sheet, a duel accepted by link and
+// fought step by step, and a staked duel against a challenge that declares an item its hero holds, posted through the world layer.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { hex } from "@scure/base";
+import { EsploraProvider, InMemoryContractRepository, InMemoryWalletRepository, RestArkProvider, RestIndexerProvider, SingleKey, Wallet } from "@arkade-os/sdk";
 import { Mode } from "@arkade/packet-state";
+import * as A from "../../../src/world/actions.ts";
+import { MIN_LENGTH, orderDuel } from "../../../src/world/duel.ts";
+import { kindId } from "../../../src/world/forge.ts";
 import { heroBySerial } from "../../../src/world/heroes.ts";
-import type { Hero } from "../../../src/world/ledger.ts";
+import { stashDigest } from "../../../src/world/kernel.ts";
+import { coinsAt, held, type Hero } from "../../../src/world/ledger.ts";
+import { encodeOrder, postedOf } from "../../../src/world/orders.ts";
+import { spend } from "../../../src/world/tx.ts";
+import { assetArg } from "../../../src/world/world.ts";
+import { parseFightLink } from "../../../src/web/fight-link.ts";
 import { LONG, SHORT, balance, label, text, waitFor, type Act, type Kit, type Player } from "../kit.ts";
-import { log } from "../lib.ts";
+import { evidence, log, stack } from "../lib.ts";
 
 export const server = true;
 
 const DUEL = 20 * 60_000;
+const BOOTS = 3;
 const REFUSED_STEP = [/^http [45]\d\d POST \S+\/v1\/tx\/(submit|finalize)$/, /console\.error Failed to load resource: the server responded with a status of [45]\d\d /];
 
 const hero = async (kit: Kit, serial: bigint): Promise<Hero> => waitFor(`hero ${serial} on the ledger`, () => heroBySerial(kit.world, serial));
@@ -69,6 +83,28 @@ async function accept(p: Player, from: bigint, serial: bigint, stake: number, au
 async function modes(kit: Kit, serials: readonly bigint[], mode: bigint) {
   await waitFor(`heroes ${serials.join(", ")} in mode ${mode}`, async () =>
     (await Promise.all(serials.map((s) => hero(kit, s)))).every((h) => h.state.mode === mode) ? true : undefined, DUEL);
+}
+
+/** Stashes one unit of `kind` into `serial`'s bag through the world layer: genesis left the funding wallet one of each kind. */
+async function stashed(kit: Kit, p: Player, serial: bigint, kind: number): Promise<Hero> {
+  const { world } = kit, id = kindId(world.manifest.gear!, kind), h = await hero(kit, serial);
+  const funding = await Wallet.create({
+    identity: SingleKey.fromHex(readFileSync(join(evidence, kit.name, "funding.key"), "utf8").trim()),
+    operatorProvider: new RestArkProvider(stack.arkdUrl), indexerProvider: new RestIndexerProvider(stack.arkdUrl), onchainProvider: new EsploraProvider(stack.esploraUrl),
+    storage: { walletRepository: new InMemoryWalletRepository(), contractRepository: new InMemoryContractRepository() }, settlement: false,
+  });
+  const to = A.stashFunding(world, h, id, 1n);
+  const txid = await funding.send({ address: to.address, amount: Number(to.amount), assets: to.assets });
+  const script = hex.encode(world.fund(h.sheet.ownerKey as Uint8Array).pkScript);
+  const fund = await waitFor("the Fund coin", async () => (await coinsAt(world.manifest.operator, [script], true)).find((c) => c.txid === txid));
+  const notAfter = BigInt(Math.floor(Date.now() / 1000) + 3_600);
+  const sig = await p.sign(stashDigest({ worldId: world.worldId, serial, seq: h.state.seq as bigint, notAfter, asset: assetArg(id), amount: 1n, fund: A.fundOutpoint(world, h, fund) }));
+  const s = A.stash(world, h, { fund, notAfter, sig });
+  await spend(world, s.legs, s.spec);
+  return waitFor(`hero ${serial} holding the item`, async () => {
+    const x = await hero(kit, serial);
+    return held(x.coin, id) === 1n ? x : undefined;
+  });
 }
 
 const act: Act = async (kit) => {
@@ -191,5 +227,45 @@ const act: Act = async (kit) => {
   await b.page.getByRole("button", { name: "Jump to the end", exact: true }).click();
   assert.match(await b.page.getByTestId("fight-verdict").textContent({ timeout: SHORT.timeout }) ?? "", / wins\.$/);
   await kit.shot(b.page, "duel-replay");
+
+  log(`duel 3: ${nb} holds ${kit.world.manifest.gear!.kinds[BOOTS - 1]!.name} and declares it in a challenge posted through the world layer; ${na} accepts on the page`);
+  await deposit(kit, loser, l, 330);
+  const shod = await stashed(kit, b, hb, BOOTS);
+  const order = await orderDuel(kit.world, shod, { stake: 330n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: BigInt(Math.floor(Date.now() / 1000) + 600), item: BOOTS }, b.sign);
+  await served(kit, hb);
+  const posted = await fetch(new URL("/api/orders", kit.base), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ order: encodeOrder(postedOf(order, shod)) }) });
+  assert.ok(posted.ok, `the board takes the challenge: ${posted.status}`);
+  await a.page.goto(`${kit.base}#/arena`);
+  await a.page.getByRole("listitem", { name: `Challenge from hero ${nb}` }).getByText(/^\d+%$/).waitFor(LONG);
+  await accept(a, hb, ha, 330, false);
+  const values = async () => [(await hero(kit, ha)).coin.value, (await hero(kit, hb)).coin.value];
+  const start = await values();
+  let named = "", watch = "";
+  await both(async () => {
+    await confirm(a, `Accept with hero ${na}`);
+    await modes(kit, [ha, hb], Mode.SESSION);
+    await a.page.goto(`${kit.base}#/hero/${ha}`);
+    const decides = panel(a).getByText(/^Drand round \d+ decides it: #\d+ wins\./);
+    await decides.waitFor({ timeout: DUEL });
+    named = (await decides.textContent())!.match(/(#\d+) wins/)![1]!;
+    watch = (await decides.getByRole("link", { name: "Watch the fight" }).getAttribute("href"))!;
+    await kit.shot(a.page, "duel-item-decided");
+    await modes(kit, [ha, hb], Mode.IDLE);
+  });
+  const end = await values();
+  const won = end[0] === start[0] ? ha : hb;
+  assert.deepEqual([start[0]! - end[0]!, start[1]! - end[1]!].toSorted((x, y) => x - y), [0, 330], "the loser's purse paid the stake");
+  assert.equal(named, label(won), "the page named the winner the module paid");
+  const fought = parseFightLink(watch.slice(1));
+  assert.ok(!("error" in fought) && "genome" in fought.a && fought.a.item === BOOTS && "genome" in fought.b && fought.b.item === undefined, `the replay arms the challenger only: ${watch}`);
+  await panel(a).getByText(won === ha ? /^Won the fight\.$/ : /^Lost the fight\.$/).waitFor({ timeout: DUEL });
+  await panel(a).getByRole("button", { name: "Verify the fight" }).click();
+  await panel(a).getByText(/^Verified: drand round \d+ decides this duel as the ledger settled it\.$/).waitFor(LONG);
+  await kit.shot(a.page, "duel-item-settled");
+  await panel(a).getByRole("link", { name: "Watch the fight" }).click();
+  await a.page.getByRole("heading", { name: /^Hero, level \d+, with an item of \+2 initiative$/ }).waitFor(LONG);
+  await a.page.getByRole("button", { name: "Jump to the end", exact: true }).click();
+  await a.page.locator(`.frame.side-${won === hb ? "a" : "b"}.win`).waitFor(LONG);
+  await kit.shot(a.page, "duel-item-replay");
 };
 export default act;

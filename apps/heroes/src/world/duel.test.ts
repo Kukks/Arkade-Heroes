@@ -2,13 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { hex } from "@scure/base";
 import { Mode, Roll, encode } from "@arkade/packet-state";
 import { bandOf, rating, resolveDuel } from "../engine/duel.ts";
 import { RenewFirst } from "./actions.ts";
-import { block, levelOf } from "../engine/fight.ts";
+import { block, encodeBlock, equip, levelOf } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import { p2tr } from "./address.ts";
-import { BOUND, MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, concede, duelTerms, forfeit, orderDuel, ran, reveal, revealed, run, usableDuelCoin, type DuelOrder, type Pair } from "./duel.ts";
+import { BOUND, MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, bandOfTerms, concede, duelTerms, forfeit, inBand, orderDuel, ran, reveal, revealed, run, usableDuelCoin, wielded, type DuelOrder, type Pair } from "./duel.ts";
+import { kindId } from "./forge.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import { parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
@@ -79,6 +81,76 @@ test("duel terms are a well-formed band", () => {
   assert.throws(() => duelTerms(4, 3), /band well-formed/);
   assert.throws(() => duelTerms(-1, 3), /band well-formed/);
   assert.throws(() => duelTerms(0, 2 ** 32), /band well-formed/);
+});
+
+const gear = { txid: "ab".repeat(32) };
+const geared = { ...world, manifest: { renewWindow: 43_200, gear } } as unknown as World;
+const holding = (h: Hero, ...kinds: number[]): Hero => ({ ...h, coin: { ...h.coin, assets: kinds.map((k) => ({ assetId: kindId(gear, k), amount: "1" })) } });
+const unheld = (h: Hero, kind: number) => new RegExp(`hero ${h.serial} holds no item of kind ${kind}, so it cannot declare one$`);
+
+test("an order declares at byte 8 of the terms it signs only an item kind the orderer's coin holds; kind 0 declares none", async () => {
+  const orderer = idle(hero(1n, 0, 0n, 0));
+  const order = (w: World, o: Hero, item?: number) => orderDuel(w, o, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n, ...(item === undefined ? {} : { item }) }, signer(1n));
+  const refused: [World, Hero, number][] = [[geared, orderer, 3], [geared, holding(orderer, 4), 3], [world, holding(orderer, 3), 3], [geared, holding(orderer, 3), 256]];
+  for (const [w, o, kind] of refused) await assert.rejects(order(w, o, kind), unheld(orderer, kind));
+  const o = await order(geared, holding(orderer, 3), 3);
+  assert.deepEqual([o.terms.terms[8], bandOfTerms(o.terms.terms)], [3, { low: 0, high: 0xffff_ffff }]);
+  const digest = (terms: Uint8Array) => K.orderDigest({ ...o.terms, terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: o.nonce, expiry: o.expiry });
+  assert.equal(schnorr.verify(o.orderSig, digest(o.terms.terms), orderer.sheet.ownerKey as Uint8Array), true);
+  assert.equal(schnorr.verify(o.orderSig, digest(duelTerms(0, 0xffff_ffff)), orderer.sheet.ownerKey as Uint8Array), false);
+  for (const item of [undefined, 0]) assert.deepEqual((await order(geared, orderer, item)).terms.terms, duelTerms(0, 0xffff_ffff));
+});
+
+test("an acceptance declares at byte 0 of the terms it signs only an item kind the acceptor's coin holds, and is rated with it against the band", async () => {
+  const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1), charmed = holding(acceptor, 4);
+  const order = (low: number, high: number) => orderDuel(geared, orderer, { stake: 0n, length: MIN_LENGTH, low, high, expiry: 9n }, signer(1n));
+  const accept = async (a: Hero, item: number, low = 0, high = 0xffff_ffff) => acceptDuel(geared, await order(low, high), orderer, a, 9n, signer(2n), 0n, item);
+  await assert.rejects(accept(acceptor, 4), unheld(acceptor, 4));
+  await assert.rejects(accept(holding(acceptor, 3), 4), unheld(acceptor, 4));
+  const shown = await order(0, 0xffff_ffff);
+  const a = await acceptDuel(geared, shown, orderer, charmed, 9n, signer(2n), 0n, 4);
+  assert.deepEqual(a.acceptTerms, Uint8Array.of(4, ...new Uint8Array(31)));
+  const over = (acceptTerms: Uint8Array) => K.acceptDigest({
+    worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: shown.digest, acceptTerms,
+    ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter: 9n,
+  });
+  assert.equal(schnorr.verify(a.acceptSig, over(a.acceptTerms), acceptor.sheet.ownerKey as Uint8Array), true);
+  assert.equal(schnorr.verify(a.acceptSig, over(new Uint8Array(32)), acceptor.sheet.ownerKey as Uint8Array), false);
+  const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(0n)));
+  await assert.rejects(accept(charmed, 0, r + 2, r + 2), /outside the challenger's band/);
+  await accept(charmed, 4, r + 2, r + 2);
+  await assert.rejects(accept(charmed, 4, r, r), /outside the challenger's band/);
+  assert.deepEqual([inBand(duelTerms(r, r, 3), acceptor), inBand(duelTerms(r + 2, r + 2, 3), acceptor, 4)], [true, true]);
+});
+
+test("wielded keeps a declared kind only while the declaring hero's own coin holds a unit, and revealed equips exactly that kind, in either input order", () => {
+  const c = hero(1n, 0, 0n, 0), a = hero(2n, 1, 0n, 1), sig = sha256(Uint8Array.of(9));
+  const bare = (h: Hero) => block(h.sheet.genome as Uint8Array, levelOf(h.state.xp as bigint));
+  const declared = (kc: number, ka: number): [Uint8Array, Uint8Array] =>
+    [encode(Roll, K.entryRoll(c.serial, 0, duelTerms(0, 0xffff_ffff, kc))), encode(Roll, K.entryRoll(a.serial, 1, Uint8Array.of(ka, ...new Uint8Array(31))))];
+  const cases: [World, Hero, Hero, [number, number], [number, number]][] = [
+    [geared, holding(c, 3), holding(a, 4), [3, 4], [3, 4]],
+    [geared, c, a, [3, 4], [0, 0]],
+    [geared, holding(c, 4), holding(a, 3), [3, 4], [0, 0]],
+    [geared, holding(c, 3, 4), a, [3, 0], [3, 0]],
+    [geared, holding(c, 0), holding(a, 5), [0, 5], [0, 5]],
+    [world, holding(c, 3), holding(a, 4), [3, 4], [0, 0]],
+  ];
+  for (const [w, hc, ha, kinds, want] of cases) {
+    const [rc, ra] = declared(kinds[0], kinds[1]);
+    const orders: [Pair, [Uint8Array, Uint8Array], [number, number]][] = [[[hc, ha], [rc, ra], want], [[ha, hc], [ra, rc], [want[1], want[0]]]];
+    for (const [pair, rolls, expected] of orders) {
+      const got = wielded(w, pair, rolls);
+      assert.deepEqual(got, expected, `declared ${kinds}`);
+      const records = revealed(pair, sig, got).map((x) => encode(Roll, x));
+      pair.forEach((h, i) => {
+        const written = hex.encode(records[i]!.subarray(10, 35));
+        const kind = got[i]!;
+        assert.equal(written, hex.encode(encodeBlock(equip(bare(h), kind))));
+        assert.equal(written === hex.encode(encodeBlock(bare(h))), !(kind >= 1 && kind <= 4));
+      });
+    }
+  }
 });
 
 test("an order refuses a stake below the dust limit and a length outside the offered range", async () => {
@@ -199,8 +271,9 @@ test("a reveal and a continuing run carry in packet BOUND the heroes' life, at m
   const u32 = (v: number) => Uint8Array.of(v, v >>> 8, v >>> 16, v >>> 24);
   const rollsAt = (sig: Uint8Array) => revealed(pair, sig).map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
   const sig = [...Array(20).keys()].map((i) => sha256(Uint8Array.of(i))).find((s) => !ran(pair, rollsAt(s)).over)!;
-  for (const e of [full + 1, full - 1]) assert.deepEqual(reveal(stub, coin({ expiresAt: e }), pair, sig).spec.packets?.[BOUND], u32(Math.min(e, full)));
-  assert.throws(() => reveal(stub, coin({ expiresAt: undefined }), pair, sig), /the pool coin's expiry is unknown/);
+  const entry: [Uint8Array, Uint8Array] = [encode(Roll, K.entryRoll(pair[0].serial, 0, duelTerms(0, 0xffff_ffff))), encode(Roll, K.entryRoll(pair[1].serial, 1, new Uint8Array(32)))];
+  for (const e of [full + 1, full - 1]) assert.deepEqual(reveal(stub, coin({ expiresAt: e }), pair, sig, entry).spec.packets?.[BOUND], u32(Math.min(e, full)));
+  assert.throws(() => reveal(stub, coin({ expiresAt: undefined }), pair, sig, entry), /the pool coin's expiry is unknown/);
   const sooner = pair.map((h) => ({ ...h, coin: { ...h.coin, expiresAt: full - 600 } })) as unknown as Pair;
   for (const e of [full, full - 900]) assert.deepEqual(run(stub, coin({ expiresAt: e }), sooner, rollsAt(sig)).spec.packets?.[BOUND], u32(Math.min(e, full - 600)));
 });

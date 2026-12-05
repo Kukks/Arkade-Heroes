@@ -103,7 +103,7 @@ test("two players stake a death match and a third party buries the loser", async
     { coin: spare, contract: driver.deathMatch, fn: "bury", args: [BigInt(x.slot), BigInt(y.slot)] },
     { outputs: [{ script: driver.deathMatch.pkScript, amount: BigInt(spare.value) }] },
     [{ hero: x, fn: "obeyDeath", amount: x.state.valueFloor as bigint }, { hero: y, fn: "obeyAbsorb", sheet: y.sheet, clear: true }]), "a fight under way");
-  await expectRefused("a reveal of a match shorter than the minimum", DM.reveal(driver, spare, undriven, new Uint8Array(96)), "session long enough");
+  await expectRefused("a reveal of a match shorter than the minimum", DM.reveal(driver, spare, undriven, new Uint8Array(96), await D.rollsOf(driver, undriven)), "session long enough");
 
   const order = await DM.orderDeathMatch(world, challenger, { stake: STAKE, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(challenger));
   const acceptance = await DM.acceptDeathMatch(world, order, challenger, acceptor, now() + 600n, signerOf(acceptor));
@@ -164,13 +164,13 @@ test("two players stake a death match and a third party buries the loser", async
 
   // Built, never sent: the asset groups of six bag kinds per hero, priced on the measured step's signature gap.
   const revealedPair = await heroesAfter(fought.steps[0]!);
-  const [revealRolls, beforeRolls] = [await D.rollsOf(driver, revealedPair), await D.rollsOf(driver, before)];
+  const [entryRolls, revealRolls, beforeRolls] = [await D.rollsOf(driver, pair), await D.rollsOf(driver, revealedPair), await D.rollsOf(driver, before)];
   for (const amount of ["1000", (2n ** 64n - 1n).toString()]) {
     const bagged = (h: Hero, side: number): Hero => ({ ...h, coin: { ...h.coin, assets: [...h.coin.assets, ...Array.from({ length: DM.BAG_KINDS }, (_, k) =>
       ({ assetId: (0xb0 + 8 * side + k).toString(16).repeat(32) + "0000", amount }))] } });
     const bags = (p: D.Pair): D.Pair => [bagged(p[0], 0), bagged(p[1], 1)];
     for (const [name, s, i] of [
-      ["reveal", DM.reveal(driver, fought.pool, bags(pair), sig), 0],
+      ["reveal", DM.reveal(driver, fought.pool, bags(pair), sig, entryRolls), 0],
       ["run", DM.run(driver, fought.pool, bags(revealedPair), revealRolls), 1],
       ["bury", DM.bury(driver, fought.pool, bags(before), beforeRolls), weights.length - 1],
     ] as const) {

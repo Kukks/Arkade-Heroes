@@ -2,6 +2,7 @@ pragma arkade ^0.2.0;
 
 import "../../../../packages/beacon/contracts/drand.ark";
 import "../lib/fight.ark";
+import "../lib/gear.ark";
 import "../lib/genetics.ark";
 
 struct Rec {
@@ -16,7 +17,7 @@ struct Pair {
 }
 
 // A Duel whose owners both signed death: rolls as in the Duel, and the loser of a decided fight is buried.
-contract DeathMatch(AssetId heroAsset, G2Point beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int poolWindow, pubkey publisher) {
+contract DeathMatch(AssetId heroAsset, G2Point beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int poolWindow, pubkey publisher, bytes32 gear) {
   const int BASE = 4294967296;
   const int LEAD = 42;
   const int MIN_LENGTH = 3600;
@@ -107,10 +108,21 @@ contract DeathMatch(AssetId heroAsset, G2Point beacon, int beaconGenesis, int be
     return Fight.block(bytes32(substr(h.sheet, 72, 32)), Fight.levelOf(bytes2uint(substr(h.state, 8, 4))));
   }
 
+  // A declared kind counts only while the hero's own input holds a unit of it; a world without gear passes zeros.
+  private function equipped(int i, Rec h, bytes roll, int at) bytes {
+    int kind = bytes2uint(substr(roll, at, 1));
+    bytes b = blockOf(h);
+    let item = tx.inputs[i].assets.tryLookup({ txid: gear, gidx: kind });
+    if (item.found && item.amount >= 1) {
+      b = Gear.equip(b, kind);
+    }
+    return b;
+  }
+
   private function inBand(bytes challengerRoll, bytes acceptorBlock) bool {
     int low = bytes2uint(substr(challengerRoll, 10, 4));
     int high = bytes2uint(substr(challengerRoll, 14, 4));
-    require(substr(challengerRoll, 18, 24) == int2bytes(0, 24) && low <= high, "band well-formed");
+    require(substr(challengerRoll, 19, 23) == int2bytes(0, 23) && low <= high, "band well-formed");
     int rating = 0;
     for (k) in 0..7 {
       rating = rating + bytes2uint(substr(acceptorBlock, 2 * k, 2));
@@ -127,11 +139,15 @@ contract DeathMatch(AssetId heroAsset, G2Point beacon, int beaconGenesis, int be
     bool oneLeads = substr(p.one.state, 72, 8) == p.one.mine;
     bytes challengerRoll = r2;
     Rec acceptor = p.one;
+    bytes acceptorRoll = r1;
+    int ai = 1;
     if (oneLeads) {
       challengerRoll = r1;
       acceptor = p.two;
+      acceptorRoll = r2;
+      ai = 2;
     }
-    require(!inBand(challengerRoll, blockOf(acceptor)), "acceptor outside the band");
+    require(!inBand(challengerRoll, equipped(ai, acceptor, acceptorRoll, 10)), "acceptor outside the band");
     paid(p, !oneLeads);
     require(tx.packet(72) == p.one.sheet + p.two.sheet, "sheets kept");
     require(tx.packet(73) == cleared(p.one.state) + cleared(p.two.state), "states cleared");
@@ -149,13 +165,17 @@ contract DeathMatch(AssetId heroAsset, G2Point beacon, int beaconGenesis, int be
     Rec c = p.two;
     Rec a = p.one;
     bytes challengerRoll = r2;
+    bytes acceptorRoll = r1;
+    int ci = 2;
     if (oneLeads) {
       c = p.one;
       a = p.two;
       challengerRoll = r1;
+      acceptorRoll = r2;
+      ci = 1;
     }
-    bytes ba = blockOf(c);
-    bytes bb = blockOf(a);
+    bytes ba = equipped(ci, c, challengerRoll, 18);
+    bytes bb = equipped(3 - ci, a, acceptorRoll, 10);
     require(inBand(challengerRoll, bb), "acceptor inside the band");
     int start = bytes2uint(substr(p.one.state, 101, 4));
     require(bytes2uint(substr(p.one.state, 105, 4)) - start >= MIN_LENGTH, "session long enough");

@@ -54,3 +54,35 @@ test("an asset whose discovery fails holds back neither the other asset's comple
   assert.deepEqual(await finishPending(world, grace), [{ arkTxid: b.id, ok: true }]);
   assert.deepEqual(finalized, [a.id, b.id]);
 });
+
+test("a transaction spending a coin at a watched script is completed once its grace passes, and no watched script asks the indexer for none", async (t) => {
+  const a = accepted("66");
+  const watched = "5120" + "77".repeat(32);
+  const served = new Map(a.txs.map((tx) => [tx.id, base64.encode(tx.toPSBT())]));
+  const byScripts: string[][] = [];
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const url = new URL(input);
+    if (url.searchParams.has("assetIds")) return Response.json({ vtxos: [] });
+    if (url.searchParams.has("scripts")) {
+      byScripts.push(url.searchParams.getAll("scripts"));
+      return Response.json({ vtxos: [{ outpoint: { txid: "88".repeat(32), vout: 0 }, arkTxid: a.id }] });
+    }
+    const psbt = served.get(url.pathname.split("/").at(-1)!);
+    assert.ok(psbt, `unexpected request ${input}`);
+    return Response.json({ txs: [psbt] });
+  });
+  const finalized: string[] = [];
+  const world = {
+    manifest: { operator: "http://operator.test" },
+    assets: { heroCtrl, hero },
+    operator: { async finalizeTx(arkTxid: string) { finalized.push(arkTxid); } },
+  } as unknown as World;
+  let now = 0;
+  const grace = new Grace(1_000, 30_000, () => now);
+
+  assert.deepEqual(await finishPending(world, grace), []);
+  assert.deepEqual(await finishPending(world, grace, [watched]), []);
+  now = 1_000;
+  assert.deepEqual(await finishPending(world, grace, [watched]), [{ arkTxid: a.id, ok: true }]);
+  assert.deepEqual([byScripts, finalized], [[[watched], [watched]], [a.id]]);
+});

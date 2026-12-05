@@ -12,6 +12,7 @@ import { RenewFirst } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import * as DM from "./death-match.ts";
 import { BOUND, MAX_DUEL, MIN_LENGTH, duelTerms, type Pair } from "./duel.ts";
+import { kindId } from "./forge.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import { parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
@@ -91,7 +92,7 @@ test("bury writes the records the VM rows accept: the loser paid its floor, the 
 });
 
 test("reveal and run write the records the VM rows accept", () => {
-  const revealed = DM.reveal(world, pool, pairOf(fixture.reveal), hex.decode(fixture.signature));
+  const revealed = DM.reveal(world, pool, pairOf(fixture.reveal), hex.decode(fixture.signature), rollsOf(fixture.reveal.rolls));
   assert.equal(hex.encode(revealed.spec.packets![Roll.type]!), fixture.reveal.revealed.join(""));
   for (const b of Object.values(fixture.burials)) {
     const s = DM.run(world, pool, pairOf(b), rollsOf(b.before));
@@ -105,7 +106,7 @@ test("reveal and a continuing run carry in packet BOUND the heroes' life cut to 
   const u32 = (v: number) => Uint8Array.of(v, v >>> 8, v >>> 16, v >>> 24);
   const lasting = (s: { states: string[] }, expiresAt: number) => pairOf(s).map((h) => ({ ...h, coin: { ...h.coin, expiresAt } })) as unknown as Pair;
   const b = Object.values(fixture.burials)[0]!;
-  assert.deepEqual(DM.reveal(world, { ...pool, expiresAt: full + 1 }, lasting(fixture.reveal, full + 5), hex.decode(fixture.signature)).spec.packets![BOUND], u32(full));
+  assert.deepEqual(DM.reveal(world, { ...pool, expiresAt: full + 1 }, lasting(fixture.reveal, full + 5), hex.decode(fixture.signature), rollsOf(fixture.reveal.rolls)).spec.packets![BOUND], u32(full));
   assert.deepEqual(DM.run(world, { ...pool, expiresAt: full }, lasting(b, full - 600), rollsOf(b.before)).spec.packets![BOUND], u32(full - 600));
 });
 
@@ -158,6 +159,21 @@ test("an acceptance refuses what it did not check: a foreign digest, a bad signa
   for (const length of [MIN_LENGTH - 1, MAX_DUEL + 1]) await assert.rejects(accept(signedOrder({ ...deathTerms, length: BigInt(length) })), /session length is outside the module's range/);
   const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(120n)));
   await assert.rejects(accept(signedOrder({ ...deathTerms, terms: duelTerms(r + 1, r + 9) })), /outside the challenger's band/);
+});
+
+test("a death match order and acceptance declare an item kind at a duel's bytes, only one the hero's coin holds", async () => {
+  const gear = { txid: "ab".repeat(32) };
+  const geared = { ...world, manifest: { renewWindow: 43_200, gear } } as unknown as World;
+  const armed = idle(0, ownerPriv, { [kindId(gear, 3)]: 1n }), charmed = idle(1, acceptorPriv, { [kindId(gear, 4)]: 1n });
+  const unheld = (h: Hero, kind: number) => new RegExp(`hero ${h.serial} holds no item of kind ${kind}, so it cannot declare one$`);
+  const order = (o: Hero) => DM.orderDeathMatch(geared, o, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY, item: 3 }, sign(ownerPriv));
+  await assert.rejects(order(orderer), unheld(orderer, 3));
+  const o = await order(armed);
+  assert.equal(o.terms.terms[8], 3);
+  const accept = (a: Hero, kind: number) => DM.acceptDeathMatch(geared, o, armed, a, NOT_AFTER, sign(acceptorPriv), EXPIRY - 1n, kind);
+  await assert.rejects(accept(acceptor, 4), unheld(acceptor, 4));
+  await assert.rejects(accept(idle(1, acceptorPriv, { [kindId(gear, 3)]: 1n }), 4), unheld(acceptor, 4));
+  assert.deepEqual((await accept(charmed, 4)).acceptTerms, Uint8Array.of(4, ...new Uint8Array(31)));
 });
 
 test("an acceptance refuses what checkOrder refuses, an orderer not idle, a nonce other than its next, an order at its expiry, and a valid Duel order", async () => {

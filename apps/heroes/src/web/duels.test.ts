@@ -6,18 +6,26 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
-import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
+import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
 import { resolveDuel } from "../engine/duel.ts";
+import { encodeBlock } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
-import { MIN_LENGTH, duelTerms, orderDuel, type Pair } from "../world/duel.ts";
+import * as DM from "../world/death-match.ts";
+import { MIN_LENGTH, duelTerms, orderDuel, ran, type Pair } from "../world/duel.ts";
+import { kindId } from "../world/forge.ts";
 import * as K from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import { postedOf } from "../world/orders.ts";
 import { MARGIN } from "../world/sessions.ts";
 import type { World } from "../world/world.ts";
-import { GRACE, RENEW_FIRST, challenge, concession, decided, entryRefusal, freedNow, liveOf, openUntil, postRefusal, ratingOf, rememberDuel, settledOf } from "./duels.ts";
+import {
+  GRACE, RENEW_FIRST, challenge, concession, decided, entryRefusal, freedNow, itemsOf, liveOf, openUntil, postRefusal, ratingOf, rememberDuel, replayOf, settledOf,
+} from "./duels.ts";
+import { parseFightLink, type FightLink } from "./fight-link.ts";
+import { replay } from "./fight-replay.ts";
 
 const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/duel.json", import.meta.url), "utf8"));
+const dm = JSON.parse(readFileSync(new URL("../../test/vm/testdata/death-match.json", import.meta.url), "utf8"));
 const OP = "http://operator.test";
 const world = {
   worldId: hex.decode(f.worldId), duel: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(f.module)) },
@@ -29,7 +37,7 @@ const coin = (over: Partial<Coin> = {}): Coin => ({
 });
 
 interface Kind { readonly states: string[]; readonly rolls: string[] }
-const pairOf = (k: Kind, values: readonly number[] = [f.value, f.value]): Pair => f.heroes.map((h: { serial: string; sheet: string }, slot: number): Hero => ({
+const pairOf = (k: Kind, values: readonly number[] = [f.value, f.value], heroes = f.heroes): Pair => heroes.map((h: { serial: string; sheet: string }, slot: number): Hero => ({
   serial: BigInt(h.serial), slot, coin: coin({ vout: slot + 1, value: values[slot]! }),
   sheet: decode(Sheet, hex.decode(h.sheet)), state: decode(State, hex.decode(k.states[slot]!)), roll: decode(Roll, hex.decode(k.rolls[slot]!)),
 }));
@@ -99,10 +107,10 @@ test("a round whose signature does not verify concedes nothing, and any other st
 
 test("a duel waits for its round, then is drawn; one past its deadline of at least 3,600 s is freed, and the page knows it was", async (t) => {
   assert.ok(f.length >= MIN_LENGTH && MIN_LENGTH === 3_600);
-  assert.deepEqual(liveOf(staked, rollsOf(staked), f.t), { kind: "waiting", round, at: drawn });
-  assert.deepEqual(liveOf(staked, rollsOf(staked), drawn), { kind: "drawn", round });
-  assert.equal(liveOf(staked, rollsOf(staked), deadline - MARGIN - 1).kind, "drawn");
-  assert.deepEqual(liveOf(staked, rollsOf(staked), deadline - MARGIN), { kind: "deadline" });
+  assert.deepEqual(liveOf(world, staked, rollsOf(staked), f.t), { kind: "waiting", round, at: drawn });
+  assert.deepEqual(liveOf(world, staked, rollsOf(staked), drawn), { kind: "drawn", round });
+  assert.equal(liveOf(world, staked, rollsOf(staked), deadline - MARGIN - 1).kind, "drawn");
+  assert.deepEqual(liveOf(world, staked, rollsOf(staked), deadline - MARGIN), { kind: "deadline" });
 
   const kept = new Map<string, string>();
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) } });
@@ -120,26 +128,81 @@ test("a duel waits for its round, then is drawn; one past its deadline of at lea
 
 test("an acceptor outside the rating range forfeits: the page says so in session, and the stake goes to the challenger", () => {
   const pair = pairOf(f.forfeit);
-  assert.deepEqual(liveOf(pair, rollsOf(pair), f.t), { kind: "forfeit", rating: f.acceptorRating, low: 310, high: 409 });
+  assert.deepEqual(liveOf(world, pair, rollsOf(pair), f.t), { kind: "forfeit", rating: f.acceptorRating, low: 310, high: 409 });
   const after = idleAs(pair[1], f.value - f.forfeit.stake);
-  assert.deepEqual({ ...settledOf(pair, after), pair: undefined }, { how: "forfeited", pair: undefined, stake: 500n, loser: 1, runs: 0 });
+  assert.deepEqual({ ...settledOf(world, pair, after), pair: undefined }, { how: "forfeited", pair: undefined, stake: 500n, loser: 1, runs: 0 });
 });
 
 test("a settled duel reads conceded or fought from the records before its last step, and won or lost from the coin's value", () => {
   const short = (s: ReturnType<typeof settledOf>) => [s.how, s.stake, s.loser, s.runs];
-  assert.deepEqual(short(settledOf(staked, idleAs(staked[1], f.value - 500))), ["conceded", 500n, 1, 0]);
-  assert.deepEqual(short(settledOf(staked, idleAs(staked[0], f.value - 500))), ["conceded", 500n, 0, 0]);
+  assert.deepEqual(short(settledOf(world, staked, idleAs(staked[1], f.value - 500))), ["conceded", 500n, 1, 0]);
+  assert.deepEqual(short(settledOf(world, staked, idleAs(staked[0], f.value - 500))), ["conceded", 500n, 0, 0]);
   const friendly = pairOf(f.friendly);
-  assert.deepEqual(short(settledOf(friendly, idleAs(friendly[0], f.value))), ["conceded", 0n, undefined, 0], "no stake and no beacon read");
-  assert.deepEqual(short(settledOf(friendly, idleAs(friendly[0], f.value), sig)), ["conceded", 0n, beaconLoser(friendly), 0]);
+  assert.deepEqual(short(settledOf(world, friendly, idleAs(friendly[0], f.value))), ["conceded", 0n, undefined, 0], "no stake and no beacon read");
+  assert.deepEqual(short(settledOf(world, friendly, idleAs(friendly[0], f.value), sig)), ["conceded", 0n, beaconLoser(friendly), 0]);
   const knockout = pairOf(f.runs.knockout);
-  assert.deepEqual(short(settledOf(knockout, idleAs(knockout[0], f.value))), ["fought", 500n, f.runs.knockout.winner === 0 ? 1 : 0, f.runs.knockout.stage]);
+  assert.deepEqual(short(settledOf(world, knockout, idleAs(knockout[0], f.value))), ["fought", 500n, f.runs.knockout.winner === 0 ? 1 : 0, f.runs.knockout.stage]);
 });
 
 test("the beacon's verdict reads the same once revealed, when the rolls hold the fight where the terms were, and names the ledger's loser", () => {
   const revealed = pairOf({ states: f.friendly.states, rolls: f.friendly.revealed });
-  assert.equal(decided(revealed, sig).loser, decided(pairOf(f.friendly), sig).loser);
-  for (const k of ["knockout", "cap", "tie"]) assert.equal(decided(pairOf(f.runs[k]), sig).loser, f.runs[k].winner === 0 ? 1 : 0, k);
+  assert.equal(decided(world, revealed, sig).loser, decided(world, pairOf(f.friendly), sig).loser);
+  for (const k of ["knockout", "cap", "tie"]) assert.equal(decided(world, pairOf(f.runs[k]), sig).loser, f.runs[k].winner === 0 ? 1 : 0, k);
+});
+
+const gear = { txid: "ee".repeat(32), kinds: [{}, {}, {}, {}] };
+const armed = { ...world, manifest: { ...world.manifest, gear } } as unknown as World;
+/** Kinds `k` declared in the entry rolls and kinds `held` on the coins, [challenger, acceptor]; both fixtures open with the challenger first. */
+const declaring = (p: Pair, k: readonly [number, number], held: readonly (readonly number[])[]): Pair => p.map((h, i) => ({
+  ...h, coin: { ...h.coin, assets: held[i]!.map((n) => ({ assetId: kindId(gear, n), amount: "1" })) },
+  roll: { ...h.roll!, data: Uint8Array.from(h.roll!.data as Uint8Array, (b, j) => (j === (i === 0 ? 9 : 1) ? k[i]! : b)) },
+})) as unknown as Pair;
+const moduleLoser = (p: Pair, records: readonly string[]) => {
+  let o = ran(p, [hex.decode(records[0]!), hex.decode(records[1]!)]);
+  while (!o.over) o = ran(p, o.next.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array]);
+  return o.winner === 0 ? 1 : 0;
+};
+const buriedLoser = (p: Pair, records: readonly string[]) => {
+  let rolls = records.map((r) => hex.decode(r)) as [Uint8Array, Uint8Array];
+  for (let s = DM.nextStep(p, rolls); s.fn === "run"; s = DM.nextStep(p, rolls)) rolls = s.next.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
+  return DM.loserOf(p, rolls);
+};
+const replayed = (p: Pair, s: Uint8Array) => replay(parseFightLink(replayOf(armed, p, s).slice(1)) as FightLink).corners.map((c) => hex.encode(encodeBlock(c.block)));
+
+test("the page's loser and replay are the records the module writes: a declared item counts while its hero holds it, in a duel and a death match", () => {
+  const matches = [[f.heroes, f.friendly, f.gear.revealed, f.friendly.signature, moduleLoser], [dm.heroes, dm.reveal, dm.gear.revealed, dm.signature, buriedLoser]] as const;
+  for (const [heroes, start, geared, signature, loserBy] of matches) {
+    const s = hex.decode(signature);
+    const cases = [[[], [], start.revealed], [[3], [], geared["3,0"]], [[], [4], geared["0,4"]], [[3], [4], geared["3,4"]]] as const;
+    for (const [mine, theirs, records] of cases) {
+      const p = declaring(pairOf(start, undefined, heroes), [3, 4], [mine, theirs]);
+      const after = pairOf({ states: start.states, rolls: records }, undefined, heroes);
+      const kinds = [mine.length ? 3 : 0, theirs.length ? 4 : 0], blocks = records.map((r: string) => r.slice(20, 70));
+      assert.deepEqual([itemsOf(armed, p), itemsOf(armed, after)], [kinds, kinds], `${kinds}: before the reveal, and read back after it`);
+      assert.deepEqual([replayed(p, s), replayed(after, s)], [blocks, blocks], `${kinds}`);
+      assert.deepEqual([decided(armed, p, s).loser, decided(armed, after, s).loser], [loserBy(p, records), loserBy(p, records)], `${kinds}`);
+    }
+  }
+});
+
+test("where the acceptor's held Swift Boots turn a fight its challenger loses bare, the page names the module's loser and only the acceptor's page concedes", async (t) => {
+  beacon(t);
+  const b = f.gear.boots, seenBy = (p: Pair) => ({ ...seen, heroes: p, rolls: p.map((h) => encode(Roll, h.roll!)) });
+  const bare = declaring(pairOf(b), [0, 3], [[], []]), shod = declaring(pairOf(b), [0, 3], [[], [3]]);
+  assert.deepEqual([decided(armed, bare, sig).loser, decided(armed, shod, sig).loser, moduleLoser(shod, b.revealed)], [0, 1, 1]);
+  const { signed, sign } = signs();
+  assert.equal(await concession(armed, seenBy(shod), step, drawn + 2, (h) => h === shod[0], sign, () => true), "wait", "the challenger wins");
+  const turns = [await concession(armed, seenBy(shod), step, drawn + 2, (h) => h === shod[1], sign, () => true), await concession(armed, seenBy(bare), step, drawn + 2, (h) => h === bare[0], sign, () => true)];
+  assert.deepEqual(turns.map((turn) => Array.isArray(turn) && turn.map((s) => [s.legs[0]!.fn, s.legs[0]!.args?.at(-2)])), [[["concede", 2n]], [["concede", 1n]]]);
+  assert.deepEqual(signed, [b.concessions[1], b.concessions[0]]);
+});
+
+test("a held item moves the acceptor into the challenger's band as the module rates it, and terms that declare items never make the page throw", () => {
+  const out = declaring(pairOf(f.forfeit), [3, 4], [[3], []]), lifted = declaring(pairOf(f.forfeit), [3, 4], [[3], [4]]);
+  assert.deepEqual(liveOf(armed, out, rollsOf(out), f.t), { kind: "forfeit", rating: f.acceptorRating, ...f.forfeit.band });
+  assert.deepEqual(liveOf(armed, lifted, rollsOf(lifted), f.t), { kind: "waiting", round, at: drawn });
+  assert.deepEqual([out, lifted].map((p) => settledOf(armed, p, idleAs(p[1], f.value - 500)).how), ["forfeited", "conceded"]);
+  assert.equal(decided(armed, out, sig).loser, 1);
 });
 
 const ownerPriv = (n: number) => sha256(Uint8Array.of(0x6b, n));

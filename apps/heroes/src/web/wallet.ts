@@ -48,6 +48,8 @@ export async function openPlayer(phrase: string, o: { operator: string; explorer
     settlement: { vtxoThreshold: o.renewWindow, boardingUtxoSweep: false },
     // Hero sheets and payouts name the wallet's own address, which must never move; a static wallet never rotates its key.
     walletMode: "static",
+    // Two steps: the checkpoint signatures go in a second call, after the check on the transaction the operator answers with.
+    oneShotSubmit: false,
   });
   return {
     wallet,

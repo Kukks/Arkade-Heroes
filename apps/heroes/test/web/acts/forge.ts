@@ -7,7 +7,7 @@ import { p2tr } from "../../../src/world/address.ts";
 import { kindId } from "../../../src/world/forge.ts";
 import { heroBySerial } from "../../../src/world/heroes.ts";
 import { assetsOf, coinsAt } from "../../../src/world/ledger.ts";
-import { NOT_IN_FIGHTS } from "../../../src/web/pages/forge.ts";
+import { ITEMS_IN_FIGHTS } from "../../../src/web/pages/forge.ts";
 import { assetTotals } from "../../../src/web/wallet.ts";
 import { NARROW, WIDE, label, waitFor, type Act } from "../kit.ts";
 import { evidence, log } from "../lib.ts";
@@ -42,7 +42,7 @@ const act: Act = async (kit) => {
   const held = page.getByTestId("trophy");
   await held.filter({ hasText: /^You hold 0 TROPHY$/ }).waitFor();
   assert.equal(await page.locator('nav[aria-label="Main"] a.active').textContent(), "Play");
-  await page.getByRole("note").filter({ hasText: NOT_IN_FIGHTS }).waitFor();
+  await page.getByRole("note").filter({ hasText: ITEMS_IN_FIGHTS }).waitFor();
   for (const [i, k] of gear.kinds.entries()) await row(i + 1).getByText(`${k.price} TROPHY missing`).waitFor();
   assert.deepEqual(await page.locator(".forge-item h3").allTextContents(), gear.kinds.map((k) => k.name));
   assert.deepEqual(await page.locator(".forge-name p").allTextContents(), EFFECTS);

@@ -11,6 +11,7 @@ import { Grace, every, pending } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
 import { hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
 import { auditFixed, isStray, liveCheck, type Live } from "../world/audit.ts";
+import { holds } from "../world/items.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, heroCoins, laneCoin, readHero, type Coin, type Hero } from "../world/ledger.ts";
 import { parseManifest } from "../world/manifest.ts";
@@ -21,6 +22,7 @@ import { openWorld } from "../world/world.ts";
 import { api } from "./api.ts";
 import { openBoards } from "./boards.ts";
 import { openGraves } from "./graves.ts";
+import { openItems } from "./items.ts";
 import { openOffers } from "./offers.ts";
 import { RENEWED_SKIP, dueRenewals, openOwn, publisherSigner, renewal, type Due } from "./renewals.ts";
 
@@ -58,7 +60,8 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const held = new Set<string>();
   // Pool coins the sessions the keep phase last read still need, kept from renewal by expiry so a step's continuation stays kept;
   // a pool coin created since the hero view that phase read waits a tick, as its session's need is not known yet.
-  let needed: Need[] = [], viewAt = 0, neededAt = 0;
+  // ponytail: a tick that could not read every session keeps every pool coin instead; carry each session's need by its heroes' serials if that holds too many back.
+  let needed: Need[] = [], viewAt = 0, neededAt = 0, unreadSession = true, keptPools = false;
   let renewals: Promise<void> | undefined, stopping = false;
   const url = manifest.operator;
   const world = await openWorld(manifest, { operator: new RestArkProvider(url), indexer: new RestIndexerProvider(url) });
@@ -66,6 +69,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const db = new DatabaseSync(config.db, { timeout: 5_000 });
   const boards = openBoards(db, world);
   const graves = openGraves(db);
+  const items = openItems(db);
   const own = openOwn(db, world);
   const grace = new Grace();
   const offerGrace = new Grace(PAGE_GRACE_MS);
@@ -143,6 +147,13 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     }
   }
 
+  async function itemOffers() {
+    const rows = items.all();
+    if (!rows.length) return;
+    const coins = await coinsAt(url, rows.map((r) => r.script), true);
+    items.sweep(new Map(rows.map((r) => [r.script, coins.filter((c) => c.script === r.script && holds(c, r.terms))])));
+  }
+
   function unserved(serial: bigint, round: number, e: unknown) {
     if (Date.now() - (relayLogged.get(serial) ?? -Infinity) < RELAY_LOG_MS) return;
     relayLogged.set(serial, Date.now());
@@ -176,6 +187,8 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     const found: { key: string; seen: Seen; step: Step }[] = [];
     const done = new Set<bigint>();
     const need: Need[] = [];
+    // A hero coin this tick's scan could not read is absent from the view, so a session of its own is never evaluated here.
+    let missed = !complete;
     for (const h of bySerial.values()) {
       if (h.state.mode !== Mode.SESSION || done.has(h.serial)) continue;
       try {
@@ -187,10 +200,11 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
         const step = nextStep(world, seen, now);
         if (step) found.push({ key: [step.fn, ...heroes.map((x) => outpoint(x.coin))].join(" "), seen, step });
       } catch (e) {
+        missed = true;
         log({ step: "keep", serial: h.serial, error: msg(e) });
       }
     }
-    [needed, neededAt] = [need, viewAt];
+    [needed, neededAt, unreadSession] = [need, viewAt, missed];
     const due = new Set(keepGrace.due(found.map((f) => f.key)));
     for (const { key, seen, step } of found.filter((f) => due.has(f.key))) {
       const serials = seen.heroes.map((x) => x.serial);
@@ -288,7 +302,9 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     // ponytail: a coin from a batch this keeper made within the hour is skipped, so a world whose windows outlast a coin's life renews hourly, not every batch; the record is lost on restart.
     const pools = new Set([world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript)));
     const unseen = (c: Coin) => pools.has(c.script) && c.createdAt !== undefined && c.createdAt >= neededAt - VIEW_SKEW;
-    const kept = (c: Coin) => needed.some((n) => n.script === c.script && c.expiresAt !== undefined && n.from <= c.expiresAt && c.expiresAt <= n.to);
+    const kept = (c: Coin) => pools.has(c.script)
+      && (unreadSession || needed.some((n) => n.script === c.script && c.expiresAt !== undefined && n.from <= c.expiresAt && c.expiresAt <= n.to));
+    if (unreadSession !== keptPools) log({ step: "round", pools: (keptPools = unreadSession) ? "passed over: a session the keep phase could not read" : "renewed as they fall due" });
     const round = dueRenewals(world, coins.filter((c) => open.has(outpoint(c)) && !kept(c) && !unseen(c)), Math.floor(t / 1000), new Set(renewedAt.keys()), own.has);
     if (reads || round.length) log({ step: "round", listed: coins.length, own: coins.filter(own.has).length, unread, reads, readsMs, ms: Math.round(performance.now() - began) });
     // One at a time: five intents from one keeper in one batch timed out its tree signing on the regtest operator.
@@ -301,10 +317,11 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
 
   async function tick() {
     const lastComplete = completeAt;
-    await phase("finish", async () => { for (const f of await finishPending(world, grace)) log({ step: "finish", ...f }); });
+    await phase("finish", async () => { for (const f of await finishPending(world, grace, items.scripts())) log({ step: "finish", ...f }); });
     await phase("readiness", readiness);
     await phase("scan", scan);
     if (complete) await phase("boards", async () => { boards.prune(bySerial, BigInt(Math.floor(Date.now() / 1000))); graves.note(new Set(bySerial.keys())); });
+    await phase("items", itemOffers);
     const isReady = blockers().length === 0;
     if (isReady !== ready) log({ step: isReady ? "ready" : "not ready", blockers: blockers() });
     ready = isReady;
@@ -317,7 +334,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (completeAt !== lastComplete) completeAt = Date.now();
   }
 
-  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live }, boards, graves);
+  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live }, boards, graves, items);
   if (web) {
     const files = serveStatic({ root: web });
     const dotSegment = /(?:^|[/\\])\./;

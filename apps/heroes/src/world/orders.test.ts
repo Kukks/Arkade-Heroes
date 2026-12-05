@@ -17,11 +17,11 @@ const flip = (b: Uint8Array) => Uint8Array.from(b, (x, i) => (i === 0 ? x ^ 1 : 
 test("an order's text round-trips at every field's widest value, uses only link-safe characters, and malformed text is refused unquoted", () => {
   const widest: PostedOrder = {
     module: new Uint8Array(32).fill(0xff), serial: 2n ** 64n - 1n, epoch: 0xffffn, nonce: 0xffff_ffffn, stake: 2n ** 64n - 1n, death: 1n,
-    length: 0xffff_ffffn, low: 0xffff_ffff, high: 0xffff_ffff, expiry: 2n ** 40n - 1n, orderSig: new Uint8Array(64).fill(0xee),
+    length: 0xffff_ffffn, low: 0xffff_ffff, high: 0xffff_ffff, item: 0xff, expiry: 2n ** 40n - 1n, orderSig: new Uint8Array(64).fill(0xee),
   };
   for (const o of [signedOrder(hero(1n)), widest]) {
     const text = encodeOrder(o);
-    assert.match(text, /^[A-Za-z0-9_-]{182}$/);
+    assert.match(text, /^[A-Za-z0-9_-]{183}$/);
     assert.deepEqual(decodeOrder(text), o);
   }
   assert.throws(() => encodeOrder({ ...widest, epoch: 0x1_0000n }), /overflows 2 bytes/);
@@ -58,7 +58,7 @@ test("checkOrder refuses every rewritten field, and an old signature carried ont
   const h = hero(1n);
   const o = signedOrder(h);
   assert.equal(checkOrder(world, o, h, NOW).orderSig, o.orderSig);
-  const rewrites: Partial<PostedOrder>[] = [{ stake: 331n }, { stake: 0n }, { length: o.length + 1n }, { low: 1 }, { high: 0xffff_fffe }, { expiry: o.expiry + 1n }, { orderSig: flip(o.orderSig) }];
+  const rewrites: Partial<PostedOrder>[] = [{ stake: 331n }, { stake: 0n }, { length: o.length + 1n }, { low: 1 }, { high: 0xffff_fffe }, { item: 1 }, { expiry: o.expiry + 1n }, { orderSig: flip(o.orderSig) }];
   for (const change of rewrites) assert.throws(() => checkOrder(world, { ...o, ...change }, h, NOW), unsigned, Object.keys(change)[0]);
   for (const change of [{ module: key(3) }, { death: 1n }]) {
     assert.throws(() => checkOrder(world, { ...o, ...change }, h, NOW), /not an order for a module of this world$/);

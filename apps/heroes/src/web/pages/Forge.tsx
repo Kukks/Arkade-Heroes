@@ -2,19 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { Mode } from "@arkade/packet-state";
 import type { ExtendedVirtualCoin } from "@arkade-os/sdk";
 import { p2tr } from "../../world/address.ts";
-import { forgeItem, type Forging } from "../../world/forge.ts";
+import { kindId, signForge, type Forging, type Signed } from "../../world/forge.ts";
 import { coin } from "../../world/ledger.ts";
 import type { GearSection } from "../../world/manifest.ts";
 import type { Signer } from "../../world/tx.ts";
+import { finishForges, keepForge, startedForges } from "../forges.ts";
 import { nowSeconds } from "../game.ts";
 import { count, useAct } from "../panels/hero.ts";
-import { anyClaimed } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
 import { useGame, useSnapshot } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import {
-  BUSY, CLOSED, HALTED, NOT_IN_FIGHTS, NO_FORGE, blocked, chooseCoins, digestIdentity, forgeDigests, forgeLines, forgeNotice, forgeWhat, readForge, rowsOf, unitsOf, walletCoins,
+  BUSY, CLOSED, HALTED, ITEMS_IN_FIGHTS, NO_FORGE, blocked, chooseCoins, digestIdentity, forgeDigests, forgeLines, forgeNotice, forgeRefusal, forgeWhat, readForge, rowsOf, unitsOf, walletCoins,
   type ForgeState, type Read, type Row,
 } from "./forge.ts";
 import "./Forge.css";
@@ -79,28 +79,41 @@ function Catalog({ gear }: { gear: GearSection }) {
     if (state.kind !== "open") return state.kind === "busy" ? BUSY : CLOSED;
     const mine = await walletCoins(player);
     setWallet({ value: mine });
-    const choice = chooseCoins(mine, trophy, row.price);
+    const choice = chooseCoins(mine, trophy, row.price, [gear.ctrl, kindId(gear, row.kind)]);
     if (!("coins" in choice)) return `${blocked(choice)}.`;
     // Two buyers at once would both take the first Forge coin, and one of them would be refused.
     const at = state.coins[Math.floor(Math.random() * state.coins.length)]!;
     const forging: Forging = { forge: at, kind: row.kind, coins: choice.coins, to: p2tr(player.program) };
-    return { name: row.name, forging, lines: forgeLines(world, forging), expected: await forgeDigests(world, forging, player.key) };
+    try {
+      return { name: row.name, forging, lines: forgeLines(world, forging), expected: await forgeDigests(world, forging, player.key) };
+    } catch (e) {
+      const said = forgeRefusal(e);
+      if (!said) throw e;
+      return said;
+    }
   }, "Could not prepare the forge");
 
   const forgeNow = (s: Sheet) => async (sign: Signer) => {
-    let arkTxid: string;
+    let sent: Signed;
     try {
-      ({ arkTxid } = await forgeItem(world, s.forging, digestIdentity(player.key, sign)));
+      sent = await signForge(world, s.forging, digestIdentity(player.key, sign));
     } catch (e) {
-      if (!(await anyClaimed(world, s.forging.coins))) throw e;
+      const said = forgeRefusal(e);
+      if (!said) throw e;
       setSheet(null);
+      setStatus({ tone: "bad", text: said });
+      return;
+    }
+    keepForge(world, sent);
+    setSheet(null);
+    setStatus({ tone: "wait", text: "Sent. Waiting for the ledger to list it…" });
+    await finishForges(world);
+    if (startedForges(world).some((x) => x.arkTxid === sent.arkTxid)) {
       setStatus({ tone: "wait", text: "Sent. The operator holds it; the item reaches your wallet once it completes." });
       return reread();
     }
-    setSheet(null);
-    setStatus({ tone: "wait", text: "Sent. Waiting for the ledger to list it…" });
     try {
-      await coin(world.manifest.operator, arkTxid, 1);
+      await coin(world.manifest.operator, sent.arkTxid, 1);
       setStatus({ tone: "ok", text: `Forged one ${s.name}. It is in your wallet.` });
     } catch (e) {
       setStatus({ tone: "wait", text: plain("Sent. The ledger has not listed it yet", e) });
@@ -112,7 +125,7 @@ function Catalog({ gear }: { gear: GearSection }) {
   return (
     <>
       <p className="muted forge-lead">{forgeWhat(world)}</p>
-      <p className="forge-callout" role="note">{NOT_IN_FIGHTS}</p>
+      <p className="forge-callout" role="note">{ITEMS_IN_FIGHTS}</p>
       <section className="card forge" aria-labelledby="catalog-title">
         <div className="forge-head">
           <h2 id="catalog-title">Catalog</h2>

@@ -4,7 +4,7 @@ import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import type { ExtendedVirtualCoin, Identity } from "@arkade-os/sdk";
 import { GEAR } from "../../engine/fight.ts";
-import { FORGE_COINS, MAX_BUYER_COINS, buildForge, forgeSpec, isForgeCoin, itemsOf, kindId, type Forging } from "../../world/forge.ts";
+import { FORGE_COINS, MAX_BUYER_COINS, MAX_GROUPS, buildForge, forgeSpec, isForgeCoin, itemsOf, kindId, type Forging } from "../../world/forge.ts";
 import { holders, type Coin } from "../../world/ledger.ts";
 import type { GearSection } from "../../world/manifest.ts";
 import type { Signer } from "../../world/tx.ts";
@@ -14,10 +14,22 @@ import { sats } from "../state.ts";
 import { assetLabel, type Player } from "../wallet.ts";
 
 export const NO_FORGE = "This world has no Forge.";
-export const NOT_IN_FIGHTS = "Items do not change fights yet. Hunts, duels and death matches are fought as if no hero carried one.";
+export const ITEMS_IN_FIGHTS = "Items count in duels and death matches, for a hero that holds one and declares it when it posts or accepts. This page declares none yet, and hunts are fought as if no hero carried one.";
 export const BUSY = "The Forge is busy. Try again shortly.";
 export const CLOSED = "The Forge is closed. Items you hold stay in your wallet.";
 export const HALTED = "No item can be forged until this world passes its audit again.";
+export const NOT_SIGNED = "The operator's answer is not signed by every key this spend's leaves name. Nothing more was signed.";
+export const ANSWER_DIFFERS = "The operator's answer is not the forge this page submitted. Nothing more was signed.";
+export const COIN_DIFFERS = "One of your coins does not hold what the listing says. No forge was built from it.";
+
+/** A refusal from the forge itself in the page's words; null for anything else, which `plain` keeps to the console. */
+export function forgeRefusal(e: unknown): string | null {
+  const m = e instanceof Error ? e.message : "";
+  if (/lacks a signature its leaf names|carries no signature, and its leaf names|carries no final transaction/.test(m)) return NOT_SIGNED;
+  if (/returned \d+ checkpoints, expected|does not match any submitted checkpoint|returned ark txid|returned final ark tx/.test(m)) return ANSWER_DIFFERS;
+  if (/its own transaction |is not attached to input |carries transaction /.test(m)) return COIN_DIFFERS;
+  return null;
+}
 
 export const forgeWhat = (world: Pick<World, "manifest">) =>
   world.manifest.gear ? "Trade TROPHY from your hunts for an item, then stash it in a hero's bag." : NO_FORGE;
@@ -37,25 +49,38 @@ type Holding = { readonly assets?: readonly { readonly assetId: string; readonly
 export const unitsOf = (coins: readonly Holding[], assetId: string): bigint =>
   coins.reduce((s, c) => (c.assets ?? []).reduce((t, a) => t + (a.assetId === assetId ? BigInt(a.amount) : 0n), s), 0n);
 
-export type Choice<C> = { readonly coins: readonly C[] } | { readonly missing: bigint } | { readonly spread: number };
+export type Choice<C> =
+  { readonly coins: readonly C[] } | { readonly missing: bigint } | { readonly spread: number } | { readonly kinds: bigint };
 
-/** The fewest coins that together hold `price` TROPHY, largest holdings first. */
-export function chooseCoins<C extends Holding>(coins: readonly C[], trophy: string, price: bigint): Choice<C> {
+/**
+ * The fewest coins that together hold `price` TROPHY, largest holdings first, within the asset groups a forge moves.
+ * `also` is what it moves beside the coins' own kinds: GEAR_CTRL and the item. A coin that would take the count past
+ * the cap is skipped and the next one considered.
+ */
+export function chooseCoins<C extends Holding>(coins: readonly C[], trophy: string, price: bigint, also: readonly string[]): Choice<C> {
   const held = (c: C) => unitsOf([c], trophy);
   const ranked = coins.filter((c) => held(c) > 0n).sort((a, b) => Number(held(b) - held(a)));
   const taken: C[] = [];
-  let sum = 0n;
+  let groups = new Set(also);
+  let sum = 0n, past = 0;
   for (const c of ranked) {
     if (sum >= price) break;
+    const next = new Set([...groups, ...(c.assets ?? []).map((a) => a.assetId)]);
+    if (next.size > MAX_GROUPS) {
+      past++;
+      continue;
+    }
     taken.push(c);
+    groups = next;
     sum += held(c);
   }
-  if (sum < price) return { missing: price - sum };
+  if (sum < price) return past ? { kinds: price - sum } : { missing: price - sum };
   return taken.length > MAX_BUYER_COINS ? { spread: taken.length } : { coins: taken };
 }
 
 export const blocked = (choice: Choice<unknown>): string | null =>
   "missing" in choice ? `${choice.missing} TROPHY missing`
+    : "kinds" in choice ? `${choice.kinds} TROPHY missing: your other TROPHY sits on coins holding more kinds of asset than the ${MAX_GROUPS} a forge moves.`
     : "spread" in choice ? `This takes ${choice.spread} of your TROPHY coins; a forge takes at most ${MAX_BUYER_COINS}.`
     : null;
 
@@ -74,7 +99,7 @@ export function rowsOf<C extends Holding>(gear: GearSection, trophy: string, coi
   return gear.kinds.map((k, i) => ({
     kind: i + 1, name: k.name, effect: effectOf(i + 1), price: k.price,
     held: items && (items.find((x) => x.kind === i + 1)?.units ?? 0n),
-    choice: coins && chooseCoins(coins, trophy, k.price),
+    choice: coins && chooseCoins(coins, trophy, k.price, [gear.ctrl, kindId(gear, i + 1)]),
   }));
 }
 

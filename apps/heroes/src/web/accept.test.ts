@@ -10,6 +10,7 @@ import { gen0Genome } from "../engine/genome.ts";
 import { acceptorChance, challenge, entryRefusal, ratingOf } from "./duels.ts";
 import { acceptDeathMatch, orderDeathMatch } from "../world/death-match.ts";
 import { MIN_LENGTH, acceptDuel, orderDuel } from "../world/duel.ts";
+import { kindId } from "../world/forge.ts";
 import * as K from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import { postedOf } from "../world/orders.ts";
@@ -80,4 +81,23 @@ test("so does a death-match challenge: its accept sheet shows the trained oppone
   assert.ok(!("refused" in s), "refused" in s ? s.refused : undefined);
   assert.deepEqual([s.expected], signed);
   assert.equal(opponentLines(label(shown.serial), label(acceptor.serial), s)[1], `This changed since the challenge was shown: ${label(shown.serial)} rated ${ratingOf(shown)} there, and ${label(acceptor.serial)} won ${pct(acceptorChance(shown, acceptor))}.`);
+});
+
+test("a duel or death-match challenge declaring an item its hero holds is checked and accepted like any other, and its practice fights give the challenger that item", async () => {
+  const now = 1_850_000_000n;
+  const gear = { txid: "ee".repeat(32), kinds: [{}, {}, {}, {}] };
+  const armed = { ...world, manifest: { ...world.manifest, gear } } as unknown as World;
+  const bare = idleHero(1n, now), acceptor = idleHero(2n, now);
+  const orderer: Hero = { ...bare, coin: { ...bare.coin, assets: [{ assetId: kindId(gear, 3), amount: "1" }] } };
+  const terms = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n, item: 3 }, sign = async (d: Uint8Array) => schnorr.sign(d, ownerPriv(1));
+  const orders = [[await orderDuel(armed, orderer, terms, sign), entryRefusal], [await orderDeathMatch(armed, orderer, terms, sign), deathEntryRefusal]] as const;
+  for (const [order, refusal] of orders) {
+    const posted = postedOf(order, orderer), c = challenge(armed, posted, orderer, now);
+    assert.ok("order" in c);
+    assert.equal(await refusal(armed, c.order, orderer, acceptor, now), undefined);
+    const s = await acceptOf(armed, { text: "row", posted, order, orderer }, acceptor, acceptor.sheet.ownerKey as Uint8Array, refusal, () => now, async (n) => (n === orderer.serial ? orderer : acceptor));
+    assert.ok(!("refused" in s), "refused" in s ? s.refused : undefined);
+    assert.deepEqual([s.shown.chance, s.live.chance], [acceptorChance(orderer, acceptor, 3), acceptorChance(orderer, acceptor, 3)]);
+  }
+  assert.notEqual(acceptorChance(orderer, acceptor, 3), acceptorChance(orderer, acceptor));
 });

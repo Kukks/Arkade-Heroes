@@ -1,0 +1,56 @@
+{
+  "assets": {
+    "5bde5ede977923e5fe45756dbfa057d42e727976dfc34c71c3712184255cafcc0200": {
+      "txid": "ccaf5c25842171c3714cc3df7679722ed457a0bf6d7545fee5237997de5ede5b",
+      "gidx": 2
+    },
+    "00000000000000000000000000000000000000000000000000000000000000000000": {
+      "txid": "0000000000000000000000000000000000000000000000000000000000000000",
+      "gidx": 0
+    }
+  },
+  "maxUnits": "9007199254740991",
+  "ask": {
+    "terms": {
+      "giveAsset": "5bde5ede977923e5fe45756dbfa057d42e727976dfc34c71c3712184255cafcc0200",
+      "giveAmount": "3",
+      "wantAsset": "00000000000000000000000000000000000000000000000000000000000000000000",
+      "wantAmount": "0",
+      "wantValue": "2000",
+      "makerKey": "151ccdb112aba18117059a0528bb25c3924d8ca25ffc83b78a7c7b1c7aae53e0",
+      "makerProgram": "8ad9c22abd5cb7ad7cbfbf4ae750d938a4b8d3e769d775b1ae3af152f850e4f8",
+      "notAfter": "1900000000"
+    },
+    "value": 330
+  },
+  "bid": {
+    "terms": {
+      "giveAsset": "00000000000000000000000000000000000000000000000000000000000000000000",
+      "giveAmount": "0",
+      "wantAsset": "5bde5ede977923e5fe45756dbfa057d42e727976dfc34c71c3712184255cafcc0200",
+      "wantAmount": "3",
+      "wantValue": "330",
+      "makerKey": "8c6c324e65d333b710dc7db365b1a375cd8c35c67568f8722299e8835fcd2207",
+      "makerProgram": "e33a49f7520af62a2d37027796dfb30b55a4495453679170158c24a047273636",
+      "notAfter": "1900000100"
+    },
+    "value": 2000
+  },
+  "outputs": [
+    {
+      "script": "51208ad9c22abd5cb7ad7cbfbf4ae750d938a4b8d3e769d775b1ae3af152f850e4f8",
+      "value": 2000,
+      "assets": []
+    },
+    {
+      "script": "5120e33a49f7520af62a2d37027796dfb30b55a4495453679170158c24a047273636",
+      "value": 330,
+      "assets": [
+        {
+          "assetId": "5bde5ede977923e5fe45756dbfa057d42e727976dfc34c71c3712184255cafcc0200",
+          "amount": 3
+        }
+      ]
+    }
+  ]
+}

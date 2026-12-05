@@ -1,6 +1,7 @@
 pragma arkade ^0.2.0;
 
 import "../../../contracts/lib/fight.ark";
+import "../../../contracts/lib/gear.ark";
 
 contract FightTest() {
   private function expect(bytes a, bytes b, bytes state) {
@@ -38,6 +39,11 @@ contract FightTest() {
   @allow(unsigned-spend-path, "test contract")
   function odds(bytes a, bytes b) {
     require(Fight.matchup(a, b) == tx.packet(75), "matchup");
+  }
+
+  @allow(unsigned-spend-path, "test contract")
+  function gear(bytes block, int kind) {
+    require(Gear.equip(block, kind) == tx.packet(75), "equipped");
   }
 
   @allow(unsigned-spend-path, "test contract")

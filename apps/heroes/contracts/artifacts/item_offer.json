@@ -1,0 +1,224 @@
+{
+  "formatVersion": 1,
+  "contractName": "ItemOffer",
+  "constructorInputs": [
+    {
+      "name": "giveAsset",
+      "type": "AssetId"
+    },
+    {
+      "name": "giveAmount",
+      "type": "int"
+    },
+    {
+      "name": "wantAsset",
+      "type": "AssetId"
+    },
+    {
+      "name": "wantAmount",
+      "type": "int"
+    },
+    {
+      "name": "wantValue",
+      "type": "int"
+    },
+    {
+      "name": "makerKey",
+      "type": "pubkey"
+    },
+    {
+      "name": "makerProgram",
+      "type": "bytes32"
+    },
+    {
+      "name": "notAfter",
+      "type": "int"
+    }
+  ],
+  "functions": [
+    {
+      "name": "fill",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "<wantAmount>",
+          "<giveAmount>",
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_INSPECTNUMINPUTS",
+          "2",
+          "OP_NUMEQUALVERIFY",
+          "<notAfter>",
+          "OP_CHECKTIME",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_OVER",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_IF",
+          "OP_DUP",
+          "OP_INSPECTINASSETCOUNT",
+          "1",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "OP_DUP",
+          "<giveAsset.txid>",
+          "<giveAsset.gidx>",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_VERIFY",
+          "OP_2",
+          "OP_PICK",
+          "OP_NUMEQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "OP_ELSE",
+          "OP_DUP",
+          "OP_INSPECTINASSETCOUNT",
+          "0",
+          "OP_NUMEQUALVERIFY",
+          "OP_ENDIF",
+          "OP_DUP",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "1",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "OP_DUP",
+          "<makerProgram>",
+          "OP_EQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "OP_OVER",
+          "OP_INSPECTOUTPUTVALUE",
+          "<wantValue>",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_3",
+          "OP_PICK",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_IF",
+          "OP_OVER",
+          "OP_INSPECTOUTASSETCOUNT",
+          "1",
+          "OP_NUMEQUALVERIFY",
+          "OP_OVER",
+          "0",
+          "OP_INSPECTOUTASSETAT",
+          "OP_SWAP",
+          "OP_ROT",
+          "<wantAsset.gidx>",
+          "<wantAsset.txid>",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_4",
+          "OP_PICK",
+          "OP_NUMEQUALVERIFY",
+          "OP_ELSE",
+          "OP_OVER",
+          "OP_INSPECTOUTASSETCOUNT",
+          "0",
+          "OP_NUMEQUALVERIFY",
+          "OP_ENDIF",
+          "OP_2DROP",
+          "OP_2DROP",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "fill",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:fill>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cancel",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "sig",
+            "type": "signature"
+          }
+        ],
+        "asm": [
+          "<makerKey>",
+          "OP_CHECKSIG"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "cancel",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:cancel>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "exit",
+      "leaves": [
+        {
+          "name": "exit",
+          "witness": [
+            {
+              "name": "sig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            }
+          ],
+          "asm": [
+            "<OPERATOR_EXIT_DELAY>",
+            "OP_CHECKSEQUENCEVERIFY",
+            "OP_DROP",
+            "<makerKey>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:63bad3bf481eb6dc0068d388e0b5a238c3d28c3e968b7610c3c28dd7d138c7c8",
+  "source": {
+    "entry": "item_offer.ark",
+    "files": {
+      "item_offer.ark": "pragma arkade ^0.2.0;\n\n// A maker's units of one asset, or sats, until filled or cancelled. A fill pays each offer at the output of\n// its own input index, so one payment never settles two offers and two mirrored offers fill each other.\ncontract ItemOffer(AssetId giveAsset, int giveAmount, AssetId wantAsset, int wantAmount, int wantValue,\n  pubkey makerKey, bytes32 makerProgram, int notAfter) {\n  @allow(unsigned-spend-path, \"filled only by paying the maker at its own index\")\n  @allow(output-script-unchecked, \"the other input checks its own output\")\n  function fill() {\n    require(!tx.proof.has(\"type\"), \"not in a proof\");\n    require(tx.inputs.length == 2, \"two inputs\");\n    require(!checkTime(notAfter), \"offer expired\");\n    int me = this.activeInputIndex;\n    if (giveAmount > 0) {\n      require(tx.inputs[me].assets.length == 1 && tx.inputs[me].assets.lookup(giveAsset) == giveAmount, \"holds what it gives\");\n    } else {\n      require(tx.inputs[me].assets.length == 0, \"gives sats only\");\n    }\n    let pay = tx.outputs[me].script;\n    require(pay.version == 1 && pay.program == makerProgram, \"paid to the maker\");\n    require(tx.outputs[me].value >= wantValue, \"the sats asked for\");\n    if (wantAmount > 0) {\n      require(tx.outputs[me].assets.length == 1, \"the units asked for alone\");\n      AssetEntry got = tx.outputs[me].assets[0];\n      require(got.assetId == wantAsset, \"the asset asked for\");\n      require(got.amount == wantAmount, \"the units asked for\");\n    } else {\n      require(tx.outputs[me].assets.length == 0, \"no units in the payment\");\n    }\n  }\n\n  function cancel(signature sig) {\n    require(checkSig(sig, makerKey), \"maker\");\n  }\n\n  function exit(signature sig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(sig, makerKey));\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "fingerprint": "sha256:1fd77337f8039b9a0489cedfc8e52c460cfd892168408489dbc696cb6bd502b1"
+}

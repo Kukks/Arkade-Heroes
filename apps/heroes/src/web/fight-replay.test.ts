@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hex } from "@scure/base";
 import { ROUND_CAP } from "../engine/duel.ts";
-import { K, levelOf } from "../engine/fight.ts";
+import { GEAR, K, block, equip, levelOf } from "../engine/fight.ts";
 import vectors from "../engine/fight-vectors.json" with { type: "json" };
 import { fightPath, parseFightLink, practicePath, type FightLink } from "./fight-link.ts";
 import { PACE, outcome, replay, verdict, type Kind } from "./fight-replay.ts";
@@ -19,6 +19,7 @@ test("a fight link round-trips through its canonical text", () => {
     { seed: hex.decode(OTHER), a: { genome: hex.decode(GENOME), level: 0 }, b: { element: 7, depth: 40 }, rounds: 12 },
     { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54 }, b: { genome: hex.decode(OTHER), level: 76 }, rounds: ROUND_CAP },
     { seed: hex.decode(SEED), a: { genome: hex.decode(OTHER), level: K.LEVEL_CAP }, b: { element: 0, depth: 0 }, rounds: 1 },
+    { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54, item: 3 }, b: { genome: hex.decode(OTHER), level: 76, item: GEAR.length }, rounds: ROUND_CAP },
   ];
   for (const link of links) {
     const text = fightPath(link);
@@ -37,6 +38,8 @@ test("a malformed fight link names the field that is wrong", () => {
     [query({ ...good, a: `${GENOME}.99` }), "a"],
     [query({ ...good, a: `${GENOME}.05` }), "a"],
     [query({ ...good, a: GENOME }), "a"],
+    [query({ ...good, a: `${GENOME}.54.0` }), "a"],
+    [query({ ...good, b: `${OTHER}.76.${GEAR.length + 1}` }), "b"],
     [query({ ...good, b: "wild.8.1" }), "b"],
     [query({ ...good, b: "wild.1.41" }), "b"],
     [query({ ...good, b: "wild.1" }), "b"],
@@ -52,6 +55,13 @@ test("a malformed fight link names the field that is wrong", () => {
     assert.equal(parsed.field, field, route);
     assert.match(parsed.error, new RegExp(`"${field}"`), route);
   }
+});
+
+test("a side's item equips its corner and names the rise; a side without one fights bare", () => {
+  const link = parseFightLink(query({ ...good, a: `${GENOME}.54.3` })) as FightLink;
+  const [a, b] = replay(link).corners;
+  assert.deepEqual([a.block, b.block], [equip(block(hex.decode(GENOME), 54), 3), block(hex.decode(OTHER), 76)]);
+  assert.deepEqual([a.title, b.title], ["Hero, level 54, with an item of +2 initiative", "Hero, level 76"]);
 });
 
 test("the practice link is the hero at its level against a wild creature over four rounds", () => {

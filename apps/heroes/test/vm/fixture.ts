@@ -17,6 +17,7 @@ import { writeBreedingFixture } from "./breeding-fixture.ts";
 import { writeDuelFixture } from "./duel-fixture.ts";
 import { writeDeathMatchFixture } from "./death-match-fixture.ts";
 import { writeAttestRetireFixture } from "./attest-retire-fixture.ts";
+import { writeMarketItemsFixture } from "./market-items-fixture.ts";
 
 const out = new URL("./testdata/kernel.json", import.meta.url);
 const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8"));
@@ -164,3 +165,4 @@ writeDeathMatchFixture(process.argv.includes("--check"));
 writeAttestRetireFixture(process.argv.includes("--check"), {
   worldId, serial, ownerPriv: who.owner.priv, payout: who.owner.program, idle: idleState, notAfter,
 });
+writeMarketItemsFixture(process.argv.includes("--check"), who.owner, who.buyer);

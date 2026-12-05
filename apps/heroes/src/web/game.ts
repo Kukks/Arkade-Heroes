@@ -17,6 +17,7 @@ import type { Lane } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 import { OfferRegistration } from "./coordination.ts";
 import { concession } from "./duels.ts";
+import { finishForges } from "./forges.ts";
 import { plain, startupReason } from "./plain.ts";
 import type { Player } from "./wallet.ts";
 
@@ -192,6 +193,7 @@ export class Game {
 
   private async advance() {
     await finishPending(this.world, this.grace).catch(() => undefined);
+    await finishForges(this.world).catch(() => undefined);
     if (!(await this.refresh())) return;
     for (const offer of this.snap.offers) void this.registerOffer(offer);
     const coordinated = await this.server;

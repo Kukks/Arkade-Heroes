@@ -36,6 +36,17 @@ type duelFixture struct {
 		Winner int
 		Next   []string
 	}
+	Gear struct {
+		Revealed map[string][]string
+		Run      struct {
+			duelSession
+			Next []string
+		}
+		Boots struct {
+			duelSession
+			Revealed []string
+		}
+	}
 }
 
 type duel struct {
@@ -96,6 +107,7 @@ func loadDuel(t *testing.T) *duel {
 		"renewWindow": vmtest.ScriptInt(t, heroRenewWindow), "poolWindow": vmtest.ScriptInt(t, d.f.PoolWindow),
 	}
 	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
+	values["gear"] = gearTxid[:]
 	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
 		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
 		if !ok {

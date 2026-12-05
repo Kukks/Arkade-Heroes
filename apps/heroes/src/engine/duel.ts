@@ -23,7 +23,7 @@ export interface Band {
   readonly high: number;
 }
 
-/** The challenger's terms read as a rating band: low(4) high(4), little-endian, then 24 zero bytes. */
+/** The challenger's terms read as a rating band: low(4) high(4), little-endian, its item(1) and 23 zero bytes; this refuses a declared item, which the world layer's `bandOfTerms` clears first. */
 export function bandOf(terms: Uint8Array): Band {
   if (terms.length !== 32) throw new RangeError("terms must be 32 bytes");
   const view = new DataView(terms.buffer, terms.byteOffset, 8);

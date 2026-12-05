@@ -4,12 +4,13 @@ import { hex } from "@scure/base";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, type RecordData } from "@arkade/packet-state";
 import { DOMAIN, Kind } from "@arkade/signed-actions";
-import { ROUND_CAP, bandOf, duelRound, duelSeed, matchup, rating } from "../engine/duel.ts";
-import { block, decodeBlock, decodeState, encodeBlock, encodeState, fight, initialState, levelOf, type Side } from "../engine/fight.ts";
+import { ROUND_CAP, bandOf, duelRound, duelSeed, matchup, rating, type Band } from "../engine/duel.ts";
+import { block, decodeBlock, decodeState, encodeBlock, encodeState, equip, fight, initialState, levelOf, type Side } from "../engine/fight.ts";
 import { checkEntryLife, engage, moduleStep, type Renewal, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
+import { kindId } from "./forge.ts";
 import { CARRIER, MAX_SESSION, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
-import { coin, coinsAt, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
+import { coin, coinsAt, held, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
 import { checkOrder, postedOf } from "./orders.ts";
 import { spend, type Sent, type Signer } from "./tx.ts";
 import type { Contract, World } from "./world.ts";
@@ -30,9 +31,32 @@ export type Pair = readonly [Hero, Hero];
 const le = (v: bigint, n: number) => Uint8Array.from({ length: n }, (_, i) => Number((v >> BigInt(8 * i)) & 0xffn));
 const bytes = (v: unknown) => v as Uint8Array;
 
-export function duelTerms(low: number, high: number): Uint8Array {
+export function duelTerms(low: number, high: number, item = 0): Uint8Array {
   if (!Number.isSafeInteger(low) || !Number.isSafeInteger(high) || low < 0 || low > high || high > 0xffff_ffff) throw new RangeError("band well-formed");
-  return concatBytes(le(BigInt(low), 4), le(BigInt(high), 4), new Uint8Array(24));
+  if (!Number.isInteger(item) || item < 0 || item > 0xff) throw new RangeError("an item kind is one byte");
+  return concatBytes(le(BigInt(low), 4), le(BigInt(high), 4), Uint8Array.of(item), new Uint8Array(23));
+}
+
+/** `bandOf` refuses any byte past the band, so the item at byte 8 is cleared first. */
+export const bandOfTerms = (terms: Uint8Array): Band => bandOf(Uint8Array.from(terms, (b, i) => (i === 8 ? 0 : b)));
+
+export function checkItem(world: World, hero: Hero, kind: number) {
+  const gear = world.manifest.gear;
+  if (kind !== 0 && !(Number.isInteger(kind) && kind > 0 && kind <= 0xff && gear && held(hero.coin, kindId(gear, kind)) >= 1n)) {
+    throw new Error(`hero ${hero.serial} holds no item of kind ${kind}, so it cannot declare one`);
+  }
+}
+
+/** `kind` while `hero`'s own coin holds a unit of it, else 0. */
+export function heldKind(world: World, hero: Hero, kind: number): number {
+  const gear = world.manifest.gear;
+  return gear && held(hero.coin, kindId(gear, kind)) >= 1n ? kind : 0;
+}
+
+export function wielded(world: World, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): [number, number] {
+  const c = challengerOf(heroes);
+  const kind = (i: 0 | 1) => heldKind(world, heroes[i], rolls[i][i === c ? 18 : 10]!);
+  return [kind(0), kind(1)];
 }
 
 export interface DuelOrder {
@@ -51,28 +75,31 @@ export interface DuelAcceptance {
 
 const program = (world: World) => world.duel.pkScript.slice(2);
 
-export async function orderDuel(world: World, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint }, sign: Signer): Promise<DuelOrder> {
+export async function orderDuel(world: World, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, sign: Signer): Promise<DuelOrder> {
   if (!Number.isSafeInteger(o.length) || o.length < MIN_LENGTH || o.length > MAX_DUEL) throw new RangeError(`a duel lasts ${MIN_LENGTH}..${MAX_DUEL} s`);
   // A stake below the dust limit could never be paid out, so no step would settle the duel.
   if (o.stake < 0n || (o.stake > 0n && o.stake < CARRIER)) throw new RangeError(`a stake is 0 or at least ${CARRIER} sats`);
   checkEntryLife(world, orderer, o.expiry + BigInt(o.length));
-  const terms = { module: program(world), stake: o.stake, death: 0n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high) };
+  checkItem(world, orderer, o.item ?? 0);
+  const terms = { module: program(world), stake: o.stake, death: 0n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high, o.item) };
   const nonce = (orderer.state.sessionNonce as bigint) + 1n;
   const digest = orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce, expiry: o.expiry });
   return { terms, nonce, expiry: o.expiry, digest, orderSig: await sign(digest) };
 }
 
-export async function acceptDuel(world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000))): Promise<DuelAcceptance> {
+export async function acceptDuel(world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000)), item = 0): Promise<DuelAcceptance> {
   const t = order.terms;
   // checkOrder takes any module of the world, and a death match is accepted only through acceptDeathMatch.
   if (hex.encode(t.module) !== hex.encode(program(world)) || t.death !== 0n) throw new Error("not a duel of this world");
   // `order.digest` is the orderer's word; the acceptance commits to the digest checkOrder rebuilds from the terms.
   const od = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
+  checkItem(world, acceptor, item);
   // An acceptor outside the band could only forfeit its stake.
-  if (!inBand(t.terms, acceptor)) throw new Error("the acceptor is outside the challenger's band");
+  if (!inBand(t.terms, acceptor, item)) throw new Error("the acceptor is outside the challenger's band");
   const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
   for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + t.length);
   const acceptTerms = new Uint8Array(32);
+  acceptTerms[0] = item;
   const digest = acceptDigest({
     worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: od,
     acceptTerms, ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter,
@@ -101,9 +128,9 @@ const record = (serial: bigint, stage: number, role: number, fighter: Uint8Array
   ({ serial, stage: BigInt(stage), data: concatBytes(Uint8Array.of(role), fighter, side, Uint8Array.of(round), seed, odds, new Uint8Array(20)) });
 
 /** The stage-1 records `reveal` writes, in input order. */
-export function revealed(heroes: Pair, sig: Uint8Array): [RecordData, RecordData] {
+export function revealed(heroes: Pair, sig: Uint8Array, kinds: readonly [number, number] = [0, 0]): [RecordData, RecordData] {
   const c = challengerOf(heroes);
-  const a = blockOf(heroes[c]!), b = blockOf(heroes[1 - c]!);
+  const a = equip(blockOf(heroes[c]!), kinds[c]), b = equip(blockOf(heroes[1 - c]!), kinds[1 - c]!);
   const state = encodeState(initialState(a, b));
   const odds = matchup(a, b);
   const seed = duelSeed(sig, bytes(heroes[0].state.sessionId));
@@ -168,9 +195,9 @@ export const concede = (world: World, pool: Coin, heroes: Pair, who: 1 | 2, sig:
 export const forfeit = (world: World, pool: Coin, heroes: Pair): Spend =>
   settled(world, pool, heroes, "forfeit", slots(heroes), challengerOf(heroes) === 0 ? 1 : 0);
 
-export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array): Spend =>
+export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array, rolls: readonly [Uint8Array, Uint8Array]): Spend =>
   moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) },
-    heroes.map((hero) => ({ hero })), revealed(heroes, sig));
+    heroes.map((hero) => ({ hero })), revealed(heroes, sig, wielded(world, heroes, rolls)));
 
 export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Spend {
   const o = ran(heroes, rolls);
@@ -232,7 +259,7 @@ export async function settleDuel(world: World, start: Pair, o: { pool?: Coin; be
     const rolls = await rollsOf(world, heroes);
     let s: Spend;
     if (rolls[0][8] !== 0) s = run(world, pool, heroes, rolls);
-    else if (inBand(rolls[c]!.subarray(10, 42), heroes[1 - c]!)) s = reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)));
+    else if (inBand(rolls[c]!.subarray(10, 42), heroes[1 - c]!, wielded(world, heroes, rolls)[1 - c])) s = reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)), rolls);
     else s = forfeit(world, pool, heroes);
     const sent = await spend(world, s.legs, s.spec);
     steps.push({ fn: s.legs[0]!.fn, ...sent });
@@ -242,9 +269,9 @@ export async function settleDuel(world: World, start: Pair, o: { pool?: Coin; be
   return { heroes, steps, pool };
 }
 
-function inBand(terms: Uint8Array, acceptor: Hero): boolean {
-  const { low, high } = bandOf(terms);
-  const r = rating(blockOf(acceptor));
+export function inBand(terms: Uint8Array, acceptor: Hero, kind = 0): boolean {
+  const { low, high } = bandOfTerms(terms);
+  const r = rating(equip(blockOf(acceptor), kind));
   return low <= r && r <= high;
 }
 

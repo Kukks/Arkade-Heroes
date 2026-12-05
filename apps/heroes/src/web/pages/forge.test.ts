@@ -1,23 +1,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { schnorr } from "@noble/curves/secp256k1.js";
+import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
-import { CSVMultisigTapscript, DefaultVtxo, SingleKey, Transaction, asset, type ExtendedVirtualCoin } from "@arkade-os/sdk";
+import { SigHash } from "@scure/btc-signer";
+import { tapLeafHash } from "@scure/btc-signer/payment.js";
+import { CSVMultisigTapscript, DefaultVtxo, Extension, SingleKey, Transaction, arkade, asset, type ExtendedVirtualCoin } from "@arkade-os/sdk";
 import { p2tr } from "../../world/address.ts";
 import type { Destination } from "../../world/card.ts";
-import { FORGE_COINS, MAX_BUYER_COINS, buildForge, forgeItem, kindId, type Forging } from "../../world/forge.ts";
+import { FORGE_COINS, MAX_BUYER_COINS, MAX_GROUPS, buildForge, forgeItem, forgeSpec, kindId, type Forging } from "../../world/forge.ts";
 import { CATALOG, planManifest } from "../../world/genesis.ts";
 import type { Coin } from "../../world/ledger.ts";
 import { openWorld, type Deps, type World } from "../../world/world.ts";
+import { finishForges, keepForge, startedForges } from "../forges.ts";
 import { Game } from "../game.ts";
 import { plain } from "../plain.ts";
 import { assetLabel, type Player } from "../wallet.ts";
 import {
-  BUSY, CLOSED, FORGE_FLOOR, NO_FORGE, blocked, chooseCoins, digestIdentity, effectOf, forgeDigests, forgeLines, forgeNotice, forgeState, forgeWhat, readForge, rowsOf,
+  ANSWER_DIFFERS, BUSY, CLOSED, COIN_DIFFERS, FORGE_FLOOR, NOT_SIGNED, NO_FORGE, blocked, chooseCoins, digestIdentity, effectOf, forgeDigests, forgeLines, forgeNotice, forgeRefusal,
+  forgeState, forgeWhat, readForge, rowsOf,
 } from "./forge.ts";
 
-const opKey = schnorr.getPublicKey(new Uint8Array(32).fill(1));
+const opSeed = new Uint8Array(32).fill(1);
+const opKey = schnorr.getPublicKey(opSeed);
 const prevs = new Map<string, string>();
 const deps: Deps = {
   operator: { getInfo: async () => ({
@@ -26,22 +31,40 @@ const deps: Deps = {
   }) } as Deps["operator"],
   indexer: { getVirtualTxs: async (txids: string[]) => ({ txs: txids.map((id) => prevs.get(id)!) }) } as unknown as Deps["indexer"],
 };
-/** The id of a transaction paying `value` to `script`, which the indexer above serves. */
-const paid = (script: Uint8Array, value: number) => {
+/** The id of a transaction paying `value` and `units` to `script`, which the indexer above serves. */
+const paid = (script: Uint8Array, value: number, units: readonly [string, bigint][] = []) => {
   const prev = new Transaction({ allowUnknownOutputs: true });
   prev.addInput({ txid: new Uint8Array(32).fill(prevs.size + 1), index: 0 });
   prev.addOutput({ script, amount: BigInt(value) });
+  if (units.length) {
+    prev.addOutput(Extension.create([asset.Packet.create(units.map(([id, n]) =>
+      asset.AssetGroup.create(asset.AssetId.fromString(id), null, [], [asset.AssetOutput.create(0, n)], [])))]).txOut());
+  }
   prevs.set(prev.id, base64.encode(prev.toPSBT()));
   return prev.id;
 };
 const trophy = "ab".repeat(32) + "0000";
 const gearTxid = "12".repeat(32);
+const gearCtrl = asset.AssetId.create(gearTxid, 0).toString();
 const ready = planManifest(deps, "http://operator", "41".repeat(32), opKey, [{ seqSupply: 1000n, gen0: 1000n, treasury: opKey, price: 10_000n }], 43_200,
-  { trophy, stockWindow: 50_400 }, undefined, undefined, { txid: gearTxid, ctrl: asset.AssetId.create(gearTxid, 0).toString(), kinds: CATALOG })
+  { trophy, stockWindow: 50_400 }, undefined, undefined, { txid: gearTxid, ctrl: gearCtrl, kinds: CATALOG })
   .then((m) => openWorld(m, deps));
 const now = 1_800_000_000;
 const holding = (n: bigint | string, ...more: [string, bigint][]) =>
   ({ assets: [{ assetId: trophy, amount: n }, ...more.map(([assetId, amount]) => ({ assetId, amount }))] });
+/** GEAR_CTRL and one item: the groups a forge moves beside the buyer's coins'. */
+const alsoMoves = [gearCtrl, kindId({ txid: gearTxid }, 3)];
+const junk = (n: number): [string, bigint][] => Array.from({ length: n }, (_, i) => [kindId({ txid: "99".repeat(32) }, i + 1), 1n]);
+
+const buyerPriv = new Uint8Array(32).fill(7), buyerKey = schnorr.getPublicKey(buyerPriv);
+const vtxo = new DefaultVtxo.Script({ pubKey: buyerKey, serverPubKey: opKey, csvTimelock: DefaultVtxo.Script.DEFAULT_TIMELOCK });
+/** A buyer coin as the listing has it, paid by a transaction holding `held` at that output; `held` defaults to the listing. */
+const buyerCoin = (says: readonly [string, bigint][], o: { held?: readonly [string, bigint][]; value?: number; paid?: number; to?: Uint8Array } = {}) => ({
+  txid: paid(o.to ?? vtxo.pkScript, o.paid ?? o.value ?? 330, o.held ?? says), vout: 0, value: o.value ?? 330,
+  script: hex.encode(vtxo.pkScript), assets: says.map(([assetId, amount]) => ({ assetId, amount })),
+  status: { confirmed: false }, createdAt: new Date(), isUnrolled: false,
+  forfeitTapLeafScript: vtxo.forfeit(), proofTapLeafScript: vtxo.forfeit(), tapTree: vtxo.encode(),
+}) as ExtendedVirtualCoin;
 
 test("each kind's effect is its entry in the engine's GEAR table, in words", () => {
   assert.deepEqual([1, 2, 3, 4].map((k) => effectOf(k)), ["attack +4%", "defence +8%", "initiative +2", "fortune +2"]);
@@ -51,17 +74,32 @@ test("each kind's effect is its entry in the engine's GEAR table, in words", () 
 
 test("the buyer's coins are the fewest that hold the price, largest first; too little names what is missing; more than MAX_BUYER_COINS is refused", () => {
   const a = holding(2n), b = holding("5"), c = holding(3n), bare = { assets: [] }, other = { assets: [{ assetId: "cd".repeat(34), amount: 9n }] };
-  assert.deepEqual(chooseCoins([a, bare, b, c, other], trophy, 4n), { coins: [b] });
-  assert.deepEqual(chooseCoins([a, b, c], trophy, 7n), { coins: [b, c] });
-  assert.deepEqual(chooseCoins([a, b, c], trophy, 10n), { coins: [b, c, a] });
-  assert.deepEqual(chooseCoins([a, bare, other], trophy, 6n), { missing: 4n });
-  assert.deepEqual(chooseCoins([], trophy, 4n), { missing: 4n });
+  assert.deepEqual(chooseCoins([a, bare, b, c, other], trophy, 4n, alsoMoves), { coins: [b] });
+  assert.deepEqual(chooseCoins([a, b, c], trophy, 7n, alsoMoves), { coins: [b, c] });
+  assert.deepEqual(chooseCoins([a, b, c], trophy, 10n, alsoMoves), { coins: [b, c, a] });
+  assert.deepEqual(chooseCoins([a, bare, other], trophy, 6n, alsoMoves), { missing: 4n });
+  assert.deepEqual(chooseCoins([], trophy, 4n, alsoMoves), { missing: 4n });
   const ones = Array.from({ length: MAX_BUYER_COINS + 2 }, () => holding(1n));
-  assert.deepEqual(chooseCoins(ones, trophy, BigInt(MAX_BUYER_COINS)), { coins: ones.slice(0, MAX_BUYER_COINS) });
-  assert.deepEqual(chooseCoins(ones, trophy, BigInt(MAX_BUYER_COINS + 1)), { spread: MAX_BUYER_COINS + 1 });
+  assert.deepEqual(chooseCoins(ones, trophy, BigInt(MAX_BUYER_COINS), alsoMoves), { coins: ones.slice(0, MAX_BUYER_COINS) });
+  assert.deepEqual(chooseCoins(ones, trophy, BigInt(MAX_BUYER_COINS + 1), alsoMoves), { spread: MAX_BUYER_COINS + 1 });
   assert.equal(blocked({ missing: 2n }), "2 TROPHY missing");
   assert.equal(blocked({ spread: 8 }), `This takes 8 of your TROPHY coins; a forge takes at most ${MAX_BUYER_COINS}.`);
   assert.equal(blocked({ coins: [b] }), null);
+});
+
+test("a coin is skipped once it would take a forge past the asset groups the script allows, and what is left says so", async () => {
+  const w = await ready, g = w.manifest.gear!;
+  const b = holding("5"), c = holding(3n);
+  const edge = holding(9n, ...junk(MAX_GROUPS - alsoMoves.length - 1));
+  const over = holding(99n, ...junk(MAX_GROUPS - alsoMoves.length));
+  assert.deepEqual(chooseCoins([edge], trophy, 9n, alsoMoves), { coins: [edge] }, "a coin filling the cap exactly is taken");
+  assert.deepEqual(chooseCoins([over, b, c], trophy, 7n, alsoMoves), { coins: [b, c] }, "the richest coin is skipped and the next two chosen");
+  assert.deepEqual(chooseCoins([over, b], trophy, 7n, alsoMoves), { kinds: 2n });
+  assert.equal(blocked({ kinds: 2n }),
+    `2 TROPHY missing: your other TROPHY sits on coins holding more kinds of asset than the ${MAX_GROUPS} a forge moves.`);
+  // The cap counts the groups forgeSpec emits, so neither can drift from the other.
+  const coins = [buyerCoin([[trophy, 9n], ...junk(MAX_GROUPS - alsoMoves.length - 1)])];
+  assert.equal(forgeSpec(w, { forge: listed(g, { txid: paid(hex.decode(g.script), 330) }), kind: 3, coins, to: p2tr(buyerKey) }).assets!.length, MAX_GROUPS);
 });
 
 test("the catalog has a row per kind with the manifest's price and the wallet's count, and no count or choice before the wallet is read", async () => {
@@ -156,50 +194,206 @@ test("the sheet's lines name each coin spent, the price burned, the item minted 
   assert.equal(exact[3], "Returns every other sat and unit to your wallet: 330 sat, 2 Swift Boots.");
 });
 
-test("FORGE_FLOOR is the floor forge.ark refuses a forge within", () => {
+test("FORGE_FLOOR and MAX_GROUPS are the floor and the asset-group cap forge.ark enforces", () => {
   const source = readFileSync(new URL("../../../contracts/modules/forge.ark", import.meta.url), "utf8");
   assert.equal(Number(/const int FORGE_FLOOR = (\d+);/.exec(source)?.[1]), FORGE_FLOOR);
+  assert.equal(Number(/const int MAX_GROUPS = (\d+);/.exec(source)?.[1]), MAX_GROUPS);
 });
 
+test("a forge the buyer has signed is kept, finished from a later refresh and then dropped", async (t) => {
+  const kept = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+  t.after(() => { delete (globalThis as { localStorage?: unknown }).localStorage; });
+  let listing: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ vtxos: listing })));
+  const w = await ready;
+  const held = "aa".repeat(32), listed_ = "bb".repeat(32);
+  const calls: string[] = [];
+  let answer = false;
+  const world = { ...w, operator: { finalizeTx: async (id: string, cps: string[]) => {
+    calls.push(`${id} ${cps.join(",")}`);
+    if (!answer) throw new Error("the operator did not answer");
+  } } } as unknown as World;
+
+  keepForge(world, { arkTxid: held, checkpoints: ["cp0", "cp1"] });
+  assert.deepEqual(startedForges(world).map((x) => x.arkTxid), [held]);
+  await finishForges(world);
+  assert.deepEqual(startedForges(world).map((x) => x.arkTxid), [held], "a forge the operator did not finish is kept");
+  answer = true;
+  await finishForges(world);
+  assert.deepEqual(startedForges(world), [], "the retry finished it, so nothing is kept");
+  assert.deepEqual(calls, [`${held} cp0,cp1`, `${held} cp0,cp1`]);
+
+  answer = false;
+  listing = [{ outpoint: { txid: listed_, vout: 0 }, amount: "330", script: w.manifest.gear!.script, assets: [], commitmentTxids: [] }];
+  keepForge(world, { arkTxid: listed_, checkpoints: ["cp0"] });
+  await finishForges(world);
+  assert.deepEqual(startedForges(world), [], "a forge the ledger already lists the outputs of is dropped");
+  assert.equal(startedForges({ manifest: { ...w.manifest, genesis: "cc".repeat(32) } }).length, 0, "each world keeps its own");
+});
+
+const N = secp256k1.Point.CURVE().n;
+const num = (b: Uint8Array) => BigInt("0x" + hex.encode(b));
+const key32 = (v: bigint) => hex.decode(v.toString(16).padStart(64, "0"));
+// A leaf names a key with even y, so the operator's own key or its negation is what signs for it.
+const opPriv = key32(secp256k1.Point.BASE.multiply(num(opSeed)).toAffine().y % 2n === 0n ? num(opSeed) : N - num(opSeed));
+/** The key a covenant leaf names: the operator's, tweaked by the Arkade Script hash of the function being spent. */
+const tweaked = (script: Uint8Array) => key32((num(opPriv) + num(arkade.arkadeScriptHash(script))) % N);
+
+/** Signs input `i` of `tx` on its first leaf, as the operator signs what it answers with. */
+function signLeaf(tx: Transaction, i: number, priv: Uint8Array): Transaction {
+  const t = tx.clone();
+  const prev = Array.from({ length: t.inputsLength }, (_, k) => t.getInput(k).witnessUtxo!);
+  const [, leaf] = t.getInput(i).tapLeafScript![0]!;
+  const script = leaf.subarray(0, -1), version = leaf[leaf.length - 1]!;
+  const msg = t.preimageWitnessV1(i, prev.map((u) => u.script), SigHash.DEFAULT, prev.map((u) => u.amount), undefined, script, version);
+  t.updateInput(i, { tapScriptSig: [[{ pubKey: schnorr.getPublicKey(priv), leafHash: tapLeafHash(script, version) }, schnorr.sign(msg, priv)]] }, true);
+  return t;
+}
+
+/** An operator counter-signing each input and checkpoint on the leaf being spent; a slot in `skip` unsigned, one in `wrong` signed over another transaction. */
+function answers(w: World, finals: { cps: string[] }, skip: ReadonlySet<string> = new Set(), wrong: ReadonlySet<string> = new Set()) {
+  const forge = tweaked(w.forge!.vtxoScript.functionByName("forge")!.arkadeScript!);
+  const sign = (tx: Transaction, i: number, slot: string, priv: Uint8Array) => {
+    if (skip.has(slot)) return tx;
+    if (!wrong.has(slot)) return signLeaf(tx, i, priv);
+    const other = tx.clone(), seq = tx.getInput(i).sequence ?? 0;
+    other.updateInput(i, { sequence: seq === 0 ? 1 : seq - 1 }, true);
+    const t = tx.clone();
+    t.updateInput(i, { tapScriptSig: signLeaf(other, i, priv).getInput(i).tapScriptSig! }, true);
+    return t;
+  };
+  return {
+    submitTx: async (tx: string, cps: string[]) => {
+      let ark = Transaction.fromPSBT(base64.decode(tx));
+      for (let i = 0; i < ark.inputsLength; i++) ark = sign(ark, i, `ark ${i}`, i === 0 ? forge : opPriv);
+      return {
+        arkTxid: ark.id,
+        finalArkTx: base64.encode(ark.toPSBT()),
+        signedCheckpointTxs: cps.map((c, i) =>
+          base64.encode(sign(Transaction.fromPSBT(base64.decode(c)), 0, `checkpoint ${i}`, i === 0 ? forge : opPriv).toPSBT())),
+      };
+    },
+    finalizeTx: async (_: string, cps: string[]) => { finals.cps = cps; },
+  };
+}
+
+const forging = (w: World, coins?: readonly ExtendedVirtualCoin[]): Forging => ({
+  forge: listed(w.manifest.gear!, { txid: paid(hex.decode(w.manifest.gear!.script), 330) }), kind: 3,
+  coins: coins ?? [buyerCoin([[trophy, 3n]]), buyerCoin([[trophy, 1n]])], to: p2tr(buyerKey),
+});
+const asking = (w: World, shown: readonly Uint8Array[]) => {
+  const asked: string[] = [];
+  const player = { sign: async (d: Uint8Array) => { asked.push(hex.encode(d)); return schnorr.sign(d, buyerPriv); } } as unknown as Player;
+  return { asked, game: new Game(w, player, {} as Destination, Promise.resolve(false)), shown };
+};
+
 test("the digests the sheet shows are the sighashes the SDK's identity signs, and forgeItem through game.signer of them forges", async () => {
-  const w = await ready, g = w.manifest.gear!;
-  const priv = new Uint8Array(32).fill(7), key = schnorr.getPublicKey(priv);
-  const vtxo = new DefaultVtxo.Script({ pubKey: key, serverPubKey: opKey, csvTimelock: DefaultVtxo.Script.DEFAULT_TIMELOCK });
-  const coinOf = (txid: string, n: bigint) => ({
-    txid, vout: 0, value: 330, script: hex.encode(vtxo.pkScript), assets: [{ assetId: trophy, amount: n }], status: { confirmed: false }, createdAt: new Date(),
-    isUnrolled: false, forfeitTapLeafScript: vtxo.forfeit(), proofTapLeafScript: vtxo.forfeit(), tapTree: vtxo.encode(),
-  }) as ExtendedVirtualCoin;
-  const forge = listed(g, { txid: paid(hex.decode(g.script), 330) });
-  const f: Forging = { forge, kind: 3, coins: [coinOf(paid(vtxo.pkScript, 330), 3n), coinOf(paid(vtxo.pkScript, 330), 1n)], to: p2tr(key) };
-  const shown = await forgeDigests(w, f, key);
+  const w = await ready;
+  const f = forging(w);
+  const shown = await forgeDigests(w, f, buyerKey);
   assert.equal(shown.length, 4);
-  assert.deepEqual((await forgeDigests(w, f, key)).map(hex.encode), shown.map(hex.encode), "the same forge, the same digests");
+  assert.deepEqual((await forgeDigests(w, f, buyerKey)).map(hex.encode), shown.map(hex.encode), "the same forge, the same digests");
 
   const { arkTx, checkpoints } = await buildForge(w, f);
-  const sdk = SingleKey.fromPrivateKey(priv);
+  const sdk = SingleKey.fromPrivateKey(buyerPriv);
   const sdkSigs = [
     ...[1, 2].map(async (i) => (await sdk.sign(arkTx, [i])).getInput(i).tapScriptSig!),
     ...[1, 2].map(async (i) => (await sdk.sign(checkpoints[i]!, [0])).getInput(0).tapScriptSig!),
   ];
   for (const [i, sigs] of (await Promise.all(sdkSigs)).entries()) {
     assert.equal(sigs.length, 1);
-    assert.ok(schnorr.verify(sigs[0]![1], shown[i]!, key), `the SDK's signature ${i} is over the digest shown`);
+    assert.ok(schnorr.verify(sigs[0]![1], shown[i]!, buyerKey), `the SDK's signature ${i} is over the digest shown`);
   }
 
-  const asked: string[] = [];
-  const player = { sign: async (d: Uint8Array) => { asked.push(hex.encode(d)); return schnorr.sign(d, priv); } } as unknown as Player;
-  const game = new Game(w, player, {} as Destination, Promise.resolve(false));
+  const { asked, game } = asking(w, shown);
   await assert.rejects(game.signer(shown.slice(1))(shown[0]!), /not the digest the page showed/);
-  let finals: string[] = [];
-  const operator = {
-    submitTx: async (tx: string, cps: string[]) => ({ arkTxid: Transaction.fromPSBT(base64.decode(tx)).id, finalArkTx: tx, signedCheckpointTxs: cps }),
-    finalizeTx: async (_: string, cps: string[]) => { finals = cps; },
-  };
-  await forgeItem({ ...w, operator } as unknown as World, f, digestIdentity(key, game.signer(shown)));
+  const finals = { cps: [] as string[] };
+  await forgeItem({ ...w, operator: answers(w, finals) } as unknown as World, f, digestIdentity(buyerKey, game.signer(shown)));
   assert.deepEqual(asked.sort(), shown.map(hex.encode).sort());
-  for (const [i, cp] of finals.entries()) {
-    const sigs = Transaction.fromPSBT(base64.decode(cp)).getInput(0).tapScriptSig ?? [];
-    assert.equal(sigs.length, i === 0 ? 0 : 1, `checkpoint ${i}: the buyer signs its own two and not the Forge's`);
+  for (const [i, cp] of finals.cps.entries()) {
+    const signers = (Transaction.fromPSBT(base64.decode(cp)).getInput(0).tapScriptSig ?? []).map(([d]) => hex.encode(d.pubKey));
+    assert.equal(signers.includes(hex.encode(buyerKey)), i > 0, `checkpoint ${i}: the buyer signs its own two and not the Forge's`);
   }
-  await assert.rejects(digestIdentity(key, game.signer(shown)).sign(arkTx, [0]), /input 0 has no leaf this key signs/);
+  await assert.rejects(digestIdentity(buyerKey, game.signer(shown)).sign(arkTx, [0]), /input 0 has no leaf this key signs/);
+});
+
+test("a final transaction or Forge checkpoint missing a signature its leaf names is refused: no checkpoint is signed and nothing is finalized", async () => {
+  const w = await ready;
+  const f = forging(w);
+  const shown = await forgeDigests(w, f, buyerKey);
+  // The two checkpoint digests come last of the four the sheet shows, so a refusal asks only for the first two.
+  const arkOnly = shown.slice(0, 2).map(hex.encode).sort();
+  const finals = { cps: [] as string[] };
+  const run = async (operator: unknown) => {
+    const { asked, game } = asking(w, shown);
+    const e = await forgeItem({ ...w, operator } as unknown as World, f, digestIdentity(buyerKey, game.signer(shown)))
+      .then(() => undefined, (x: unknown) => x);
+    return { asked: asked.sort(), e: String(e) };
+  };
+
+  const echo = await run({
+    submitTx: async (tx: string, cps: string[]) => ({ arkTxid: Transaction.fromPSBT(base64.decode(tx)).id, finalArkTx: tx, signedCheckpointTxs: cps }),
+    finalizeTx: async () => assert.fail("an answer carrying no signature of the operator's was finalized"),
+  });
+  assert.match(echo.e, /final transaction: input 0 carries no signature/);
+  assert.deepEqual(echo.asked, arkOnly);
+
+  for (const slot of ["ark 0", "ark 1", "checkpoint 0"]) {
+    for (const [how, operator] of [["unsigned", answers(w, finals, new Set([slot]))], ["signed over another transaction", answers(w, finals, new Set(), new Set([slot]))]] as const) {
+      const r = await run(operator);
+      assert.match(r.e, /lacks a signature its leaf names|carries no signature/, `${slot} ${how} is refused`);
+      assert.equal(forgeRefusal(new Error(r.e.replace(/^Error: /, ""))), NOT_SIGNED, `${slot} ${how}: the page says so`);
+      assert.deepEqual(r.asked, arkOnly, `${slot} ${how}: no checkpoint digest is asked for`);
+    }
+  }
+  assert.deepEqual(finals.cps, [], "nothing was finalized");
+  assert.equal(forgeRefusal(new Error("fetch failed")), null, "anything else is left to the page's own sentence");
+});
+
+test("a returned checkpoint that is not one built here is refused", async () => {
+  const w = await ready;
+  const f = forging(w);
+  const shown = await forgeDigests(w, f, buyerKey);
+  const { game } = asking(w, shown);
+  const honest = answers(w, { cps: [] });
+  const operator = {
+    submitTx: async (tx: string, cps: string[]) => {
+      const res = await honest.submitTx(tx, cps);
+      return { ...res, signedCheckpointTxs: [res.signedCheckpointTxs[0]!, ...res.signedCheckpointTxs.slice(2)] };
+    },
+    finalizeTx: async () => assert.fail("an answer whose checkpoints are not the ones built here was finalized"),
+  };
+  await assert.rejects(forgeItem({ ...w, operator } as unknown as World, f, digestIdentity(buyerKey, game.signer(shown))), (e: unknown) => {
+    assert.match(String(e), /returned 2 checkpoints, expected 3/);
+    assert.equal(forgeRefusal(e), ANSWER_DIFFERS, "the page says the answer is not the forge it submitted");
+    return true;
+  });
+  const wrongTxid = { ...honest, submitTx: async (tx: string, cps: string[]) => ({ ...(await honest.submitTx(tx, cps)), arkTxid: "ab".repeat(32) }) };
+  await assert.rejects(forgeItem({ ...w, operator: wrongTxid } as unknown as World, f, digestIdentity(buyerKey, game.signer(shown))), (e: unknown) => {
+    assert.equal(forgeRefusal(e), ANSWER_DIFFERS, "an answer naming another ark txid says the same");
+    return true;
+  });
+});
+
+test("a buyer coin whose own transaction does not hold what the listing says is refused before anything is built from it", async () => {
+  const w = await ready;
+  const boots = kindId(w.manifest.gear!, 3);
+  const bad = async (coin: ExtendedVirtualCoin, expect: RegExp) => {
+    const refused = (e: unknown) => {
+      assert.match(String(e), expect);
+      assert.equal(forgeRefusal(e), COIN_DIFFERS, "the page says one coin does not hold what the listing says");
+      return true;
+    };
+    await assert.rejects(forgeDigests(w, forging(w, [coin]), buyerKey), refused);
+    await assert.rejects(forgeItem({ ...w, operator: answers(w, { cps: [] }) } as unknown as World, forging(w, [coin]),
+      digestIdentity(buyerKey, async () => new Uint8Array(64))), refused);
+  };
+  await bad(buyerCoin([[trophy, 4n]], { value: 330, paid: 500 }), /does not hold 330 sat at this coin's script/);
+  await bad(buyerCoin([[trophy, 4n]], { to: p2tr(opKey) }), /does not hold 330 sat at this coin's script/);
+  await bad(buyerCoin([[trophy, 4n]], { held: [[trophy, 9n]] }), new RegExp(`holds 9 units of ${trophy}, not the 4 listed`));
+  await bad(buyerCoin([[trophy, 4n]], { held: [[trophy, 4n], [boots, 2n]] }), new RegExp(`holds 2 units of ${boots}, not the 0 listed`));
+  await bad(buyerCoin([[trophy, 4n], [boots, 2n]], { held: [[trophy, 4n]] }), new RegExp(`holds 0 units of ${boots}, not the 2 listed`));
+  const good = buyerCoin([[trophy, 4n], [boots, 2n]]);
+  assert.equal((await forgeDigests(w, forging(w, [good]), buyerKey)).length, 2, "a coin its own transaction backs is built from");
 });

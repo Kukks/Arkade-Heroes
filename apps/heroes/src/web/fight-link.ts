@@ -1,13 +1,13 @@
 import { hex } from "@scure/base";
 import { ROUND_CAP } from "../engine/duel.ts";
-import { K, levelOf } from "../engine/fight.ts";
+import { GEAR, K, levelOf } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
 
 export const MAX_ROUNDS = ROUND_CAP;
 export const MAX_DEPTH = 40;
 export const PRACTICE_ROUNDS = 4;
 
-export interface HeroSide { readonly genome: Uint8Array; readonly level: number }
+export interface HeroSide { readonly genome: Uint8Array; readonly level: number; readonly item?: number }
 export interface WildSide { readonly element: number; readonly depth: number }
 export interface FightLink { readonly seed: Uint8Array; readonly a: HeroSide; readonly b: HeroSide | WildSide; readonly rounds: number }
 export type Field = "seed" | "a" | "b" | "rounds";
@@ -15,11 +15,11 @@ export interface LinkError { readonly field: Field; readonly error: string }
 
 const NUM = "(0|[1-9][0-9]*)";
 const SEED = /^[0-9a-f]{64}$/;
-const HERO = new RegExp(`^([0-9a-f]{64})\\.${NUM}$`);
+const HERO = new RegExp(`^([0-9a-f]{64})\\.${NUM}(?:\\.${NUM})?$`);
 const WILD = new RegExp(`^wild\\.${NUM}\\.${NUM}$`);
 const COUNT = new RegExp(`^${NUM}$`);
 
-const HERO_FORM = `a hero: 64 lowercase hex characters, a dot and a level from 0 to ${K.LEVEL_CAP}`;
+const HERO_FORM = `a hero: 64 lowercase hex characters, a dot and a level from 0 to ${K.LEVEL_CAP}, then optionally a dot and an item from 1 to ${GEAR.length}`;
 const RULES: Record<Field, string> = {
   seed: "64 lowercase hex characters",
   a: HERO_FORM,
@@ -29,7 +29,9 @@ const RULES: Record<Field, string> = {
 
 function hero(text: string): HeroSide | null {
   const m = HERO.exec(text);
-  return m && Number(m[2]) <= K.LEVEL_CAP ? { genome: hex.decode(m[1]!), level: Number(m[2]) } : null;
+  const item = m?.[3] === undefined ? 0 : Number(m[3]);
+  if (!m || Number(m[2]) > K.LEVEL_CAP || (m[3] !== undefined && (item < 1 || item > GEAR.length))) return null;
+  return { genome: hex.decode(m[1]!), level: Number(m[2]), ...(item ? { item } : {}) };
 }
 
 function wild(text: string): WildSide | null {
@@ -60,7 +62,7 @@ export function parseFightLink(route: string): FightLink | LinkError {
   return { seed: hex.decode(read.seed), a, b, rounds };
 }
 
-const side = (s: HeroSide | WildSide) => ("genome" in s ? `${hex.encode(s.genome)}.${s.level}` : `wild.${s.element}.${s.depth}`);
+const side = (s: HeroSide | WildSide) => ("genome" in s ? `${hex.encode(s.genome)}.${s.level}${s.item ? `.${s.item}` : ""}` : `wild.${s.element}.${s.depth}`);
 
 export const fightPath = ({ seed, a, b, rounds }: FightLink): string =>
   `/fight?seed=${hex.encode(seed)}&a=${side(a)}&b=${side(b)}&rounds=${rounds}`;

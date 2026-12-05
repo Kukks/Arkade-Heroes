@@ -17,6 +17,7 @@ export interface PostedOrder {
   readonly length: bigint;
   readonly low: number;
   readonly high: number;
+  readonly item: number;
   readonly expiry: bigint;
   readonly orderSig: Uint8Array;
 }
@@ -37,7 +38,7 @@ export function fromWire(s: Schema, text: string, what: string): RecordData {
 // Each width is the digest's, so a decoded order always fits its digest.
 const Wire = schema(0, "order", [
   F.bytes("module", 32), F.int("serial", 8), F.int("epoch", 2), F.int("nonce", 4), F.int("stake", 8), F.int("death", 1),
-  F.int("length", 4), F.int("low", 4), F.int("high", 4), F.int("expiry", 5), F.bytes("orderSig", 64),
+  F.int("length", 4), F.int("low", 4), F.int("high", 4), F.int("item", 1), F.int("expiry", 5), F.bytes("orderSig", 64),
 ]);
 
 // Read inside functions only: duel.ts will import this file, and a top-level read would run before duel.ts has evaluated.
@@ -46,26 +47,26 @@ const modules = (world: World) => [
   { program: world.deathMatch.pkScript.slice(2), death: 1n, minLength: BigInt(MIN_LENGTH), maxLength: BigInt(MAX_DUEL) },
 ];
 
-export const encodeOrder = (o: PostedOrder): string => toWire(Wire, { ...o, low: BigInt(o.low), high: BigInt(o.high) });
+export const encodeOrder = (o: PostedOrder): string => toWire(Wire, { ...o, low: BigInt(o.low), high: BigInt(o.high), item: BigInt(o.item) });
 
 export function decodeOrder(text: string): PostedOrder {
   const r = fromWire(Wire, text, "order");
   const n = (k: string) => r[k] as bigint;
   return {
     module: r.module as Uint8Array, serial: n("serial"), epoch: n("epoch"), nonce: n("nonce"), stake: n("stake"), death: n("death"),
-    length: n("length"), low: Number(r.low), high: Number(r.high), expiry: n("expiry"), orderSig: r.orderSig as Uint8Array,
+    length: n("length"), low: Number(r.low), high: Number(r.high), item: Number(r.item), expiry: n("expiry"), orderSig: r.orderSig as Uint8Array,
   };
 }
 
 export function postedOf(order: DuelOrder, orderer: Hero): PostedOrder {
   const t = order.terms.terms;
-  if (t.length !== 32 || t.subarray(8).some((b) => b !== 0)) throw new Error("the order's terms are not a rating range");
+  if (t.length !== 32 || t.subarray(9).some((b) => b !== 0)) throw new Error("the order's terms are not a rating range");
   if (order.terms.energy !== 0n) throw new Error("a posted order spends no energy");
   const view = new DataView(t.buffer, t.byteOffset, 8);
   return {
     module: order.terms.module, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: order.nonce,
     stake: order.terms.stake, death: order.terms.death, length: order.terms.length, low: view.getUint32(0, true), high: view.getUint32(4, true),
-    expiry: order.expiry, orderSig: order.orderSig,
+    item: t[8]!, expiry: order.expiry, orderSig: order.orderSig,
   };
 }
 
@@ -89,7 +90,7 @@ export function orderRefusal(world: World, o: PostedOrder, orderer: Hero, now: b
 export function checkOrder(world: World, o: PostedOrder, orderer: Hero, now: bigint): DuelOrder {
   const refused = orderRefusal(world, o, orderer, now);
   if (refused) throw new Error(refused);
-  const terms = { module: o.module, stake: o.stake, death: o.death, energy: 0n, length: o.length, terms: duelTerms(o.low, o.high) };
+  const terms = { module: o.module, stake: o.stake, death: o.death, energy: 0n, length: o.length, terms: duelTerms(o.low, o.high, o.item) };
   const digest = orderDigest({ ...terms, worldId: world.worldId, serial: o.serial, epoch: o.epoch, nonce: o.nonce, expiry: o.expiry });
   if (!schnorr.verify(o.orderSig, digest, orderer.sheet.ownerKey as Uint8Array)) throw new Error("the orderer's owner did not sign this order");
   return { terms, nonce: o.nonce, expiry: o.expiry, digest, orderSig: o.orderSig };

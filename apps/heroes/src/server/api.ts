@@ -5,6 +5,8 @@ import { hex } from "@scure/base";
 import { Sheet, State, encode } from "@arkade/packet-state";
 import { offerFunding, offerNearFloor } from "../world/actions.ts";
 import { decodeDestination } from "../world/card.ts";
+import { kindId } from "../world/forge.ts";
+import { ITEM_FIELDS, NO_ASSET, decodeItemTerms, holds, itemLapsed, itemNearFloor, itemOffer } from "../world/items.ts";
 import { CARRIER } from "../world/kernel.ts";
 import type { Live } from "../world/audit.ts";
 import { coinsAt, type Coin, type Hero } from "../world/ledger.ts";
@@ -12,6 +14,7 @@ import { serializeManifest } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 import { MAX_BODY, boardRoutes, type Boards } from "./boards.ts";
 import type { Graves } from "./graves.ts";
+import type { Items } from "./items.ts";
 import type { Offers } from "./offers.ts";
 
 export interface View {
@@ -37,7 +40,7 @@ export const heroJson = (h: Hero) => ({
 const bad = (c: Context, error: string) => c.json({ error }, 400);
 const ownerOf = (h: Hero) => (h.sheet.ownerKey instanceof Uint8Array ? hex.encode(h.sheet.ownerKey) : "");
 
-export function api(world: World, offers: Offers, view: View, boards?: Boards, graves?: Graves): Hono {
+export function api(world: World, offers: Offers, view: View, boards?: Boards, graves?: Graves, items?: Items): Hono {
   const app = new Hono();
   app.use("*", cors({ origin: "*", exposeHeaders: ["X-Heroes-Stale"] }));
 
@@ -115,6 +118,48 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     if (refused) return c.json({ error: refused }, 503);
     return c.json({ address: f.address, amount: f.amount.toString() });
   });
+
+  if (items) {
+    const { gear, wilds } = world.manifest;
+    const listable = new Set([NO_ASSET, wilds.trophy, ...(gear ? gear.kinds.map((_, i) => kindId(gear, i + 1)) : [])]);
+    app.post("/api/items", bodyLimit({ maxSize: MAX_BODY, onError: (c) => bad(c, `body: over ${MAX_BODY} bytes`) }), async (c) => {
+      let body: unknown;
+      try {
+        body = await c.req.json();
+      } catch {
+        return bad(c, "body: not JSON");
+      }
+      if (typeof body !== "object" || body === null || Array.isArray(body)) return bad(c, "body: not an object");
+      const o: Record<string, unknown> = Object.fromEntries(Object.entries(body));
+      if (Object.keys(o).some((k) => k !== "address" && !(ITEM_FIELDS as readonly string[]).includes(k))) {
+        return bad(c, "body: an unknown field; a registration has the eight terms and address only");
+      }
+      const terms = decodeItemTerms(o);
+      if (typeof terms === "string") return bad(c, terms);
+      if (![terms.giveAsset, terms.wantAsset].every((id) => listable.has(id))) return bad(c, "giveAsset and wantAsset: this world's items or TROPHY, or none");
+      const offer = itemOffer(world, terms);
+      if (o.address !== offer.address) return bad(c, "address: not the item offer these terms make");
+      const now = Math.floor(Date.now() / 1000);
+      if (itemLapsed(terms, now)) return c.json({ error: "this item offer is a minute or less from its notAfter; take it back, then make another" }, 409);
+      const script = hex.encode(offer.pkScript);
+      let paid: Coin[];
+      try {
+        const late = AbortSignal.timeout(OFFER_READ_MS);
+        const coins = await Promise.race([coinsAt(world.manifest.operator, [script], true), new Promise<never>((_, reject) => late.addEventListener("abort", reject))]);
+        paid = coins.filter((x) => x.script === script && !x.isSpent && holds(x, terms));
+      } catch {
+        return c.json({ error: "the operator's coin listing did not answer; try again" }, 503);
+      }
+      if (!paid.length) return c.json({ error: "no unspent coin holding exactly the units these terms give at this item offer's address; pay it, then register" }, 402);
+      if (paid.every((x) => itemNearFloor(x, terms, now))) {
+        return c.json({ error: "the coin at this item offer's address is too near expiry to fill; take it back, then pay again" }, 409);
+      }
+      const refused = items.add(script, terms, paid);
+      if (refused) return c.json({ error: refused }, 503);
+      return c.json({ address: offer.address });
+    });
+    app.get("/api/items", (c) => c.json({ items: items.open(Math.floor(Date.now() / 1000)) }));
+  }
 
   if (boards) boardRoutes(app, boards, (serial) => view.heroes().get(serial));
   if (graves) app.get("/api/graves", (c) => c.json({ graves: graves.list().map(String) }));

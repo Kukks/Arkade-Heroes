@@ -1,0 +1,19 @@
+pragma arkade ^0.2.0;
+
+// `equip` of src/engine/fight.ts. Kept out of fight.ark, which the Wilds artifact embeds verbatim.
+library Gear {
+  // Kinds 1..4: the stat's offset in the block, its percent rise and its flat rise.
+  const bytes TABLE = 0x0204000608000800020c0002;
+
+  function equip(bytes block, int kind) bytes {
+    bytes out = block;
+    if (kind >= 1 && kind <= 4) {
+      bytes g = substr(TABLE, 3 * kind - 3, 3);
+      int at = bytes2uint(left(g, 1));
+      int v = bytes2uint(substr(block, at, 2));
+      int raised = min(65535, v + v * bytes2uint(substr(g, 1, 1)) / 100 + bytes2uint(right(g, 1)));
+      out = left(block, at) + left(int2bytes(raised, 3), 2) + substr(block, at + 2, 23 - at);
+    }
+    return out;
+  }
+}

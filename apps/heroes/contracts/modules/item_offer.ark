@@ -1,0 +1,40 @@
+pragma arkade ^0.2.0;
+
+// A maker's units of one asset, or sats, until filled or cancelled. A fill pays each offer at the output of
+// its own input index, so one payment never settles two offers and two mirrored offers fill each other.
+contract ItemOffer(AssetId giveAsset, int giveAmount, AssetId wantAsset, int wantAmount, int wantValue,
+  pubkey makerKey, bytes32 makerProgram, int notAfter) {
+  @allow(unsigned-spend-path, "filled only by paying the maker at its own index")
+  @allow(output-script-unchecked, "the other input checks its own output")
+  function fill() {
+    require(!tx.proof.has("type"), "not in a proof");
+    require(tx.inputs.length == 2, "two inputs");
+    require(!checkTime(notAfter), "offer expired");
+    int me = this.activeInputIndex;
+    if (giveAmount > 0) {
+      require(tx.inputs[me].assets.length == 1 && tx.inputs[me].assets.lookup(giveAsset) == giveAmount, "holds what it gives");
+    } else {
+      require(tx.inputs[me].assets.length == 0, "gives sats only");
+    }
+    let pay = tx.outputs[me].script;
+    require(pay.version == 1 && pay.program == makerProgram, "paid to the maker");
+    require(tx.outputs[me].value >= wantValue, "the sats asked for");
+    if (wantAmount > 0) {
+      require(tx.outputs[me].assets.length == 1, "the units asked for alone");
+      AssetEntry got = tx.outputs[me].assets[0];
+      require(got.assetId == wantAsset, "the asset asked for");
+      require(got.amount == wantAmount, "the units asked for");
+    } else {
+      require(tx.outputs[me].assets.length == 0, "no units in the payment");
+    }
+  }
+
+  function cancel(signature sig) {
+    require(checkSig(sig, makerKey), "maker");
+  }
+
+  function exit(signature sig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkSig(sig, makerKey));
+  }
+}
