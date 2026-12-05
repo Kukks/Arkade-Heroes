@@ -6,37 +6,38 @@ pragma arkade ^0.2.0;
 // KECCAK-256 XMD), so `pk` is the evmnet group key and `sha256(sig)` is the
 // round's randomness.
 library Drand {
-  const int N = 21888242871839275222246405745257275088696311157297823662689037894645226208583;
+  const bytes N_LE = 0x47fd7cd8168c203c8dca7168916a81975d588181b64550b829a031e1724e6430;
   const int C1 = 4;
-  const int C2 = int(0x183227397098d014dc2822db40c0ac2ecbc0b548b438e5469e10460b6c3e7ea3);
-  const int C3 = int(0x016789af3a83522eb353c98fc6b36d713d5d8d1cc5dffffffa);
-  const int C4 = int(0x10216f7ba065e00de81ac1e7808072c9dd2b2385cd7b438469602eb24829a9bd);
-  const int C5 = 10944121435919637611123202872628637544348155578648911831344518947322613104291;
-  const int INV_EXP = 21888242871839275222246405745257275088696311157297823662689037894645226208581;
-  const int SQRT_EXP = 5472060717959818805561601436314318772174077789324455915672259473661306552146;
+  const bytes C2_LE = 0xa37e3e6c0b46109e46e538b448b5c0cb2eacc040db2228dc14d0987039273218;
+  const bytes C3_LE = 0xfaffffdfc51c8d5d3d716db3c68fc953b32e52833aaf896701;
+  const bytes C4_LE = 0xbda92948b22e606984437bcd85232bddc9728080e7c11ae80de065a07b6f2110;
+  const bytes C5_LE = 0xa37e3e6c0b46109e46e538b448b5c0cb2eacc040db2228dc14d0987039273218;
+  const bytes INV_EXP_LE = 0x45fd7cd8168c203c8dca7168916a81975d588181b64550b829a031e1724e6430;
+  const bytes SQRT_EXP_LE = 0x523f1fb60523084fa3721c5aa45ae065175660a06d11146e0a684cb89c13190c;
 
   private function mapToPoint(int u) ECPoint {
-    int tv1 = u * u % N * C1 % N;
-    int tv2 = (1 + tv1) % N;
-    tv1 = (1 + N - tv1) % N;
-    int tv3 = modExp(tv1 * tv2 % N, INV_EXP, N);
-    int tv5 = u * tv1 % N * tv3 % N * C3 % N;
-    int x1 = (C2 + N - tv5) % N;
-    int x2 = (C2 + tv5) % N;
-    int tv8 = tv2 * tv2 % N * tv3 % N;
-    int x = (1 + C4 * tv8 % N * tv8) % N;
-    int g1 = (x1 * x1 % N * x1 + 3) % N;
-    int g2 = (x2 * x2 % N * x2 + 3) % N;
-    if (modExp(g1, C5, N) == 1) {
+    int n = bytes2uint(N_LE);
+    int tv1 = u * u % n * C1 % n;
+    int tv2 = (1 + tv1) % n;
+    tv1 = (1 + n - tv1) % n;
+    int tv3 = modExp(tv1 * tv2 % n, bytes2uint(INV_EXP_LE), n);
+    int tv5 = u * tv1 % n * tv3 % n * bytes2uint(C3_LE) % n;
+    int x1 = (bytes2uint(C2_LE) + n - tv5) % n;
+    int x2 = (bytes2uint(C2_LE) + tv5) % n;
+    int tv8 = tv2 * tv2 % n * tv3 % n;
+    int x = (1 + bytes2uint(C4_LE) * tv8 % n * tv8) % n;
+    int g1 = (x1 * x1 % n * x1 + 3) % n;
+    int g2 = (x2 * x2 % n * x2 + 3) % n;
+    if (modExp(g1, bytes2uint(C5_LE), n) == 1) {
       x = x1;
-    } else if (modExp(g2, C5, N) == 1) {
+    } else if (modExp(g2, bytes2uint(C5_LE), n) == 1) {
       x = x2;
     }
-    int gx = (x * x % N * x + 3) % N;
-    int y = modExp(gx, SQRT_EXP, N);
-    require(y * y % N == gx);
+    int gx = (x * x % n * x + 3) % n;
+    int y = modExp(gx, bytes2uint(SQRT_EXP_LE), n);
+    require(y * y % n == gx);
     if (u % 2 != y % 2) {
-      y = N - y;
+      y = n - y;
     }
     return ECPoint { x: x, y: y };
   }
@@ -50,20 +51,32 @@ library Drand {
     bytes b2 = digest((b0 ^ b1) + 0x02 + dstPrime, 4);
     bytes b3 = digest((b0 ^ b2) + 0x03 + dstPrime, 4);
     bytes uniform = b1 + b2 + b3;
-    int u0 = bytes2uint(reverseBytes(substr(uniform, 0, 48))) % N;
-    int u1 = bytes2uint(reverseBytes(substr(uniform, 48, 48))) % N;
+    int n = bytes2uint(N_LE);
+    int u0 = bytes2uint(reverseBytes(substr(uniform, 0, 48))) % n;
+    int u1 = bytes2uint(reverseBytes(substr(uniform, 48, 48))) % n;
     ECPoint h = ecAdd(mapToPoint(u0), mapToPoint(u1), 2);
     ECPoint s = ECPoint {
       x: bytes2uint(reverseBytes(substr(sig, 0, 32))),
       y: bytes2uint(reverseBytes(substr(sig, 32, 32))),
     };
     G2Point negG2 = G2Point {
-      xC1: 11559732032986387107991004021392285783925812861821192530917403151452391805634,
-      xC0: 10857046999023057135944570762232829481370756359578518086990519993285655852781,
-      yC1: 17805874995975841540914202342111839520379459829704422454583296818431106115052,
-      yC0: 13392588948715843804641432497768002650278120570034223513918757245338268106653,
+      xC1: bytes2uint(0xc212f3aeb785e49712e7a9353349aaf1255dfb31b7bf60723a480d9293938e19),
+      xC0: bytes2uint(0xedf692d95cbdde46ddda5ef7d422436779445c5e66006a42761e1f12efde0018),
+      yC1: bytes2uint(0xec655a073ab173e6993bbef75d3936dbc724751809acb1cbb3afd188a2c45d27),
+      yC0: bytes2uint(0x9d7f827115c039ef11f72d5c2883afb3cd17b6f335d4a46d3e32a505cdef9b1d),
     };
     require(ecPairing([s, h], [negG2, pk], 2));
+  }
+
+  function verifyKey(bytes key, int round, bytes sig) {
+    require(size(key) == 128, "group key length");
+    G2Point pk = G2Point {
+      xC1: bytes2uint(reverseBytes(substr(key, 0, 32))),
+      xC0: bytes2uint(reverseBytes(substr(key, 32, 32))),
+      yC1: bytes2uint(reverseBytes(substr(key, 64, 32))),
+      yC0: bytes2uint(reverseBytes(substr(key, 96, 32))),
+    };
+    verify(pk, round, sig);
   }
 
   // A round r is scheduled at genesis + (r - 1) * period. The spend is allowed

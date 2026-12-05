@@ -1,11 +1,12 @@
 import { hex } from "@scure/base";
-import { EmulatorPacket, Extension, ExtensionNotFoundError, arkade, type ExtensionPacket, type Transaction } from "@arkade-os/sdk";
+import { EmulatorPacket, Extension, ExtensionNotFoundError, arkade, type EmulatorEntry, type ExtensionPacket, type Transaction } from "@arkade-os/sdk";
 import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
+import laneArtifact from "../../contracts/artifacts/mint_lane.json" with { type: "json" };
 import { GEAR, block, encodeBlock, equip, fight, levelOf } from "../engine/fight.ts";
 import { fightRoundCap } from "./duel.ts";
 import { coin, coinsAt, held, packetsOf, readHero, unitsAt, virtualTx, type Coin, type Hero } from "./ledger.ts";
 import { HUNT_ROUNDS } from "./wilds.ts";
-import { derivedModules, functionHash, servedKind, type Contract, type ModuleKind, type World } from "./world.ts";
+import { assetArg, assetIds, derivedModules, functionHash, moduleAt, program, servedKind, type Contract, type ModuleKind, type World } from "./world.ts";
 
 /** `item` is the kind the module applied, 0 or absent for none. */
 export interface Fighter { readonly genome: Uint8Array; readonly level: number; readonly item?: number }
@@ -24,10 +25,11 @@ export interface Fought {
   readonly rounds: number;
 }
 
-/** What became of a hero with no live coin; `last` is read from the last coin it had. */
+/** What became of a hero with no live coin in this world; `last` is read from the last coin it had here. */
 export type Fate =
   | { readonly kind: "buried"; readonly txid: string; readonly at: number | undefined; readonly last: Hero; readonly by: bigint; readonly fight: Fought }
   | { readonly kind: "retired"; readonly txid: string; readonly at: number | undefined; readonly last: Hero }
+  | { readonly kind: "moved"; readonly txid: string; readonly at: number | undefined; readonly last: Hero }
   | { readonly kind: "lapsed" | "frozen"; readonly last: Hero };
 
 export type Session = "hunt" | "duel" | "deathMatch";
@@ -69,8 +71,7 @@ function leads(world: World, serial: bigint): Map<string, Lead> {
   return m;
 }
 
-/** The function input 0 spent through, which leads every step of this world. */
-function leadOf(table: ReadonlyMap<string, Lead>, tx: Transaction): Lead | undefined {
+function emulatorEntries(tx: Transaction): readonly EmulatorEntry[] {
   let packets: readonly ExtensionPacket[] = [];
   try {
     packets = Extension.fromTx(tx).getPackets();
@@ -78,8 +79,47 @@ function leadOf(table: ReadonlyMap<string, Lead>, tx: Transaction): Lead | undef
     if (!(e instanceof ExtensionNotFoundError)) throw e;
   }
   const p = packets.find((x) => x.type() === EmulatorPacket.PACKET_TYPE);
-  const first = p && EmulatorPacket.fromBytes(p.serialize()).entries.find((e) => e.vin === 0);
+  return p ? EmulatorPacket.fromBytes(p.serialize()).entries : [];
+}
+
+/** The function input 0 spent through, which leads every step of this world. */
+function leadOf(table: ReadonlyMap<string, Lead>, tx: Transaction): Lead | undefined {
+  const first = emulatorEntries(tx).find((e) => e.vin === 0);
   return first && table.get(hex.encode(arkade.arkadeScriptHash(first.script)));
+}
+
+const IMMIGRATE = program(laneArtifact).functions.immigrate!.arkadeScript!.asm;
+
+async function movedFrom(world: World, serial: bigint, end: Coin, tx: Transaction): Promise<boolean> {
+  if (tx.inputsLength !== 2 || tx.outputsLength < 2) return false;
+  const entries = emulatorEntries(tx);
+  const mint = entries.find((e) => e.vin === 0)?.script;
+  const exit = entries.find((e) => e.vin === 1)?.script;
+  const retire = functionHash(world.hero(serial), "retire");
+  if (!mint || !exit || hex.encode(arkade.arkadeScriptHash(exit)) !== hex.encode(retire)) return false;
+
+  // The source need not know the destination's manifest. Match its compiled lane function with just the constructor pushes bound.
+  const ops = arkade.ArkadeScript.decode(mint);
+  if (ops.length !== IMMIGRATE.length) return false;
+  const args: Record<string, arkade.ArkadeParamValue> = {};
+  for (const [i, token] of IMMIGRATE.entries()) {
+    if (typeof token !== "string" || !token.startsWith("$")) continue;
+    const op = ops[i]!;
+    if (typeof op === "string") return false;
+    args[token.slice(1)] = op;
+  }
+  const id = args.worldId;
+  if (!(id instanceof Uint8Array) || id.length !== 32) return false;
+  const hero = assetIds(hex.encode(id)).hero;
+  if (hero === world.assets.hero || unitsAt(tx, hero, 1) !== serial) return false;
+  const src = assetArg(world.assets.hero), dst = assetArg(hero);
+  const script = arkade.resolveAsm(IMMIGRATE, {
+    ...args, srcRetire: retire, "srcHero.txid": src.txid, "srcHero.gidx": src.gidx, "heroAsset.txid": dst.txid, "heroAsset.gidx": dst.gidx,
+  });
+  if (hex.encode(script) !== hex.encode(mint)) return false;
+  const checkpoint = await virtualTx(world.manifest.operator, hex.encode(tx.getInput(1).txid!));
+  const prev = checkpoint.getInput(0);
+  return hex.encode(prev.txid!) === end.txid && prev.index === end.vout;
 }
 
 async function coinsOf(world: World, serial: bigint): Promise<Coin[]> {
@@ -87,7 +127,7 @@ async function coinsOf(world: World, serial: bigint): Promise<Coin[]> {
   return (await coinsAt(world.manifest.operator, [script])).filter((c) => c.script === script && held(c, world.assets.hero) === serial);
 }
 
-/** Spent coins whose spender left the hero no coin: a death or a retirement. */
+/** Spent coins whose spender left the hero no successor in this world. */
 const ends = (coins: readonly Coin[]) => coins.filter((c) => c.isSpent && c.arkTxId !== "" && !coins.some((x) => x.txid === c.arkTxId));
 
 const outputs = (tx: Transaction) => Array.from({ length: tx.outputsLength }, (_, v) => v);
@@ -142,9 +182,12 @@ export async function fateOf(world: World, serial: bigint): Promise<Fate | undef
   // The spender keeps the hero: its new coin is not listed yet.
   if (outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === serial)) return undefined;
   const lead = leadOf(leads(world, serial), tx);
-  if (lead !== "retire" && lead !== "deathMatch.bury") throw new Error(`${txid} spent hero ${serial}'s last coin and is neither a burial nor a retirement`);
+  const moved = lead === undefined && await movedFrom(world, serial, end, tx);
+  if (!moved && lead !== "retire" && lead !== "deathMatch.bury") throw new Error(`${txid} spent hero ${serial}'s last coin by an unknown path`);
   const at = (await coin(url, txid, 0).catch(() => undefined))?.createdAt;
+  if (moved) return { kind: "moved", txid, at, last };
   if (lead === "retire") return { kind: "retired", txid, at, last };
+  if (sessionKind(world, last) !== "deathMatch") throw new Error(`hero ${serial}: this build cannot derive its last death match`);
   const by = last.state.partner as bigint;
   if (!outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === by && hex.encode(tx.getOutput(v).script!) === hex.encode(world.heroScript(by)))) {
     throw new Error(`${txid} does not keep hero ${by}, the partner in hero ${serial}'s records`);
@@ -154,16 +197,16 @@ export async function fateOf(world: World, serial: bigint): Promise<Fate | undef
   return { kind: "buried", txid, at, last, by, fight: fought };
 }
 
-function sessionOf(world: World, h: Hero): Session | undefined {
-  if (((h.state.sessionFlags as bigint) & 1n) === 1n) return "deathMatch";
-  const kind = servedKind(world, h.state.sessionModule as Uint8Array);
-  return kind === "wilds" ? "hunt" : kind === "duel" ? "duel" : undefined;
+function sessionKind(world: World, h: Hero): ModuleKind | undefined {
+  const entry = moduleAt(world, h.state.sessionModule as Uint8Array);
+  if (entry?.contract) return entry.kind;
 }
 
 /** What the step from `before` to `after` ended, if anything. */
 async function outingOf(world: World, lead: Lead | undefined, tx: Transaction, before: Hero, after: Hero): Promise<Ended | undefined> {
   const settled = before.state.mode === Mode.SESSION && after.state.mode === Mode.IDLE;
-  if (lead === "hunt") {
+  const kind = settled ? sessionKind(world, before) : undefined;
+  if (lead === "hunt" && (before.state.mode !== Mode.SESSION || kind === "wilds")) {
     const data = after.roll?.data as Uint8Array | undefined;
     if (!data || after.roll?.stage !== 1n) throw new Error(`${after.coin.txid}: a hunt without its outcome record`);
     return { kind: "hunt", won: data[0] === 1, trophy: BigInt(data[53]!), fight: { seed: data.slice(9, 41), a: fighter(before), b: { element: data[51]!, depth: data[52]! }, rounds: HUNT_ROUNDS } };
@@ -171,8 +214,8 @@ async function outingOf(world: World, lead: Lead | undefined, tx: Transaction, b
   if (lead === "breed" && after.coin.vout < 2) {
     return { kind: "breed", role: after.coin.vout === 0 ? "dam" : "sire", mate: unitsAt(tx, world.assets.hero, 1 - after.coin.vout), egg: unitsAt(tx, world.assets.hero, 2) };
   }
-  if (lead === "abort" && settled) return { kind: "freed", session: sessionOf(world, before) };
-  if (!settled || !lead || !/^(duel|deathMatch)\./.test(lead)) return undefined;
+  if (lead === "abort" && settled) return { kind: "freed", session: kind === "wilds" ? "hunt" : kind };
+  if ((kind !== "duel" && kind !== "deathMatch") || !lead?.startsWith(`${kind}.`)) return undefined;
   const stake = BigInt(before.coin.value) - (before.state.valueFloor as bigint);
   const paid = BigInt(before.coin.value) - BigInt(after.coin.value);
   const challenger = (before.roll?.data as Uint8Array | undefined)?.[0] === 0;
@@ -181,7 +224,7 @@ async function outingOf(world: World, lead: Lead | undefined, tx: Transaction, b
   const how = lead.endsWith(".forfeit") ? "forfeit" : lead === "duel.concede" ? "concession" : "fight";
   // With no stake nothing moves, so the fight, or a forfeit's rule that the challenger wins, says who won.
   const won = lead === "deathMatch.bury" ? true : paid > 0n ? false : stake > 0n ? true : how === "forfeit" ? challenger : how === "fight" ? byFight(fought, challenger, roundCap) : undefined;
-  return { kind: lead.startsWith("deathMatch") ? "deathMatch" : "duel", against: before.state.partner as bigint, stake, how, won, fight: fought };
+  return { kind, against: before.state.partner as bigint, stake, how, won, fight: fought };
 }
 
 /** The hero's latest outings, newest first, from at most `HISTORY_READS` transactions. */

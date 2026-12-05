@@ -5,6 +5,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { hex } from "@scure/base";
 import { Mode, Roll, encode } from "@arkade/packet-state";
 import { listing } from "../../test/listing.ts";
+import { orderEntry } from "./orders.ts";
 import { FIRST_DUEL_ROUND_CAP, bandOf, rating, resolveDuel } from "../engine/duel.ts";
 import { RenewFirst } from "./actions.ts";
 import { block, encodeBlock, equip, levelOf } from "../engine/fight.ts";
@@ -92,7 +93,7 @@ const unheld = (h: Hero, kind: number) => new RegExp(`hero ${h.serial} holds no 
 
 test("an order declares at byte 8 of the terms it signs only an item kind the orderer's coin holds; kind 0 declares none", async () => {
   const orderer = idle(hero(1n, 0, 0n, 0));
-  const order = (w: World, o: Hero, item?: number) => orderDuel(w, o, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n, ...(item === undefined ? {} : { item }) }, signer(1n));
+  const order = (w: World, o: Hero, item?: number) => orderDuel(w, orderEntry(w, w.duel.pkScript.slice(2))!, o, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n, ...(item === undefined ? {} : { item }) }, signer(1n));
   const refused: [World, Hero, number][] = [[geared, orderer, 3], [geared, holding(orderer, 4), 3], [world, holding(orderer, 3), 3], [geared, holding(orderer, 3), 256]];
   for (const [w, o, kind] of refused) await assert.rejects(order(w, o, kind), unheld(orderer, kind));
   const o = await order(geared, holding(orderer, 3), 3);
@@ -105,12 +106,12 @@ test("an order declares at byte 8 of the terms it signs only an item kind the or
 
 test("an acceptance declares at byte 0 of the terms it signs only an item kind the acceptor's coin holds, and is rated with it against the band", async () => {
   const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1), charmed = holding(acceptor, 4);
-  const order = (low: number, high: number) => orderDuel(geared, orderer, { stake: 0n, length: MIN_LENGTH, low, high, expiry: 9n }, signer(1n));
-  const accept = async (a: Hero, item: number, low = 0, high = 0xffff_ffff) => acceptDuel(geared, await order(low, high), orderer, a, 9n, signer(2n), 0n, item);
+  const order = (low: number, high: number) => orderDuel(geared, orderEntry(geared, geared.duel.pkScript.slice(2))!, orderer, { stake: 0n, length: MIN_LENGTH, low, high, expiry: 9n }, signer(1n));
+  const accept = async (a: Hero, item: number, low = 0, high = 0xffff_ffff) => acceptDuel(geared, orderEntry(geared, geared.duel.pkScript.slice(2))!, await order(low, high), orderer, a, 9n, signer(2n), 0n, item);
   await assert.rejects(accept(acceptor, 4), unheld(acceptor, 4));
   await assert.rejects(accept(holding(acceptor, 3), 4), unheld(acceptor, 4));
   const shown = await order(0, 0xffff_ffff);
-  const a = await acceptDuel(geared, shown, orderer, charmed, 9n, signer(2n), 0n, 4);
+  const a = await acceptDuel(geared, orderEntry(geared, geared.duel.pkScript.slice(2))!, shown, orderer, charmed, 9n, signer(2n), 0n, 4);
   assert.deepEqual(a.acceptTerms, Uint8Array.of(4, ...new Uint8Array(31)));
   const over = (acceptTerms: Uint8Array) => K.acceptDigest({
     worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: shown.digest, acceptTerms,
@@ -157,7 +158,7 @@ test("wielded keeps a declared kind only while the declaring hero's own coin hol
 
 test("an order refuses a stake below the dust limit and a length outside the offered range", async () => {
   const orderer = hero(1n, 0, 0n, 0);
-  const order = (stake: bigint, length: number) => orderDuel(world, orderer, { stake, length, low: 0, high: 9, expiry: 1n }, async () => new Uint8Array(64));
+  const order = (stake: bigint, length: number) => orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, orderer, { stake, length, low: 0, high: 9, expiry: 1n }, async () => new Uint8Array(64));
   for (const stake of [1n, K.CARRIER - 1n, -1n]) await assert.rejects(order(stake, MIN_LENGTH), /a stake is 0 or at least 330/);
   for (const length of [MIN_LENGTH - 1, MAX_DUEL + 1]) await assert.rejects(order(0n, length), /a duel lasts/);
   const o = await order(K.CARRIER, MAX_DUEL);
@@ -170,20 +171,20 @@ test("an acceptance refuses an acceptor outside the challenger's band", async ()
   const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(0n)));
   const sign = async () => new Uint8Array(64);
   const accept = async (low: number, high: number) =>
-    acceptDuel(world, await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low, high, expiry: 1n }, signer(1n)), orderer, acceptor, 1n, sign, 0n);
-  await assert.rejects(accept(r + 1, r + 1), /outside the challenger's band/);
+    acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, await orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, orderer, { stake: 0n, length: MIN_LENGTH, low, high, expiry: 1n }, signer(1n)), orderer, acceptor, 1n, sign, 0n);
+  await assert.rejects(accept(r + 1, r + 1), /duel\.1: the acceptor is outside the challenger's band/);
   await assert.rejects(accept(0, r - 1), /outside the challenger's band/);
   assert.deepEqual((await accept(r, r)).acceptTerms, new Uint8Array(32));
 });
 
 test("an acceptance signs the digest of the terms it checked, and only for an order its orderer signed over them", async () => {
   const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1);
-  const shown = await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
+  const shown = await orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
   const hidden = K.orderDigest({
     ...shown.terms, module: new Uint8Array(32).fill(7), stake: 1_000n, death: 1n,
     worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: shown.nonce, expiry: shown.expiry,
   });
-  const accept = (o: DuelOrder) => acceptDuel(world, o, orderer, acceptor, 9n, signer(2n), 0n);
+  const accept = (o: DuelOrder) => acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, o, orderer, acceptor, 9n, signer(2n), 0n);
   await assert.rejects(accept({ ...shown, digest: hidden, orderSig: await signer(1n)(hidden) }), /the orderer's owner did not sign this order/);
   await assert.rejects(accept({ ...shown, orderSig: await signer(2n)(shown.digest) }), /the orderer's owner did not sign this order/);
   const a = await accept({ ...shown, digest: hidden });
@@ -197,11 +198,11 @@ test("an acceptance signs the digest of the terms it checked, and only for an or
 
 test("an acceptance refuses a signed order whose terms orderDuel would not build: entry energy, death, another module, a dust stake, a length out of range", async () => {
   const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1);
-  const base = (await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n))).terms;
+  const base = (await orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n))).terms;
   const accept = async (change: Partial<K.SessionTerms>) => {
     const terms = { ...base, ...change };
     const digest = K.orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: 5n, expiry: 9n });
-    return acceptDuel(world, { terms, nonce: 5n, expiry: 9n, digest, orderSig: await signer(1n)(digest) }, orderer, acceptor, 9n, signer(2n), 0n);
+    return acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, { terms, nonce: 5n, expiry: 9n, digest, orderSig: await signer(1n)(digest) }, orderer, acceptor, 9n, signer(2n), 0n);
   };
   const refused: [Partial<K.SessionTerms>, RegExp][] = [
     [{ energy: 1n }, /spends no energy/],
@@ -219,8 +220,8 @@ test("an acceptance refuses a signed order whose terms orderDuel would not build
 
 test("an acceptance refuses what checkOrder refuses: an orderer not idle, a nonce other than its next, an order at its expiry", async () => {
   const busy = hero(1n, 0, 0n, 0), orderer = idle(busy), acceptor = hero(2n, 1, 0n, 1);
-  const order = await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
-  const accept = (o: Hero, now: bigint) => acceptDuel(world, order, o, acceptor, 9n, signer(2n), now);
+  const order = await orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
+  const accept = (o: Hero, now: bigint) => acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, order, o, acceptor, 9n, signer(2n), now);
   await assert.rejects(accept(busy, 0n), /the orderer is not idle/);
   await assert.rejects(accept({ ...orderer, state: { ...orderer.state, sessionNonce: 5n } }, 0n), /nonce is not the orderer's next session nonce/);
   await assert.rejects(accept(orderer, 9n), /the order expired/);
@@ -231,10 +232,10 @@ test("an order and an acceptance refuse a hero whose coin ends before the latest
   const orderer = idle(hero(1n, 0, 0n, 0)), acceptor = hero(2n, 1, 0n, 1);
   const lasting = (h: Hero, end: bigint, by = 0): Hero => ({ ...h, coin: { ...h.coin, expiresAt: Number(end + BigInt(MIN_LENGTH) + K.MAX_SESSION) + 43_200 + by } });
   const refused = (h: Hero) => (e: unknown) => e instanceof RenewFirst && e.serial === h.serial;
-  const order = (o: Hero) => orderDuel(world, o, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
+  const order = (o: Hero) => orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, o, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: 9n }, signer(1n));
   await assert.rejects(order(lasting(orderer, 9n, -1)), refused(orderer));
   const o = await order(lasting(orderer, 9n));
-  const accept = (or: Hero, ac: Hero, notAfter: bigint) => acceptDuel(world, o, or, ac, notAfter, signer(2n), 0n);
+  const accept = (or: Hero, ac: Hero, notAfter: bigint) => acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, o, or, ac, notAfter, signer(2n), 0n);
   await assert.rejects(accept(orderer, lasting(acceptor, 5n, -1), 5n), refused(acceptor));
   await assert.rejects(accept(lasting(orderer, 9n, -1), acceptor, 9n), refused(orderer));
   await accept(lasting(orderer, 5n), lasting(acceptor, 5n), 5n);

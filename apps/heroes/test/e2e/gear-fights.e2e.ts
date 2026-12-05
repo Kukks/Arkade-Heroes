@@ -7,6 +7,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
+import { orderEntry } from "../../src/world/orders.ts";
 import { duelRound, rating } from "../../src/engine/duel.ts";
 import { block, encodeBlock, equip, levelOf } from "../../src/engine/fight.ts";
 import * as A from "../../src/world/actions.ts";
@@ -163,8 +164,8 @@ test("held items change duels and death matches through the operator, and an ite
     assert.deepEqual(written, pair.map((h, i) => equipped(h, kinds[i]!)));
   };
 
-  const order = await D.orderDuel(world, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n, item: BOOTS }, signerOf(h1));
-  let pair = await engaged(D.engageDuel(world, h1, h2, order, await D.acceptDuel(world, order, h1, h2, now() + 600n, signerOf(h2), undefined, CHARM), now() - 1n));
+  const order = await D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n, item: BOOTS }, signerOf(h1));
+  let pair = await engaged(D.engageDuel(world, h1, h2, order, await D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, order, h1, h2, now() + 600n, signerOf(h2), undefined, CHARM), now() - 1n));
   const duel = await drive(false, pair);
   const geared: [number, number] = [BOOTS, CHARM];
   assert.deepEqual(D.wielded(world, pair, duel.stages[0]!.rolls), geared);
@@ -173,9 +174,9 @@ test("held items change duels and death matches through the operator, and an ite
   [h1, h2] = duel.heroes!;
 
   // Each hero declares an item it does not hold: the acceptor the kind the challenger holds, which the builder refuses to sign.
-  const plain = await D.orderDuel(world, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(h1));
-  await assert.rejects(D.acceptDuel(world, plain, h1, h2, now() + 600n, signerOf(h2), undefined, BOOTS), new RegExp(`hero ${h2.serial} holds no item of kind ${BOOTS}`));
-  await assert.rejects(D.orderDuel(world, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n, item: BLADE }, signerOf(h1)), /holds no item of kind 1/);
+  const plain = await D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(h1));
+  await assert.rejects(D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, plain, h1, h2, now() + 600n, signerOf(h2), undefined, BOOTS), new RegExp(`hero ${h2.serial} holds no item of kind ${BOOTS}`));
+  await assert.rejects(D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n, item: BLADE }, signerOf(h1)), /holds no item of kind 1/);
   pair = await engaged(D.engageDuel(world, h1, h2, plain, await acceptedByHand(plain.digest, h1, h2, BOOTS), now() - 1n));
   const entry = await D.rollsOf(world, pair);
   assert.deepEqual(D.wielded(world, pair, entry), [0, 0]);
@@ -192,8 +193,8 @@ test("held items change duels and death matches through the operator, and an ite
 
   // The acceptor's item lifts its rating out of a band its bare rating fills, so the session can only forfeit.
   const r = rating(blockOf(h2));
-  const narrow = await D.orderDuel(world, h1, { stake: 0n, length: D.MIN_LENGTH, low: r, high: r, expiry: now() + 600n }, signerOf(h1));
-  await assert.rejects(D.acceptDuel(world, narrow, h1, h2, now() + 600n, signerOf(h2), undefined, CHARM), /outside the challenger's band/);
+  const narrow = await D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, h1, { stake: 0n, length: D.MIN_LENGTH, low: r, high: r, expiry: now() + 600n }, signerOf(h1));
+  await assert.rejects(D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, narrow, h1, h2, now() + 600n, signerOf(h2), undefined, CHARM), /outside the challenger's band/);
   pair = await engaged(D.engageDuel(world, h1, h2, narrow, await acceptedByHand(narrow.digest, h1, h2, CHARM), now() - 1n));
   const narrowRolls = await D.rollsOf(world, pair);
   const c = D.challengerOf(pair);
@@ -206,8 +207,8 @@ test("held items change duels and death matches through the operator, and an ite
   [h1, h2] = [await readHero(world, await listed(forfeited.arkTxid, 1)), await readHero(world, await listed(forfeited.arkTxid, 2))];
   assert.ok([h1, h2].every((h) => h.state.mode === Mode.IDLE));
 
-  const dmOrder = await DM.orderDeathMatch(world, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n, item: BOOTS }, signerOf(h1));
-  const dmPair = await engaged(DM.engageDeathMatch(world, h1, h2, dmOrder, await DM.acceptDeathMatch(world, dmOrder, h1, h2, now() + 600n, signerOf(h2), undefined, CHARM), now() - 2n));
+  const dmOrder = await DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, h1, { stake: 0n, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n, item: BOOTS }, signerOf(h1));
+  const dmPair = await engaged(DM.engageDeathMatch(world, h1, h2, dmOrder, await DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, dmOrder, h1, h2, now() + 600n, signerOf(h2), undefined, CHARM), now() - 2n));
   const match = await drive(true, dmPair);
   assert.deepEqual(D.wielded(world, dmPair, match.stages[0]!.rolls), geared);
   stageOne("death match", dmPair, match.stages[1]!.rolls, geared);

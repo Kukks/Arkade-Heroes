@@ -5,18 +5,20 @@ import type { Spend } from "./actions.ts";
 import { MAX_DUEL, POOL_COINS, POOL_SATS } from "./duel.ts";
 import { FORGE_COINS, FORGE_SATS } from "./forge.ts";
 import { CARRIER } from "./kernel.ts";
-import { coin, type Coin } from "./ledger.ts";
-import { GEAR_KINDS, validateBreedPrice, validatePoolWindow, validateRenewWindow, validateStockWindow, type GearKind, type GearSection, type Manifest, type ModulePool, type WildsSection } from "./manifest.ts";
+import { coin, coinsAt, held, type Coin } from "./ledger.ts";
+import { GEAR_KINDS, validateBreedPrice, validatePoolWindow, validateRenewWindow, validateStockWindow, type GearKind, type GearSection, type Manifest, type ModuleEntry, type ModuleListing, type ModulePool, type WildsSection } from "./manifest.ts";
 import { SIG, spend, type Signer } from "./tx.ts";
-import { MAX_HUNT } from "./wilds.ts";
-import { connect, forgeContract, instantiate, openWorld, programsOf, served, type Deps, type ModuleKind, type World } from "./world.ts";
+import { MAX_HUNT, stockTrophy } from "./wilds.ts";
+import { connect, deriveListing, derivedModules, forgeContract, instantiate, openWorld, programsOf, sourceOf, type Deps, type Derived, type ModuleKind, type World } from "./world.ts";
 
 export interface LanePlan {
+  readonly id?: bigint;
   readonly seqSupply: bigint;
   readonly gen0: bigint;
   readonly treasury: Uint8Array;
   readonly price: bigint;
   readonly breedPrice?: bigint;
+  readonly source?: Manifest;
 }
 
 export const VAULT_SATS = 2_000n;
@@ -92,11 +94,14 @@ export async function issueGear(deps: Deps, wallet: Wallet, publisher: Uint8Arra
  */
 export async function planManifest(deps: Deps, operator: string, genesis: string, publisher: Uint8Array, lanes: readonly LanePlan[], renewWindow: number, wilds: WildsSection, poolWindow = renewWindow + MAX_DUEL + 3_600, deathMatchWindow = poolWindow, gear?: GearPlan, pools: Readonly<Record<ModuleKind, ModulePool>> = POOLS): Promise<Manifest> {
   const info = await deps.operator.getInfo();
+  const sources = [...new Map(lanes.flatMap((l) => l.source ? [[l.source.genesis, l.source] as const] : [])).values()];
+  const committed = new Map(await Promise.all(sources.map(async (m) => [m.genesis, sourceOf(await instantiate(m, deps))] as const)));
   const base: Manifest = {
     network: info.network, operator, signer: info.signerPubkey, genesis, publisher: hex.encode(publisher), renewWindow,
     lanes: lanes.map((l, i) => ({
-      id: BigInt(i), seqSupply: l.seqSupply, treasury: hex.encode(l.treasury), price: l.price, script: "",
+      id: l.id ?? BigInt(i), seqSupply: l.seqSupply, treasury: hex.encode(l.treasury), price: l.price, script: "",
       breedPrice: validateBreedPrice(l.breedPrice ?? BREED_PRICE),
+      ...(l.source && { source: committed.get(l.source.genesis)! }),
     })),
     wilds,
     duel: { poolWindow: validatePoolWindow(poolWindow, renewWindow), roundCap: FIRST_DUEL_ROUND_CAP },
@@ -107,7 +112,8 @@ export async function planManifest(deps: Deps, operator: string, genesis: string
   return {
     ...base, lanes: base.lanes.map((l) => ({ ...l, script: hex.encode(world.lane(l.id).pkScript) })),
     ...(gear && world.forge && { gear: { ...gear, script: hex.encode(world.forge.pkScript) } }),
-    modules: served(world).map(({ id, kind, artifact, codeHash, args, script, status }) => ({ id, kind, artifact, codeHash, args, script, pool: pools[kind], status })),
+    modules: derivedModules(world).map(({ id, kind, artifact, codeHash, args, script, status }) => ({ id, kind, artifact, codeHash, args, script, pool: pools[kind], status })),
+    ...(sources.length && { sources }),
   };
 }
 
@@ -152,17 +158,52 @@ export async function issueTrophy(operator: string, wallet: Wallet, units: bigin
 /** One coin at the Wilds script per stock coin, each with `sats` and `trophy` units; returns them once listed. */
 export async function fundStock(world: World, wallet: Wallet, plan: StockPlan): Promise<Coin[]> {
   checkStock(plan);
-  const { address } = world.wilds;
-  const assets = [{ assetId: world.manifest.wilds.trophy, amount: plan.trophy }];
-  const recipients = Array.from({ length: plan.coins }, () => ({ address, amount: Number(plan.sats), assets }));
-  const [first, ...rest] = recipients;
-  if (!first) throw new Error("no stock coins to fund");
-  // ponytail: one transaction funds every stock coin, so the operator's transaction weight caps the count; split the sends for a larger stock.
-  const txid = await wallet.send({ recipients: [first, ...rest] });
-  const coins = await Promise.all(recipients.map((_, vout) => coin(world.manifest.operator, txid, vout)));
-  const script = hex.encode(world.wilds.pkScript);
-  if (coins.some((c) => c.script !== script)) throw new Error(`${txid}: a stock output is not at the Wilds script`);
-  return coins;
+  if (!plan.coins) throw new Error("no stock coins to fund");
+  return fundPool(world.manifest.operator, wallet, world.wilds, plan, "wilds.1", world.manifest.wilds.trophy);
+}
+
+function checkPool(pool: ModulePool, id: string, least = CARRIER): void {
+  if (!Number.isSafeInteger(pool.coins) || pool.coins < 0) throw new RangeError(`${id}: invalid pool coin count`);
+  if (pool.coins === 0) return;
+  if (pool.sats < least || pool.sats * BigInt(pool.coins) > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError(`${id}: invalid pool sats, expected at least ${least} per coin within the wallet's amount range`);
+  }
+}
+
+async function fundPool(url: string, wallet: Wallet, contract: Derived["contract"], pool: ModulePool, id: string, trophyId?: string, reuse = false): Promise<Coin[]> {
+  const units = pool.trophy ?? 0n;
+  checkPool(pool, id, trophyId ? stockSats(units) : CARRIER);
+  if (!pool.coins) return [];
+  const script = hex.encode(contract.pkScript), amount = Number(pool.sats);
+  const assets = trophyId && units > 0n ? [{ assetId: trophyId, amount: units }] : [];
+  const matches = (c: Coin) => !c.isSpent && c.script === script && c.value === amount && c.assets.length === assets.length
+    && assets.every((a) => held(c, a.assetId) === a.amount);
+  const existing = reuse ? (await coinsAt(url, [script], true)).filter(matches) : [];
+  const count = pool.coins - existing.length;
+  if (count <= 0) return existing.slice(0, pool.coins);
+  const recipient = { address: contract.address, amount, assets };
+  const recipients: [typeof recipient, ...(typeof recipient)[]] = [recipient, ...Array.from({ length: count - 1 }, () => recipient)];
+  const txid = await wallet.send({ recipients });
+  const coins = await Promise.all(recipients.map((_, vout) => coin(url, txid, vout)));
+  if (!coins.every(matches)) throw new Error(`${id}: the pool outputs of ${txid} do not match its plan`);
+  return [...existing, ...coins];
+}
+
+async function fundModule(world: World, wallet: Wallet, entry: Derived, reuse = false): Promise<void> {
+  if (entry.status === "closed" || !entry.pool) return;
+  const trophy = entry.kind === "wilds" ? stockTrophy(entry) : undefined;
+  if (!trophy && entry.pool.trophy !== undefined) throw new Error(`${entry.id}: this pool does not hold TROPHY`);
+  await fundPool(world.manifest.operator, wallet, entry.contract, entry.pool, entry.id, trophy, reuse);
+}
+
+export async function listModule(world: World, wallet: Wallet, plan: ModuleListing, stage?: (manifest: Manifest) => Promise<void>): Promise<Manifest> {
+  const entry = deriveListing(world, plan);
+  const { id, kind, artifact, codeHash, args, script, pool, status } = entry;
+  const listed: ModuleEntry = { id, kind, artifact, codeHash, args, script, pool, status };
+  const manifest = { ...world.manifest, modules: [...world.manifest.modules ?? [], listed] };
+  await stage?.(manifest);
+  await fundModule(world, wallet, entry, true);
+  return manifest;
 }
 
 /** Genesis, each vault bound to its lane, TROPHY issued, with `gear` the catalog issued onto the Forge coins, the stock and the Duel and DeathMatch pools funded; returns once the indexer lists every coin. */
@@ -176,35 +217,24 @@ export async function createWorld(deps: Deps, o: {
   validateRenewWindow(o.renewWindow);
   const stock = checkStock({ ...STOCK, sats: stockSats(o.stock?.trophy ?? STOCK.trophy), ...o.stock });
   const stockWindow = validateStockWindow(o.stockWindow ?? o.renewWindow + 2 * MAX_HUNT, o.renewWindow);
+  const pools = {
+    wilds: stock,
+    duel: { coins: o.duel?.coins ?? POOL_COINS, sats: o.duel?.sats ?? POOL_SATS },
+    deathMatch: { coins: o.deathMatch?.coins ?? POOL_COINS, sats: o.deathMatch?.sats ?? POOL_SATS },
+  };
+  for (const [kind, pool] of Object.entries(pools)) checkPool(pool, `${kind}.1`);
   const genesis = await issueGenesis(deps, o.wallet, o.publisher.key, o.lanes);
   await coin(o.operator, genesis, o.lanes.length);
   const trophy = await issueTrophy(o.operator, o.wallet, stock.trophy * BigInt(stock.coins));
   const gear = o.gear && (await issueGear(deps, o.wallet, o.publisher.key, trophy, o.gear.kinds));
   if (gear) await coin(o.operator, gear.txid, FORGE_COINS);
-  const pools = {
-    wilds: { coins: stock.coins, sats: stock.sats, trophy: stock.trophy },
-    duel: { coins: o.duel?.coins ?? POOL_COINS, sats: o.duel?.sats ?? POOL_SATS },
-    deathMatch: { coins: o.deathMatch?.coins ?? POOL_COINS, sats: o.deathMatch?.sats ?? POOL_SATS },
-  };
   const manifest = await planManifest(deps, o.operator, genesis, o.publisher.key, o.lanes, o.renewWindow, { trophy, stockWindow }, o.duel?.poolWindow, o.deathMatch?.poolWindow, gear, pools);
   const world = await openWorld(manifest, deps);
-  for (const l of manifest.lanes) {
-    const vault = await coin(o.operator, genesis, Number(l.id));
+  for (const [vout, l] of manifest.lanes.entries()) {
+    const vault = await coin(o.operator, genesis, vout);
     const { legs, spec } = bindVault(world, vault, world.lane(l.id).pkScript, o.publisher.sign);
     await coin(o.operator, (await spend(world, legs, spec)).arkTxid, 0);
   }
-  await fundStock(world, o.wallet, stock);
-  const coins = pools.duel.coins;
-  if (coins > 0) {
-    const pool = { address: world.duel.address, amount: Number(pools.duel.sats) };
-    const txid = await o.wallet.send(pool, ...Array.from({ length: coins - 1 }, () => pool));
-    for (let vout = 0; vout < coins; vout++) await coin(o.operator, txid, vout);
-  }
-  const matchCoins = pools.deathMatch.coins;
-  if (matchCoins > 0) {
-    const pool = { address: world.deathMatch.address, amount: Number(pools.deathMatch.sats) };
-    const txid = await o.wallet.send(pool, ...Array.from({ length: matchCoins - 1 }, () => pool));
-    for (let vout = 0; vout < matchCoins; vout++) await coin(o.operator, txid, vout);
-  }
+  for (const entry of derivedModules(world)) await fundModule(world, o.wallet, entry);
   return manifest;
 }

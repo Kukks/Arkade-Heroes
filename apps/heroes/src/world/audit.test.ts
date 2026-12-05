@@ -7,7 +7,7 @@ import { p2tr } from "./address.ts";
 import { audit, isStray, liveCheck } from "./audit.ts";
 import { CATALOG, planManifest, type LanePlan } from "./genesis.ts";
 import { LANE_STRIDE } from "./kernel.ts";
-import { connect, forgeContract, openWorld, programsOf, type Deps, type World } from "./world.ts";
+import { connect, forgeContract, moduleMap, openWorld, programsOf, type Deps, type World } from "./world.ts";
 import { bindKey, signBind } from "../../test/bind-signature.ts";
 
 const operator = "http://operator";
@@ -139,8 +139,9 @@ function serve(t: TestContext, f: Fixture, binds: readonly Bind[], o: { flags?: 
       const tx = txs.get(id);
       return tx ? Response.json({ txs: [base64.encode(tx.toPSBT())] }) : new Response("not found", { status: 404 });
     }
-    const q = u.searchParams, outpoints = q.getAll("outpoints"), assetId = q.get("assetIds");
+    const q = u.searchParams, outpoints = q.getAll("outpoints"), scripts = q.getAll("scripts"), assetId = q.get("assetIds");
     const vtxos = outpoints.length ? all.filter((r) => outpoints.includes(at(r)))
+      : scripts.length ? all.filter((r) => scripts.includes(r.script) && listedBy(q)(r))
       : all.filter((r) => (r.assets ?? []).some((a) => a.assetId === assetId) && listedBy(q)(r));
     asked.rows += vtxos.length;
     return Response.json({ vtxos });
@@ -161,6 +162,21 @@ test("the audit passes a world whose vaults are bound to its lanes, reading each
   await audit(f.world);
   for (const tx of binds.flatMap((b) => [b.tx, b.checkpoint])) assert.ok(asked.includes(`/v1/indexer/virtualTx/${tx.id}`), tx.id);
 });
+
+for (const overlap of ["HERO asset", "world id", "serial range"]) {
+  test(`check 8 refuses a source with an overlapping ${overlap}`, async (t) => {
+    const f = await genesis([plan(10n)]);
+    const other = { ...plan(10n), id: overlap === "serial range" ? 0n : 2n };
+    const { world: source } = await genesis([other], { nonce: 39 });
+    const sources = [{
+      ...source,
+      assets: overlap === "HERO asset" ? { ...source.assets, hero: f.world.assets.hero } : source.assets,
+      worldId: overlap === "world id" ? f.world.worldId : source.worldId,
+    }];
+    const world = { ...f.world, sources };
+    await refused(t, f, toLanes(f), new RegExp(`audit failed: 8 .*: .*${overlap}`), world);
+  });
+}
 
 test("check 3 fails a vault bound to a key that is no lane, whatever the indexer reports", async (t) => {
   const f = await genesis([plan(1000n)]);
@@ -316,15 +332,27 @@ const laneAt = (binds: readonly Bind[], v: number) => `${binds[v]!.tx.id}:0`;
 const forgeAt = (f: Fixture, vout: number) => `${f.gear!.id}:${vout}`;
 const notLocated = (why: RegExp) => (e: unknown) => why.test(String(e)) && !isStray(e);
 
+test("open modules with no live coins are reported by id while a swept coin still counts", async (t) => {
+  const f = await genesis([plan(1000n)]);
+  const [wilds, duel, deathMatch] = [...f.world.modules.values()];
+  const unknown = { ...duel!, id: "future.1", kind: "future", artifact: "future", script: "5120" + "19".repeat(32), contract: undefined };
+  const world = { ...f.world, modules: moduleMap([wilds!, duel!, { ...deathMatch!, status: "closed" }, unknown]) };
+  serve(t, f, toLanes(f), { more: [
+    row("19".repeat(32), 0, wilds!.script, { isSwept: true }),
+    row("19".repeat(32), 1, duel!.script, { isSpent: true }),
+  ] });
+  assert.deepEqual((await liveCheck(world)).emptyModules, new Set(["duel.1", "future.1"]));
+});
+
 test("the live check reads the control assets' live and swept coins only, never the 1,000 spent ones each has had, and neither does an audit with every unit live", async (t) => {
   const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
   const binds = toLanes(f);
   const asked = serve(t, f, binds, { spent: 1_000 });
   const live = await liveCheck(f.world);
   assert.deepEqual([live.closed, live.closedForge, live.seen], [new Set(), new Set(), [laneAt(binds, 0), laneAt(binds, 1), forgeAt(f, 0), forgeAt(f, 1)]]);
-  assert.deepEqual([listings(asked).length, asked.rows], [2, 4]);
+  assert.deepEqual([listings(asked).length, asked.rows], [3, 4]);
   await audit(f.world);
-  assert.deepEqual([listings(asked).length, asked.rows], [6, 10]);
+  assert.deepEqual([listings(asked).length, asked.rows], [8, 10]);
 });
 
 test("a lane whose coin can no longer be spent or renewed is closed once its unit is located there: from a hint at one row more, or, where the caller allows it, among every coin that ever held HERO_CTRL", async (t) => {
@@ -334,11 +362,11 @@ test("a lane whose coin can no longer be spent or renewed is closed once its uni
   const hinted = await liveCheck(f.world, [laneAt(binds, 1)]);
   assert.deepEqual([hinted.closed, hinted.seen], [new Set([1n]), [laneAt(binds, 0), laneAt(binds, 1), forgeAt(f, 0), forgeAt(f, 1)]]);
   // A missing unit adds the pending listing, which answers with no row here.
-  assert.deepEqual([listings(asked).length, asked.rows], [4, 4]);
+  assert.deepEqual([listings(asked).length, asked.rows], [5, 4]);
   await assert.rejects(liveCheck(f.world), notLocated(/audit failed: 4 .*: lane 1's unit is in no unspent coin listed$/));
-  assert.deepEqual([listings(asked).length, asked.rows], [7, 7]);
+  assert.deepEqual([listings(asked).length, asked.rows], [8, 7]);
   assert.deepEqual((await liveCheck(f.world, [], true)).closed, new Set([1n]));
-  assert.deepEqual([listings(asked).length, asked.rows], [11, 7 + 3 + 1_002]);
+  assert.deepEqual([listings(asked).length, asked.rows], [13, 7 + 3 + 1_002]);
 });
 
 test("a lane whose unit is mid-spend, its coin spent and the next one not listed yet, fails check 4 as before, and not as out of place", async (t) => {
@@ -460,5 +488,6 @@ test("a hint naming a wrong coin changes no verdict, and at most a lane and Forg
   assert.deepEqual((await liveCheck(f.world, [...wrong, laneAt(binds, 1)])).closed, new Set([1n]));
   const junk = Array.from({ length: 10 }, (_, i) => i.toString(16).padStart(64, "a") + ":0");
   await assert.rejects(liveCheck(f.world, [...junk, laneAt(binds, 1)]), lost);
-  assert.equal(new URLSearchParams(asked.at(-1)!.split("?")[1]).getAll("outpoints").length, 4);
+  const outpoints = asked.map((query) => new URLSearchParams(query.split("?")[1]).getAll("outpoints"));
+  assert.equal(outpoints.findLast((listed) => listed.length)?.length, 4);
 });

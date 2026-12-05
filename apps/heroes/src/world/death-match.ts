@@ -6,12 +6,12 @@ import { duelRound } from "../engine/duel.ts";
 import { decodeBlock, decodeState, encodeState, fight, type Side } from "../engine/fight.ts";
 import { checkEntryLife, engage, moduleStep, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
-import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, bandOfTerms, beaconAt, carried, challengerOf, checkItem, duelTerms, inBand, lifeOf, revealed, rollsOf, usableDuelCoin, wielded, type DuelAcceptance, type Pair, type Step } from "./duel.ts";
+import { RUN_ROUNDS, beaconAt, carried, challengerOf, checkItem, duelTerms, inBand, lifeOf, revealed, rollsOf, usableDuelCoin, wielded, type DuelAcceptance, type Pair, type Step } from "./duel.ts";
 import { CARRIER, absorbed, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, readHero, type Coin, type Hero } from "./ledger.ts";
-import { checkOrder, postedOf } from "./orders.ts";
+import { checkOrder, orderChecks, orderRules, postedOf, requireOrderEntry } from "./orders.ts";
 import { spend, type Signer } from "./tx.ts";
-import { moduleAt, type Contract, type World } from "./world.ts";
+import { moduleAt, type Contract, type Derived, type World } from "./world.ts";
 
 export const BAG_KINDS = 6;
 
@@ -23,17 +23,7 @@ export interface DeathMatchOrder {
   readonly orderSig: Uint8Array;
 }
 
-const program = (world: World) => world.deathMatch.pkScript.slice(2);
 const bytes = (v: unknown) => v as Uint8Array;
-
-function checkTerms(world: World, t: SessionTerms) {
-  if (hex.encode(t.module) !== hex.encode(program(world))) throw new Error("not a death match of this world");
-  if (t.death !== 1n) throw new Error("a death match is signed with death");
-  if (t.energy !== 0n) throw new Error("a death match spends no energy");
-  if (t.stake < 0n || (t.stake > 0n && t.stake < CARRIER)) throw new RangeError(`a stake is 0 or at least ${CARRIER} sats`);
-  if (t.length < BigInt(MIN_LENGTH) || t.length > BigInt(MAX_DUEL)) throw new RangeError(`a death match lasts ${MIN_LENGTH}..${MAX_DUEL} s`);
-  bandOfTerms(t.terms);
-}
 
 function buriable(world: World, h: Hero) {
   if (h.coin.assets.filter((a) => a.assetId !== world.assets.hero).length > BAG_KINDS) throw new Error(`hero ${h.serial} holds more than ${BAG_KINDS} bag kinds`);
@@ -42,33 +32,40 @@ function buriable(world: World, h: Hero) {
 const digestOf = (world: World, orderer: Hero, o: Pick<DeathMatchOrder, "terms" | "nonce" | "expiry">) =>
   orderDigest({ ...o.terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce: o.nonce, expiry: o.expiry });
 
-export async function orderDeathMatch(world: World, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, sign: Signer): Promise<DeathMatchOrder> {
-  const terms = { module: program(world), stake: o.stake, death: 1n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high, o.item) };
-  checkTerms(world, terms);
-  buriable(world, orderer);
-  checkEntryLife(world, orderer, o.expiry + terms.length);
-  checkItem(world, orderer, o.item ?? 0);
-  const order = { terms, nonce: (orderer.state.sessionNonce as bigint) + 1n, expiry: o.expiry };
-  const digest = digestOf(world, orderer, order);
-  return { ...order, digest, orderSig: await sign(digest) };
+export async function orderDeathMatch(world: World, chosen: Derived, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, sign: Signer): Promise<DeathMatchOrder> {
+  const entry = requireOrderEntry(world, chosen, "deathMatch", "post");
+  const signed = orderChecks(entry, () => {
+    const { program, death, minLength, maxLength } = orderRules(entry);
+    if (!Number.isSafeInteger(o.length) || o.length < minLength || o.length > maxLength) throw new RangeError(`a death match lasts ${minLength}..${maxLength} s`);
+    if (o.stake < 0n || (o.stake > 0n && o.stake < CARRIER)) throw new RangeError(`a stake is 0 or at least ${CARRIER} sats`);
+    const terms = { module: program, stake: o.stake, death, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high, o.item) };
+    buriable(world, orderer);
+    checkEntryLife(world, orderer, o.expiry + terms.length);
+    checkItem(world, orderer, o.item ?? 0);
+    const order = { terms, nonce: (orderer.state.sessionNonce as bigint) + 1n, expiry: o.expiry };
+    return { ...order, digest: digestOf(world, orderer, order) };
+  });
+  return { ...signed, orderSig: await sign(signed.digest) };
 }
 
 /** Signs only an order it recomputed from the terms it checked and found signed by the orderer's owner. */
-export async function acceptDeathMatch(world: World, order: DeathMatchOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000)), item = 0): Promise<DuelAcceptance> {
-  // checkOrder takes any module of the world, and a duel is accepted only through acceptDuel.
-  if (hex.encode(order.terms.module) !== hex.encode(program(world))) throw new Error("not a death match of this world");
-  const digest = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
-  buriable(world, orderer);
-  buriable(world, acceptor);
-  checkItem(world, acceptor, item);
-  if (!inBand(order.terms.terms, acceptor, item)) throw new Error("the acceptor is outside the challenger's band");
-  const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
-  for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + order.terms.length);
+export async function acceptDeathMatch(world: World, chosen: Derived, order: DeathMatchOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000)), item = 0): Promise<DuelAcceptance> {
+  const entry = requireOrderEntry(world, chosen, "deathMatch", "accept");
   const acceptTerms = new Uint8Array(32);
   acceptTerms[0] = item;
-  const accepted = acceptDigest({
-    worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: digest,
-    acceptTerms, ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter,
+  const accepted = orderChecks(entry, () => {
+    if (moduleAt(world, order.terms.module) !== entry) throw new Error("not a death match of this world for this version");
+    const digest = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
+    buriable(world, orderer);
+    buriable(world, acceptor);
+    checkItem(world, acceptor, item);
+    if (!inBand(order.terms.terms, acceptor, item)) throw new Error("the acceptor is outside the challenger's band");
+    const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
+    for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + order.terms.length);
+    return acceptDigest({
+      worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: digest,
+      acceptTerms, ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter,
+    });
   });
   return { acceptTerms, acceptNotAfter, acceptSig: await sign(accepted) };
 }

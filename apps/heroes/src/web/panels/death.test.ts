@@ -8,6 +8,7 @@ import { hex } from "@scure/base";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
 import { listing } from "../../../test/listing.ts";
+import { orderEntry } from "../../world/orders.ts";
 import { ABSORB_CHANCE } from "../../engine/death-match.ts";
 import { expressed, gen0Genome, tierOf } from "../../engine/genome.ts";
 import { orderDeathMatch } from "../../world/death-match.ts";
@@ -48,46 +49,46 @@ const bagged = (h: Hero, kinds: number) =>
   withCoin(h, { assets: [...h.coin.assets, ...Array.from({ length: kinds }, (_, i) => ({ assetId: "cd".repeat(32) + i.toString(16).padStart(4, "0"), amount: "10" }))] });
 const TERMS = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: NOW + 600n };
 const order = (minted: number, h: Hero, o: Partial<typeof TERMS> = {}) =>
-  orderDeathMatch(world, h, { ...TERMS, ...o }, async (d) => schnorr.sign(d, ownerPriv(minted)));
+  orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, h, { ...TERMS, ...o }, async (d) => schnorr.sign(d, ownerPriv(minted)));
 
 test("more than six bag kinds besides HERO refuse a death match in a sentence, for the poster, the acceptor and the challenger; six do not", async () => {
   const a = idleHero(1), b = idleHero(2);
-  assert.equal(await deathPostRefusal(world, bagged(a, 6), TERMS, NOW), undefined);
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, bagged(a, 6), TERMS, NOW), undefined);
   const seven = "This hero's bag holds 7 kinds besides HERO, and a death match takes a hero with at most 6. Unstash one kind first.";
-  assert.equal(await deathPostRefusal(world, bagged(a, 7), TERMS, NOW), seven);
-  assert.match((await deathPostRefusal(world, bagged(a, 8), TERMS, NOW))!, /holds 8 kinds .* Unstash 2 kinds first\.$/);
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, bagged(a, 7), TERMS, NOW), seven);
+  assert.match((await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, bagged(a, 8), TERMS, NOW))!, /holds 8 kinds .* Unstash 2 kinds first\.$/);
   const o = await order(1, a);
-  assert.equal(await deathEntryRefusal(world, o, a, bagged(b, 6), NOW), undefined);
-  assert.equal(await deathEntryRefusal(world, o, a, bagged(b, 7), NOW), seven);
-  assert.equal(await deathEntryRefusal(world, o, bagged(a, 7), b, NOW), "The challenger's bag holds more kinds than a death match takes.");
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, bagged(b, 6), NOW), undefined);
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, bagged(b, 7), NOW), seven);
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, bagged(a, 7), b, NOW), "The challenger's bag holds more kinds than a death match takes.");
 });
 
 test("entry and post refusals are sentences: busy, a purse short of the stake, outside the rating range, the hero itself, the stake, the range", async () => {
   const a = idleHero(1), b = idleHero(2);
   const r = ratingOf(b), o = await order(1, a);
   const purse = "This hero's purse holds 100 sat, less than the 500 sat stake. Deposit into its purse first.";
-  assert.equal(await deathEntryRefusal(world, o, a, { ...b, state: { ...b.state, mode: Mode.SESSION } }, NOW), "This hero is in another session. It can enter a death match once that ends.");
-  assert.equal(await deathEntryRefusal(world, o, a, withCoin(b, { value: 430 }), NOW), purse);
-  assert.equal(await deathEntryRefusal(world, await order(1, a, { low: r + 1, high: r + 9 }), a, b, NOW), `This hero rates ${r}, outside the rating range ${r + 1}–${r + 9}.`);
-  assert.equal(await deathEntryRefusal(world, o, a, a, NOW), "A hero cannot fight itself.");
-  assert.equal(await deathPostRefusal(world, withCoin(a, { value: 430 }), TERMS, NOW), purse);
-  assert.equal(await deathPostRefusal(world, a, { ...TERMS, stake: 329n }, NOW), "A stake is 0, or at least 330 sat.");
-  assert.equal(await deathPostRefusal(world, a, { ...TERMS, low: 9, high: 8 }, NOW), "The lowest rating is above the highest.");
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, { ...b, state: { ...b.state, mode: Mode.SESSION } }, NOW), "This hero is in another session. It can enter a death match once that ends.");
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, withCoin(b, { value: 430 }), NOW), purse);
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, await order(1, a, { low: r + 1, high: r + 9 }), a, b, NOW), `This hero rates ${r}, outside the rating range ${r + 1}–${r + 9}.`);
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, a, NOW), "A hero cannot fight itself.");
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, withCoin(a, { value: 430 }), TERMS, NOW), purse);
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, a, { ...TERMS, stake: 329n }, NOW), "A stake is 0, or at least 330 sat.");
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, a, { ...TERMS, low: 9, high: 8 }, NOW), "The lowest rating is above the highest.");
 });
 
 test("a death match declaring an item its hero no longer holds is refused in a sentence", async () => {
-  assert.equal(await deathPostRefusal(world, idleHero(1), { ...TERMS, item: 3 }, NOW), ITEM_GONE);
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, idleHero(1), { ...TERMS, item: 3 }, NOW), ITEM_GONE);
 });
 
 test("a hero that must renew first is told when its renewal opens, as poster, acceptor or challenger; once open, only to renew", async () => {
   const a = idleHero(1), b = idleHero(2), o = await order(1, a);
   const early = { expiresAt: Number(NOW) + 50_000 }, open = { expiresAt: Number(NOW) + dm.renewWindow - 1 };
   const opens = `${RENEW_FIRST} Its renewal opens at ${when(NOW + 50_000n - BigInt(dm.renewWindow))}.`;
-  assert.equal(await deathPostRefusal(world, withCoin(a, early), TERMS, NOW), opens);
-  assert.equal(await deathPostRefusal(world, withCoin(a, open), TERMS, NOW), RENEW_FIRST);
-  assert.equal(await deathEntryRefusal(world, o, a, withCoin(b, early), NOW), opens);
-  assert.equal(await deathEntryRefusal(world, o, a, withCoin(b, open), NOW), RENEW_FIRST);
-  assert.equal(await deathEntryRefusal(world, o, withCoin(a, early), b, NOW), "The challenger's hero must be renewed before it can enter a death match.");
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, withCoin(a, early), TERMS, NOW), opens);
+  assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, withCoin(a, open), TERMS, NOW), RENEW_FIRST);
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, withCoin(b, early), NOW), opens);
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, withCoin(b, open), NOW), RENEW_FIRST);
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, withCoin(a, early), b, NOW), "The challenger's hero must be renewed before it can enter a death match.");
 });
 
 test("the danger sheet's numbers come from the code: V − S is the floor the kernel keeps, and the share is the absorb chance of engine and contract", async () => {

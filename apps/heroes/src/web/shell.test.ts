@@ -9,7 +9,7 @@ import type { Destination } from "../world/card.ts";
 import { eggSheet, eggState, serialOf } from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import { huntRound } from "../world/wilds.ts";
-import type { World } from "../world/world.ts";
+import { moduleAt, moduleMap, type Contract, type World } from "../world/world.ts";
 import { listGraves, listOrders, listStuds, postOrder } from "./boards.ts";
 import { Game, dueAt } from "./game.ts";
 import { moduleOf, nextAction, sessionLine } from "./modules.ts";
@@ -54,6 +54,21 @@ const session = (program: Uint8Array, more: Partial<RecordData> = {}) =>
   hero({ mode: Mode.SESSION, sessionModule: program, sessionStart: BigInt(NOW), sessionExpiry: BigInt(NOW + 3_600), ...more });
 const at = (round: number, before: number) => dueAt(round) - before;
 
+test("a newer derived duel names its kind and a program without a derived contract reads as a session", () => {
+  const first = moduleAt(world, DUEL);
+  assert.ok(first?.contract);
+  const program = new Uint8Array(32).fill(0xd2);
+  const pkScript = p2tr(program);
+  const two = { ...world, modules: moduleMap([
+    ...world.modules.values(),
+    { ...first, id: "duel.2", script: hex.encode(pkScript), contract: { pkScript } as Contract },
+    { ...first, id: "duel.3", script: hex.encode(p2tr(OTHER)), contract: undefined },
+  ]) };
+  assert.equal(moduleOf(two, program), "duel");
+  assert.equal(moduleOf(two, OTHER), undefined);
+  assert.equal(sessionLine(two, session(OTHER, { sessionFlags: 1n }), NOW), "is in a session");
+});
+
 test("a roster card's next action, for each state a hero can be in", () => {
   const egg = hero({ mode: Mode.EGG, modeRound: 5_000_000n });
   const hunt = huntRound(NOW);
@@ -64,7 +79,7 @@ test("a roster card's next action, for each state a hero can be in", () => {
     ["a hunt before its round", session(WILDS), at(hunt, 30), `Hunting round ${hunt} in 30 s`, "wait"],
     ["a hunt past its round", session(WILDS), at(hunt, -1), `Hunting round ${hunt} drawn`, "wait"],
     ["a duel", session(DUEL), NOW, "In a duel", "wait"],
-    ["a session whose hero can die", session(OTHER, { sessionFlags: 1n }), NOW, "In a death match", "bad"],
+    ["an unknown session whose hero can die", session(OTHER, { sessionFlags: 1n }), NOW, "In a session", "wait"],
     ["a death match", session(DEATH, { sessionFlags: 1n }), NOW, "In a death match", "bad"],
     ["a session in a module the page does not know", session(OTHER), NOW, "In a session", "wait"],
     ["a coin of unknown expiry", hero({}, { expiresAt: undefined }), NOW, "Renewal due", "wait"],
@@ -82,7 +97,7 @@ test("the session strip names the module and the round the session waits for", (
   const duel = duelRound(NOW);
   assert.equal(sessionLine(world, session(DUEL), at(duel, 30)), `is in a duel, drand round ${duel} in 30 s`);
   assert.equal(sessionLine(world, session(WILDS), at(huntRound(NOW), 0)), `is hunting, drand round ${huntRound(NOW)} drawn`);
-  assert.equal(sessionLine(world, session(OTHER, { sessionFlags: 1n }), NOW), "is in a death match");
+  assert.equal(sessionLine(world, session(OTHER, { sessionFlags: 1n }), NOW), "is in a session");
   assert.equal(sessionLine(world, session(DEATH, { sessionFlags: 1n }), at(duel, 30)), `is in a death match, drand round ${duel} in 30 s`);
   assert.equal(sessionLine(world, hero({}), NOW), undefined);
 });

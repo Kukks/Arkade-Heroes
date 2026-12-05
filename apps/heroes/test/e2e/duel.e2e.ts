@@ -10,6 +10,7 @@ import { hex } from "@scure/base";
 import { ArkAddress, arkade } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll } from "@arkade/packet-state";
+import { orderEntry } from "../../src/world/orders.ts";
 import { rating, resolveDuel } from "../../src/engine/duel.ts";
 import { block, encodeState, fight, levelOf } from "../../src/engine/fight.ts";
 import * as A from "../../src/world/actions.ts";
@@ -76,7 +77,7 @@ test("duels through the operator", async () => {
   let [first, second] = (await hatch(payer, dests)) as [Hero, Hero];
 
   const ordered = (orderer: Hero, band: { low: number; high: number }) =>
-    D.orderDuel(world, orderer, { stake: 0n, length: D.MIN_LENGTH, ...band, expiry: now() + 600n }, signerOf(orderer));
+    D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, orderer, { stake: 0n, length: D.MIN_LENGTH, ...band, expiry: now() + 600n }, signerOf(orderer));
   const engaged = async (orderer: Hero, acceptor: Hero, order: D.DuelOrder, acceptance: D.DuelAcceptance): Promise<D.Pair> => {
     const e = D.engageDuel(world, orderer, acceptor, order, acceptance, now() - 1n);
     const { arkTxid } = await spend(world, e.legs, e.spec);
@@ -87,7 +88,7 @@ test("duels through the operator", async () => {
   };
   const agreed = async (orderer: Hero, acceptor: Hero) => {
     const order = await ordered(orderer, FULL);
-    return engaged(orderer, acceptor, order, await D.acceptDuel(world, order, orderer, acceptor, now() + 600n, signerOf(acceptor)));
+    return engaged(orderer, acceptor, order, await D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, order, orderer, acceptor, now() + 600n, signerOf(acceptor)));
   };
   const idle = (before: D.Pair, afterwards: D.Pair) => {
     assert.deepEqual(afterwards.map((h) => h.state), before.map((h) => K.cleared(h.state)));
@@ -153,7 +154,7 @@ test("duels through the operator", async () => {
 
   const r = rating(block(bytes(second.sheet.genome), levelOf(second.state.xp as bigint)));
   const order = await ordered(first, { low: r + 1, high: r + 1 });
-  await assert.rejects(D.acceptDuel(world, order, first, second, now() + 600n, signerOf(second)), /outside the challenger's band/);
+  await assert.rejects(D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, order, first, second, now() + 600n, signerOf(second)), /outside the challenger's band/);
   const acceptance = { acceptTerms: new Uint8Array(32), acceptNotAfter: now() + 600n };
   const acceptSig = await signerOf(second)(K.acceptDigest({
     ...acceptance, worldId: world.worldId, serial: second.serial, seq: second.state.seq as bigint, orderDigest: order.digest,

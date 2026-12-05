@@ -8,13 +8,10 @@ import { addressOf } from "../../../src/web/wallet.ts";
 import { LONG, waitFor, type Act } from "../kit.ts";
 import { stack } from "../lib.ts";
 
-const executor = process.env.HEROES_E2E_EXECUTOR;
+export const executor = process.env.HEROES_E2E_EXECUTOR;
 if (!executor) throw new Error("HEROES_E2E_EXECUTOR: the renewal act needs an executor on the stack's operator");
-// Read by Vite when the kit starts it, after this module loads.
-process.env.VITE_EXECUTOR = executor;
 
 const act: Act = async (kit) => {
-  delete process.env.VITE_EXECUTOR;
   const a = await kit.player("A");
   const { page } = a;
   await page.goto(`${kit.base}#/wallet`);

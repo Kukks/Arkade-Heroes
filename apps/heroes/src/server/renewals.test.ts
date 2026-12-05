@@ -86,7 +86,7 @@ test("among every contract a world with a Forge names, the publisher's key is in
     lane: world.lane(0n), hero: world.hero(serialOf(0n, 0n)), offer: world.offer(other, other), fund: world.fund(other),
     buyOffer: world.buyOffer(bidTerms(serialOf(0n, 0n), 10_000n, 1_900_000_000n), other, other),
   };
-  const plain = ["manifest", "worldId", "assets", "heroScript", "heroConstants", "client", "operator", "indexer", "modules"];
+  const plain = ["manifest", "worldId", "assets", "sources", "heroScript", "heroConstants", "client", "operator", "indexer", "modules"];
   const contracts = Object.entries(world).filter(([name]) => !plain.includes(name)).map(([name, v]) => [name, made[name] ?? v] as [string, Contract]);
   const holding = contracts.flatMap(([name, c]) => {
     assert.ok(c?.vtxoScript, `${name}: a contract, made above, or listed as plain`);
@@ -127,6 +127,18 @@ test("coins at two listed duel scripts are due in their own windows and renew th
   const sign = async () => new Uint8Array(64);
   assert.deepEqual(due.map((d) => d.kind === "pool" ? d.entry.id : d.kind), ["duel.1", "duel.2"]);
   assert.deepEqual(due.map((d) => renewal(world, d, sign).legs[0]?.contract), [world.duel, second.contract]);
+});
+
+test("closing module pool coins renew and closed module pool coins stay out of renewal", async () => {
+  const first = await worldOf(43_200);
+  const manifest = { ...first.manifest, modules: first.manifest.modules!.map((m) =>
+    m.kind === "duel" ? { ...m, status: "closing" as const } : m.kind === "deathMatch" ? { ...m, status: "closed" as const } : m) };
+  const world = await openWorld(manifest, deps);
+  const coins = vouts([at(hex.encode(world.duel.pkScript), 300), at(hex.encode(world.deathMatch.pkScript), 300)]);
+  const due = dueRenewals(world, coins, now);
+  assert.deepEqual(due.map((d) => d.kind === "pool" ? d.entry.id : d.kind), ["duel.1"]);
+  const sign = async () => new Uint8Array(64);
+  assert.deepEqual(renewal(world, due[0]!, sign).legs, [{ coin: coins[0], contract: world.duel, fn: "renew", signer: sign }]);
 });
 
 test("Forge coins holding their GEAR_CTRL unit renew in the lanes' first rank and window through Forge.renew; a Forge-address coin without one unit is left out", async () => {

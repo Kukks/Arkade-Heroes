@@ -93,7 +93,7 @@ function session({ world, live, why }: Opened, phrase: string, explorer: string)
     s = (async () => {
       const { operator, network, renewWindow } = world.manifest;
       const player = await openPlayer(phrase, { operator, explorer, mainnet: network === MAINNET, renewWindow, executor: EXECUTOR });
-      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), live, why !== undefined);
+      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), live, why !== undefined, EXECUTOR);
       game.start();
       return game;
     })();

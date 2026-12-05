@@ -41,3 +41,9 @@ jobs:
         run: cargo install --git https://github.com/arkade-os/compiler --rev "$ARKADEC_REV" --locked arkade-compiler
       - run: pnpm install --frozen-lockfile
       - run: pnpm gate
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The image sees only what .dockerignore lets in, so a page import outside it passes the gate and fails here.
+      - run: docker build -t heroes:ci .

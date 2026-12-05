@@ -8,6 +8,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
+import { orderEntry } from "../../src/world/orders.ts";
 import { rating, resolveDuel } from "../../src/engine/duel.ts";
 import { block, fight, levelOf } from "../../src/engine/fight.ts";
 import * as A from "../../src/world/actions.ts";
@@ -94,7 +95,7 @@ test("staked duels through the operator: concession, fight, forfeit, refusals, w
   record("purses", [first, second].map((h) => ({ serial: h.serial, value: h.coin.value, program: h.sheet.ownerProgram })));
 
   const ordered = (orderer: Hero, stake: bigint, band = FULL) =>
-    D.orderDuel(world, orderer, { stake, length: D.MIN_LENGTH, ...band, expiry: now() + 600n }, signerOf(orderer));
+    D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, orderer, { stake, length: D.MIN_LENGTH, ...band, expiry: now() + 600n }, signerOf(orderer));
   const signedByHand = async (order: D.DuelOrder, orderer: Hero, acceptor: Hero): Promise<D.DuelAcceptance> => {
     const acceptance = { acceptTerms: new Uint8Array(32), acceptNotAfter: now() + 600n };
     return { ...acceptance, acceptSig: await signerOf(acceptor)(K.acceptDigest({
@@ -111,7 +112,7 @@ test("staked duels through the operator: concession, fight, forfeit, refusals, w
   };
   const agreed = async (orderer: Hero, acceptor: Hero) => {
     const order = await ordered(orderer, STAKE);
-    return engaged(orderer, acceptor, order, await D.acceptDuel(world, order, orderer, acceptor, now() + 600n, signerOf(acceptor)));
+    return engaged(orderer, acceptor, order, await D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, order, orderer, acceptor, now() + 600n, signerOf(acceptor)));
   };
   const poolFor = async (pair: D.Pair) => {
     const pool = D.usableDuelCoin(world, await D.duelCoins(world), pair[0].state.sessionExpiry as bigint);
@@ -177,7 +178,7 @@ test("staked duels through the operator: concession, fight, forfeit, refusals, w
 
   const r = rating(blockOf(second));
   const narrow = await ordered(first, STAKE, { low: r + 1, high: r + 1 });
-  await assert.rejects(D.acceptDuel(world, narrow, first, second, now() + 600n, signerOf(second)), /outside the challenger's band/);
+  await assert.rejects(D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, narrow, first, second, now() + 600n, signerOf(second)), /outside the challenger's band/);
   pair = await engaged(first, second, narrow, await signedByHand(narrow, first, second));
   const forfeited = await D.settleDuel(world, pair, world.manifest.duel.roundCap);
   assert.deepEqual(forfeited.steps.map((s) => s.fn), ["forfeit"]);
@@ -191,7 +192,7 @@ test("staked duels through the operator: concession, fight, forfeit, refusals, w
   const nonce = (first.state.sessionNonce as bigint) + 1n, expiry = now() + 600n;
   const digest = K.orderDigest({ ...terms, worldId: world.worldId, serial: first.serial, epoch: first.state.epoch as bigint, nonce, expiry });
   const small: D.DuelOrder = { terms, nonce, expiry, digest, orderSig: await signerOf(first)(digest) };
-  await assert.rejects(D.acceptDuel(world, small, first, second, now() + 600n, signerOf(second)), /stake is neither 0 nor at least the carrier/);
+  await assert.rejects(D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, small, first, second, now() + 600n, signerOf(second)), /stake is neither 0 nor at least the carrier/);
   pair = await engaged(first, second, small, await signedByHand(small, first, second));
   const s = D.concede(world, await poolFor(pair), pair, 2, await concession(pair, 2));
   assert.deepEqual(s.spec.outputs.map((o) => o.amount).slice(2), [pair[1].state.valueFloor, dust]);

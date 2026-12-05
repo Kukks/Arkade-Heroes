@@ -8,6 +8,7 @@ import { hex } from "@scure/base";
 import { ArkAddress } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
+import { orderEntry } from "../../src/world/orders.ts";
 import { resolveDeathMatch } from "../../src/engine/death-match.ts";
 import { rating } from "../../src/engine/duel.ts";
 import { block, levelOf } from "../../src/engine/fight.ts";
@@ -93,7 +94,7 @@ test("two players stake a death match and a third party buries the loser", async
   const nonce = (a2.state.sessionNonce as bigint) + 1n, expiry = now() + 600n;
   const digest = K.orderDigest({ ...short, worldId: world.worldId, serial: a2.serial, epoch: a2.state.epoch as bigint, nonce, expiry });
   const shortOrder: DM.DeathMatchOrder = { terms: short, nonce, expiry, digest, orderSig: await signerOf(a2)(digest) };
-  await assert.rejects(DM.acceptDeathMatch(world, shortOrder, a2, b2, expiry, signerOf(b2)), /session length is outside the module's range/);
+  await assert.rejects(DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, shortOrder, a2, b2, expiry, signerOf(b2)), /session length is outside the module's range/);
   undriven = await engaged(DM.engageDeathMatch(world, a2, b2, shortOrder, await acceptedByHand(shortOrder, a2, b2), now() - 2n));
   record("undriven", { deadline: undriven[0].state.sessionExpiry, serials: undriven.map((h) => h.serial) });
   const spare = D.usableDuelCoin(driver, await DM.deathMatchCoins(driver), undriven[0].state.sessionExpiry as bigint);
@@ -105,8 +106,8 @@ test("two players stake a death match and a third party buries the loser", async
     [{ hero: x, fn: "obeyDeath", amount: x.state.valueFloor as bigint }, { hero: y, fn: "obeyAbsorb", sheet: y.sheet, clear: true }]), "a fight under way");
   await expectRefused("a reveal of a match shorter than the minimum", DM.reveal(driver, spare, undriven, new Uint8Array(96), await D.rollsOf(driver, undriven)), "session long enough");
 
-  const order = await DM.orderDeathMatch(world, challenger, { stake: STAKE, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(challenger));
-  const acceptance = await DM.acceptDeathMatch(world, order, challenger, acceptor, now() + 600n, signerOf(acceptor));
+  const order = await DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, challenger, { stake: STAKE, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(challenger));
+  const acceptance = await DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, order, challenger, acceptor, now() + 600n, signerOf(acceptor));
   const pair = await engaged(DM.engageDeathMatch(world, challenger, acceptor, order, acceptance, now() - 2n));
   assert.equal(D.challengerOf(pair), 0);
   assert.deepEqual(pair.map((h) => h.state.valueFloor), [challenger, acceptor].map((h) => BigInt(h.coin.value) - STAKE));
@@ -200,8 +201,8 @@ test("a death match nobody drives is aborted after its deadline with both heroes
 
   const [x, y] = aborted as [Hero, Hero];
   const r = rating(block(bytes(y.sheet.genome), levelOf(y.state.xp as bigint)));
-  const order = await DM.orderDeathMatch(world, x, { stake: 0n, length: D.MIN_LENGTH, low: r + 1, high: r + 1, expiry: now() + 600n }, signerOf(x));
-  await assert.rejects(DM.acceptDeathMatch(world, order, x, y, now() + 600n, signerOf(y)), /outside the challenger's band/);
+  const order = await DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, x, { stake: 0n, length: D.MIN_LENGTH, low: r + 1, high: r + 1, expiry: now() + 600n }, signerOf(x));
+  await assert.rejects(DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, order, x, y, now() + 600n, signerOf(y)), /outside the challenger's band/);
   const pair = await engaged(DM.engageDeathMatch(world, x, y, order, await acceptedByHand(order, x, y), now() - 2n));
   const forfeited = await DM.settleDeathMatch(driver, pair);
   for (const s of forfeited.steps) weigh(s.fn, s);

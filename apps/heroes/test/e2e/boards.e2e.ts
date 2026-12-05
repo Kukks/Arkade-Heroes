@@ -15,7 +15,7 @@ import { createWorld } from "../../src/world/genesis.ts";
 import * as K from "../../src/world/kernel.ts";
 import { coin, laneCoin, readHero, type Hero } from "../../src/world/ledger.ts";
 import { serializeManifest } from "../../src/world/manifest.ts";
-import { checkOrder, decodeOrder, encodeOrder, postedOf } from "../../src/world/orders.ts";
+import { orderEntry, checkOrder, decodeOrder, encodeOrder, postedOf } from "../../src/world/orders.ts";
 import { checkStud, decodeStud, encodeStud } from "../../src/world/stud.ts";
 import { spend } from "../../src/world/tx.ts";
 import { openWorld, type World } from "../../src/world/world.ts";
@@ -89,7 +89,7 @@ test("setup: a world, a hatched hero, and a ready server whose view holds the he
 });
 
 test("a signed duel order is listed; a forged one is a 400 that changes nothing; the orderer's bump removes it in the tick that reads the bump", async () => {
-  const order = await orderDuel(world, hero, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now() + 600n }, sign);
+  const order = await orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, hero, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now() + 600n }, sign);
   const text = encodeOrder(postedOf(order, hero));
   assert.deepEqual(await call("/api/orders", { order: text }), { status: 200, body: { ok: true } });
   assert.deepEqual(await listed("orders"), [text]);
@@ -99,7 +99,7 @@ test("a signed duel order is listed; a forged one is a 400 that changes nothing;
   const refused = await call("/api/orders", { order: forged });
   const oversized = await call("/api/orders", { order: "A".repeat(2_000) });
   record("refusals", { forged: refused, oversized });
-  assert.deepEqual(refused, { status: 400, body: { error: "the orderer's owner did not sign this order" } });
+  assert.deepEqual(refused, { status: 400, body: { error: "duel.1: the orderer's owner did not sign this order" } });
   assert.deepEqual(oversized, { status: 400, body: { error: "body: over 1024 bytes" } });
   assert.deepEqual(await listed("orders"), [text]);
 

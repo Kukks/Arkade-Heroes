@@ -59,8 +59,8 @@ const Line = ({ s }: { s: Status }) =>
 
 export function Breed(_: { route: string }) {
   const game = useGame();
-  const lane = game.lane;
-  return lane ? <Breeding lane={lane} /> : (
+  const lane = game.lane ?? game.busyLane;
+  return lane ? <Breeding lane={lane} laneBusy={!game.lane} /> : (
     <div className="breed">
       <header className="page-head"><h1>Breed</h1></header>
       <p className="muted">{game.world.manifest.lanes.every((l) => game.closed.has(l.id)) ? NO_BREED : LANE_BUSY}</p>
@@ -68,7 +68,7 @@ export function Breed(_: { route: string }) {
   );
 }
 
-function Breeding({ lane: open }: { lane: Lane }) {
+function Breeding({ lane: open, laneBusy }: { lane: Lane; laneBusy: boolean }) {
   const game = useGame();
   const { world, player } = game;
   const snap = useSnapshot(game);
@@ -320,7 +320,7 @@ function Breeding({ lane: open }: { lane: Lane }) {
           ) : <p className="muted">{mine.length === 0 ? "Breeding takes a hatched hero of yours as the dam." : "Choose a dam of yours and a sire: another of yours, or one from the stud board."}</p>}
           {status && <Line s={status} />}
           <div className="btn-row">
-            <button type="button" className="btn primary" disabled={!pair || !!refusal || busy} onClick={() => pair && void openBreed(pair)}>
+            <button type="button" className="btn primary" disabled={!pair || !!refusal || busy || laneBusy} onClick={() => pair && void openBreed(pair)}>
               {preview ? `Breed for ${sats(preview.fee + preview.studFee + CARRIER)}` : "Breed"}
             </button>
           </div>

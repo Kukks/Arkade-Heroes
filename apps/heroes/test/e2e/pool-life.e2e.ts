@@ -10,6 +10,7 @@ import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
 import * as A from "../../src/world/actions.ts";
 import { signCard, type Destination } from "../../src/world/card.ts";
+import { orderEntry } from "../../src/world/orders.ts";
 import * as DM from "../../src/world/death-match.ts";
 import * as D from "../../src/world/duel.ts";
 import { createWorld } from "../../src/world/genesis.ts";
@@ -75,8 +76,8 @@ test("setup: a wallet older than the world pays a pool coin to each module, and 
 test("a duel led by the older pool coin: its reveal and continuing runs carry that coin's expiry, which every step keeps", async () => {
   const [a, b] = [heroes[0]!, heroes[1]!];
   const t = now();
-  const order = await D.orderDuel(world, a, { stake: 0n, length: lengthFor([a, b], t), ...FULL, expiry: t + SLACK }, signerOf(a));
-  const pair = await engaged(D.engageDuel(world, a, b, order, await D.acceptDuel(world, order, a, b, t + SLACK, signerOf(b)), now() - 1n));
+  const order = await D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, a, { stake: 0n, length: lengthFor([a, b], t), ...FULL, expiry: t + SLACK }, signerOf(a));
+  const pair = await engaged(D.engageDuel(world, a, b, order, await D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, order, a, b, t + SLACK, signerOf(b)), now() - 1n));
   lives("duel life", pair, old.duel);
   const settled = await D.settleDuel(world, pair, world.manifest.duel.roundCap, { pool: old.duel, beacon });
   await carried("duel steps", settled.steps, old.duel);
@@ -86,8 +87,8 @@ test("a duel led by the older pool coin: its reveal and continuing runs carry th
 test("a death match led by the older pool coin: its reveal and runs carry that coin's expiry, and the burial leads with what they leave", async () => {
   const [a, b] = [heroes[2]!, heroes[3]!];
   const t = now();
-  const order = await DM.orderDeathMatch(world, a, { stake: 0n, length: lengthFor([a, b], t), ...FULL, expiry: t + SLACK }, signerOf(a));
-  const pair = await engaged(DM.engageDeathMatch(world, a, b, order, await DM.acceptDeathMatch(world, order, a, b, t + SLACK, signerOf(b)), now() - 1n));
+  const order = await DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, a, { stake: 0n, length: lengthFor([a, b], t), ...FULL, expiry: t + SLACK }, signerOf(a));
+  const pair = await engaged(DM.engageDeathMatch(world, a, b, order, await DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, order, a, b, t + SLACK, signerOf(b)), now() - 1n));
   lives("death match life", pair, old.deathMatch);
   const settled = await DM.settleDeathMatch(world, pair, { pool: old.deathMatch, beacon });
   assert.equal(settled.fn, "bury");

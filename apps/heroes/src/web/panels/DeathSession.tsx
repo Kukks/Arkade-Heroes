@@ -2,7 +2,6 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
-import { DEATH_MATCH_ROUND_CAP } from "../../engine/death-match.ts";
 import { duelRound, duelSeed } from "../../engine/duel.ts";
 import { block, equip, fight } from "../../engine/fight.ts";
 import { tierOf, variantOf } from "../../engine/genome.ts";
@@ -10,7 +9,8 @@ import { challengerOf, type Pair } from "../../world/duel.ts";
 import type { Fighter } from "../../world/graves.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { withPartner } from "../../world/sessions.ts";
-import { REFUSED, decided, replayOf, when, type Engagement } from "../duels.ts";
+import type { Derived } from "../../world/world.ts";
+import { REFUSED, decided, fightEntryOf, replayOf, when, type Engagement } from "../duels.ts";
 import { fightPath } from "../fight-link.ts";
 import { sessionOf } from "../modules.ts";
 import { plain } from "../plain.ts";
@@ -43,7 +43,7 @@ function Starting({ hero, engagement }: { hero: Hero; engagement: Engagement }) 
   );
 }
 
-function InDeathMatch({ hero }: { hero: Hero }) {
+function InDeathMatch({ hero, entry }: { hero: Hero; entry: Derived }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const now = useNow();
@@ -58,7 +58,7 @@ function InDeathMatch({ hero }: { hero: Hero }) {
     );
     return () => { live = false; };
   }, [game, at]);
-  const ready = pair && !("error" in pair) && pair.every((h) => h.roll) ? pair : undefined;
+  const ready = pair && !("error" in pair) && pair.every((h) => h.roll) && fightEntryOf(game.world, pair) === entry ? pair : undefined;
   const state = ready && deathLive(game.world, ready, now);
   const round = ready && duelRound(ready[0].state.sessionStart as bigint);
   const beacon = useBeacon(state && (state.kind === "drawn" || state.kind === "running" || state.kind === "burying") ? round : undefined);
@@ -70,11 +70,12 @@ function InDeathMatch({ hero }: { hero: Hero }) {
   const n = serialLabel(hero.serial), k = serialLabel(ready.find((h) => h.serial !== hero.serial)!.serial);
   const stake = BigInt(hero.coin.value) - (hero.state.valueFloor as bigint);
   const sig = beacon && "sig" in beacon ? beacon.sig : undefined;
-  const outcome = sig && decided(game.world, ready, sig, DEATH_MATCH_ROUND_CAP);
+  const outcome = sig && decided(game.world, ready, sig);
   const runs = Number(ready[0].roll!.stage) - 1;
   return (
     <Panel title={`In a death match: ${n} against ${k}`}>
       <div className="kv">
+        <div><span>Version</span><b className="mono">{entry.id}</b></div>
         <div><span>Stake</span><b className="mono">{stake > 0n ? `${sats(stake)} each` : "Nothing staked"}</b></div>
         <div><span>Ends by</span><b className="mono">{when(hero.state.sessionExpiry as bigint)}</b></div>
         <div><span>Can die</span><b className="dies">Yes, both heroes</b></div>
@@ -90,7 +91,7 @@ function InDeathMatch({ hero }: { hero: Hero }) {
       ) : (
         <>
           <Status tone="info">
-            Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins and {serialLabel(ready[outcome.loser].serial)} dies. <a href={replayOf(game.world, ready, sig!, DEATH_MATCH_ROUND_CAP)}>Watch the fight</a>
+            Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins and {serialLabel(ready[outcome.loser].serial)} dies. <a href={replayOf(game.world, ready, sig!)}>Watch the fight</a>
           </Status>
           {state.kind === "drawn" && <Status tone="wait">The fight runs on the ledger: reveal, run, then the burial. Your page takes each step.</Status>}
         </>
@@ -208,7 +209,8 @@ function AfterDeath({ hero }: { hero: Hero }) {
 export function DeathSession({ hero }: { hero: Hero }) {
   const game = useGame();
   const engagement = useSyncExternalStore(onEngagement, () => engagementOf(hero.serial));
+  const session = sessionOf(game.world, hero);
+  if (session) return session.module === "deathMatch" ? <InDeathMatch key={hex.encode(hero.state.sessionId as Uint8Array)} hero={hero} entry={session.entry} /> : null;
   if (engagement) return <Starting hero={hero} engagement={engagement} />;
-  if (hero.state.mode === Mode.SESSION) return sessionOf(game.world, hero)?.module === "deathMatch" ? <InDeathMatch hero={hero} /> : null;
   return hero.state.mode === Mode.IDLE ? <AfterDeath hero={hero} /> : null;
 }

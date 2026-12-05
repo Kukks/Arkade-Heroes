@@ -4,15 +4,34 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { Mode } from "@arkade/packet-state";
 import { NOW, hero, key, owner, signedOrder, world } from "../../test/board-items.ts";
 import { orderDeathMatch } from "./death-match.ts";
-import { MAX_DUEL, MIN_LENGTH, orderDuel } from "./duel.ts";
+import { MAX_DUEL, MIN_LENGTH, acceptDuel, orderDuel } from "./duel.ts";
 import type { Hero } from "./ledger.ts";
-import { checkOrder, decodeOrder, encodeOrder, postedOf, type PostedOrder } from "./orders.ts";
-import type { World } from "./world.ts";
+import { orderEntry, checkOrder, decodeOrder, encodeOrder, postedOf, type PostedOrder } from "./orders.ts";
+import { moduleAt, moduleMap, type Contract, type Derived, type World } from "./world.ts";
 
 const unsigned = /the orderer's owner did not sign this order$/;
 const entering = { ...world, manifest: { renewWindow: 43_200 } } as unknown as World;
 const lasting = (h: Hero): Hero => ({ ...h, coin: { ...h.coin, expiresAt: Number(NOW) + 100_000 } });
 const flip = (b: Uint8Array) => Uint8Array.from(b, (x, i) => (i === 0 ? x ^ 1 : x));
+
+test("an expired listed order is refused with its module id", () => {
+  const h = hero(1n);
+  assert.throws(() => checkOrder(world, signedOrder(h, { expiry: NOW }), h, NOW), /^Error: duel\.1: the order expired$/);
+});
+
+test("a closing duel version accepts a previously signed order and refuses a new order", async () => {
+  const first = moduleAt(world, world.duel.pkScript.slice(2)) as Derived;
+  const pkScript = Uint8Array.of(...first.contract.pkScript.subarray(0, 2), ...key(3));
+  const entry: Derived = { ...first, id: "duel.2", status: "closing", args: { roundCap: 4 },
+    script: Buffer.from(pkScript).toString("hex"), contract: { pkScript } as Contract };
+  const closing = { ...entering, modules: moduleMap([...world.modules.values(), entry]) };
+  const orderer = lasting(hero(1n)), acceptor = lasting(hero(2n));
+  const o = signedOrder(orderer, { module: pkScript.slice(2) });
+  const order = checkOrder(closing, o, orderer, NOW);
+  const sign = async (digest: Uint8Array) => schnorr.sign(digest, owner);
+  assert.equal((await acceptDuel(closing, entry, order, orderer, acceptor, NOW + 60n, sign, NOW)).acceptSig.length, 64);
+  await assert.rejects(orderDuel(closing, entry, orderer, { ...o, length: Number(o.length) }, sign), /duel\.2: .*closing/);
+});
 
 test("an order's text round-trips at every field's widest value, uses only link-safe characters, and malformed text is refused unquoted", () => {
   const widest: PostedOrder = {
@@ -35,7 +54,7 @@ test("an order's text round-trips at every field's widest value, uses only link-
 
 test("postedOf carries an order orderDuel signed through its text to checkOrder, which returns it in acceptDuel's shape", async () => {
   const h = hero(1n, { epoch: 3n, sessionNonce: 7n });
-  const order = await orderDuel(entering, lasting(h), { stake: 330n, length: MIN_LENGTH, low: 10, high: 20, expiry: NOW + 600n }, async (d) => schnorr.sign(d, owner));
+  const order = await orderDuel(entering, orderEntry(entering, entering.duel.pkScript.slice(2))!, lasting(h), { stake: 330n, length: MIN_LENGTH, low: 10, high: 20, expiry: NOW + 600n }, async (d) => schnorr.sign(d, owner));
   const posted = postedOf(order, h);
   assert.deepEqual([posted.epoch, posted.nonce, posted.low, posted.high], [3n, 8n, 10, 20]);
   assert.deepEqual(checkOrder(world, decodeOrder(encodeOrder(posted)), h, NOW), order);
@@ -47,7 +66,7 @@ test("postedOf carries an order orderDuel signed through its text to checkOrder,
 
 test("a death match order travels and checks like a duel order, and the Death Match module takes death 1 only", async () => {
   const h = hero(1n, { sessionNonce: 2n });
-  const order = await orderDeathMatch(entering, lasting(h), { stake: 330n, length: MAX_DUEL, low: 10, high: 20, expiry: NOW + 600n }, async (d) => schnorr.sign(d, owner));
+  const order = await orderDeathMatch(entering, orderEntry(entering, entering.deathMatch.pkScript.slice(2))!, lasting(h), { stake: 330n, length: MAX_DUEL, low: 10, high: 20, expiry: NOW + 600n }, async (d) => schnorr.sign(d, owner));
   assert.deepEqual(checkOrder(world, decodeOrder(encodeOrder(postedOf(order, h))), h, NOW), order);
   const module = world.deathMatch.pkScript.slice(2);
   for (const o of [signedOrder(h, { module }), signedOrder(h, { death: 1n })]) assert.throws(() => checkOrder(world, o, h, NOW), /not an order for a module of this world$/);

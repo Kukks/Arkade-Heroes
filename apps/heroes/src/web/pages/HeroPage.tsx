@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
+import { Mode } from "@arkade/packet-state";
 import { ELEMENTS, LOCI, elementOf, expressed, gen0Genome, hatchSeed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
 import { rarity } from "../../engine/traits.ts";
 import { heroBySerial } from "../../world/heroes.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { dueAt, isEgg, roundOf } from "../game.ts";
+import type { HeroRenewal } from "../hero-renewal.ts";
 import { sessionOf } from "../modules.ts";
 import { Bag } from "../panels/Bag.tsx";
 import { DeathSession } from "../panels/DeathSession.tsx";
@@ -24,8 +26,6 @@ import { HeroCard, LOCI_LABELS, Problem, serialLabel, tierName } from "../ui/Her
 import { PracticeCard } from "../ui/PracticeCard.tsx";
 import { Grave } from "./Grave.tsx";
 import { EggClock } from "./Summon.tsx";
-
-const SESSIONS = { hunt: HuntSession, duel: DuelSession, deathMatch: DeathSession } as const;
 
 interface Check { readonly label: string; readonly value: string; readonly ok: boolean | null }
 
@@ -118,6 +118,41 @@ function NotInRoster({ serial }: { serial: bigint }) {
   );
 }
 
+export function HeroRenewalLine({ renewal, onEnable }: { renewal: HeroRenewal; onEnable?: (() => void) | undefined }) {
+  let text: string;
+  let tone: string;
+  switch (renewal.state) {
+    case "on":
+      text = `on, by ${renewal.host}. ${renewal.renewed ? "Consent renewed. " : ""}Consent lasts until ${new Date(renewal.expiresAt * 1000).toLocaleString("en-GB")}.`;
+      tone = "ok";
+      break;
+    case "off":
+      text = "off. Give the executor permission to renew this hero in place.";
+      tone = "info";
+      break;
+    case "unavailable":
+      text = `unavailable. ${renewal.reason}.`;
+      tone = "bad";
+      break;
+    case "pending":
+      text = "waiting for consent registration.";
+      tone = "wait";
+      break;
+  }
+  return (
+    <>
+      <p className="status-line" role="status" data-testid="hero-renewal">
+        <span className={`dot ${tone}`} />Renewal while you are away: {text}
+      </p>
+      {onEnable && (renewal.state === "off" || (renewal.state === "unavailable" && renewal.retry)) && (
+        <div className="btn-row"><button type="button" className="btn" onClick={onEnable}>
+          {renewal.state === "off" ? "Turn on renewal while away" : "Try renewal again"}
+        </button></div>
+      )}
+    </>
+  );
+}
+
 export function HeroPage({ serial, closeListing }: { serial: bigint; closeListing?: boolean }) {
   const game = useGame();
   const snap = useSnapshot(game);
@@ -144,8 +179,8 @@ export function HeroPage({ serial, closeListing }: { serial: bigint; closeListin
   const r = rarity(genome);
   const allele = (a: number) => `${tierName(tierOf(a))} · ${variantOf(a)}`;
   const problem = snap.problems.get(serial);
-  const module = sessionOf(game.world, hero)?.module;
-  const sessions = module ? [SESSIONS[module]] : [HuntSession, DuelSession, DeathSession];
+  const session = sessionOf(game.world, hero);
+  const renewal = game.heroRenewal(hero);
   return (
     <>
       <p><a href="#/">← Roster</a></p>
@@ -164,6 +199,7 @@ export function HeroPage({ serial, closeListing }: { serial: bigint; closeListin
               <div><span>Renew by</span><b className="mono" data-testid="renew-by">{new Date(hero.coin.expiresAt * 1000).toLocaleString("en-GB")}</b></div>
             )}
           </div>
+          {renewal && <HeroRenewalLine renewal={renewal} onEnable={hero.state.mode === Mode.IDLE ? () => { void game.enableHeroRenewal(serial); } : undefined} />}
           {problem && <Problem text={problem} />}
         </section>
       </div>
@@ -180,7 +216,10 @@ export function HeroPage({ serial, closeListing }: { serial: bigint; closeListin
           </table>
         </div>
       </section>
-      {sessions.map((Session, i) => <Session key={i} hero={hero} />)}
+      {session && !session.module && <p className="status-line" role="status">In a session. This page does not know its rules.</p>}
+      {(!session || session.module === "hunt") && <HuntSession hero={hero} />}
+      {(!session || session.module === "duel") && <DuelSession hero={hero} />}
+      {(!session || session.module === "deathMatch") && <DeathSession hero={hero} />}
       <Purse hero={hero} />
       <Train hero={hero} />
       <History hero={hero} />

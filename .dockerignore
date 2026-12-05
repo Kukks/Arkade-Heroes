@@ -18,6 +18,9 @@ apps/heroes/contracts/**
 !apps/heroes/contracts/artifacts/
 apps/heroes/contracts/artifacts/**
 !apps/heroes/contracts/artifacts/*.json
+!apps/heroes/contracts/templates/
+apps/heroes/contracts/templates/**
+!apps/heroes/contracts/templates/*.json
 !packages/
 packages/**
 !packages/*/

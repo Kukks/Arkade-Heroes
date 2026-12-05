@@ -13,7 +13,7 @@ import { autoConcede, concession, decided, setAutoConcede } from "./duels.ts";
 import { MIN_LENGTH, orderDuel, type Pair } from "../world/duel.ts";
 import * as K from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
-import { checkOrder, postedOf } from "../world/orders.ts";
+import { checkOrder, orderEntry, postedOf } from "../world/orders.ts";
 import type { Signer } from "../world/tx.ts";
 import type { World } from "../world/world.ts";
 
@@ -37,7 +37,7 @@ function storage(t: TestContext) {
 
 // Arena's `post` once the sheet is signed: the order, then the sheet's choice stored under that order's session id.
 async function post(hero: Hero, terms: { stake: bigint; length: number; low: number; high: number; expiry: bigint }, auto: boolean, sign: Signer) {
-  const order = await orderDuel(world, hero, terms, sign);
+  const order = await orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, hero, terms, sign);
   setAutoConcede(K.sessionId(hero.serial, order.nonce), auto);
   return order;
 }
@@ -65,7 +65,7 @@ test("so when that first challenge is the one accepted and its hero loses, the p
   }));
   const pair = [staked[0], { ...staked[1], state: { ...staked[1].state, xp: 5_000n } }] as unknown as Pair;
   const challenger = pair[0];
-  assert.equal(decided(world, pair, hex.decode(f.friendly.signature), f.roundCap).loser, 0, "the challenger loses this pair's fight");
+  assert.equal(decided(world, pair, hex.decode(f.friendly.signature))?.loser, 0, "the challenger loses this pair's fight");
 
   const before: Hero = {
     ...challenger, coin: { ...challenger.coin, expiresAt: f.t + f.length + 600 + 2 * f.renewWindow },

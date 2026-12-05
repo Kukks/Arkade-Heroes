@@ -6,7 +6,7 @@ import { CSVMultisigTapscript } from "@arkade-os/sdk";
 import { BREED_PRICE, planManifest } from "./genesis.ts";
 import { MIN_RENEW_WINDOW, WORLD_WIDE, parseManifest, serializeManifest, type GearSection, type Manifest } from "./manifest.ts";
 import { MAX_HUNT } from "./wilds.ts";
-import { openWorld, type Deps } from "./world.ts";
+import { functionHash, instantiate, openWorld, type Deps } from "./world.ts";
 
 const m: Manifest = {
   network: "regtest",
@@ -72,6 +72,43 @@ test("the lane script commits to the world's renewal window", async () => {
   await openWorld(manifest, deps);
   const changed = parseManifest({ ...JSON.parse(serializeManifest(manifest)), renewWindow: m.renewWindow + 1 });
   await assert.rejects(openWorld(changed, deps), /lane 0: recomputed script/);
+});
+
+test("a lane whose source range differs from its script, or from its embedded source manifest, is refused", async () => {
+  const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
+  const checkpoint = CSVMultisigTapscript.encode({ timelock: { type: "blocks", value: 10n }, pubkeys: [key] });
+  const deps: Deps = {
+    operator: { getInfo: async () => ({
+      signerPubkey: "02" + hex.encode(key), network: m.network,
+      checkpointTapscript: hex.encode(checkpoint.script), unilateralExitDelay: 10n,
+    }) } as Deps["operator"],
+    indexer: {} as Deps["indexer"],
+  };
+  const lane = { seqSupply: 10n, gen0: 10n, treasury: key, price: 10_000n };
+  const source = await planManifest(deps, m.operator, m.genesis, key, [lane], m.renewWindow, m.wilds);
+  const src = await openWorld(source, deps);
+  const plan = { ...lane, id: 2n, source };
+  const manifest = await planManifest(deps, m.operator, "42".repeat(32), key, [plan], m.renewWindow, m.wilds);
+  await openWorld(manifest, deps);
+  const floor = 1n << 32n;
+  const changed = {
+    ...manifest,
+    lanes: [{
+      ...manifest.lanes[0]!,
+      source: { hero: src.assets.hero, retireHash: hex.encode(functionHash(src.hero(floor), "retire")), floor, ceil: floor + 10n },
+    }],
+  };
+  await assert.rejects(openWorld(changed, deps), /lane 2: recomputed script/);
+  const recomputed = { ...changed, lanes: [{ ...changed.lanes[0]!, script: hex.encode((await instantiate(changed, deps)).lane(2n).pkScript) }] };
+  await assert.rejects(openWorld(recomputed, deps), /lane 2: source manifest does not reproduce the committed values/);
+
+  const read = parseManifest(JSON.parse(serializeManifest(manifest)));
+  assert.deepEqual(read, manifest);
+  assert.equal(serializeManifest(read), serializeManifest(manifest));
+  assert.equal(read.lanes[0]!.id, 2n);
+  assert.deepEqual(read.sources, [source]);
+  const switched = await planManifest(deps, m.operator, "43".repeat(32), key, [lane], m.renewWindow, m.wilds);
+  await assert.rejects(openWorld({ ...read, sources: [switched] }, deps), /lane 2: no manifest for source/);
 });
 
 test("the manifest requires a Wilds section whose stock window covers the renewal window and two hunts", () => {

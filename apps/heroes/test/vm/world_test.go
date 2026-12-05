@@ -233,12 +233,12 @@ func (w *world) bidPieces(t *testing.T) map[string][]byte {
 }
 
 func (w *world) heroTree(t *testing.T, serial int64) *vmtest.Instance {
-	return w.heroTreeIn(t, w.worldID, w.hero, serial)
+	return w.heroTreeIn(t, w.worldID, w.hero, serial, w.server)
 }
 
-// heroTreeIn is one world's Hero tree: its id, its HERO asset and the serial.
-func (w *world) heroTreeIn(t *testing.T, worldID []byte, heroAsset asset.AssetId, serial int64) *vmtest.Instance {
-	key := fmt.Sprintf("%x/%x/%d/%d", worldID, heroAsset.Txid, heroAsset.Index, serial)
+// heroTreeIn is one world's Hero tree under the given signer key.
+func (w *world) heroTreeIn(t *testing.T, worldID []byte, heroAsset asset.AssetId, serial int64, server *btcec.PublicKey) *vmtest.Instance {
+	key := fmt.Sprintf("%x/%x/%d/%d/%x", worldID, heroAsset.Txid, heroAsset.Index, serial, server.SerializeCompressed())
 	if inst, ok := w.heroes[key]; ok {
 		return inst
 	}
@@ -249,18 +249,20 @@ func (w *world) heroTreeIn(t *testing.T, worldID []byte, heroAsset asset.AssetId
 	maps.Copy(values, w.bidPieces(t))
 	vmtest.PutAssetID(t, values, "heroAsset", heroAsset)
 	vmtest.PutAssetID(t, values, "seqAsset", w.seq)
-	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
+	beaconKey := make([]byte, 128)
+	for i, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
 		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
 		if !ok {
 			t.Fatalf("beacon pk %s", coord)
 		}
-		values["beacon."+coord] = vmtest.ScriptBigInt(t, n)
+		n.FillBytes(beaconKey[i*32 : (i+1)*32])
 	}
-	first := vmtest.Tree(t, w.heroArt, values, w.server, w.emu.PubKey())
+	values["beaconKey"] = beaconKey
+	first := vmtest.Tree(t, w.heroArt, values, server, w.emu.PubKey())
 	engageHash := arkade.ArkadeScriptHash(first.Scripts["engage"])
 	breedHash := arkade.ArkadeScriptHash(first.Scripts["breed"])
 	values["engageHash"], values["breedHash"] = engageHash, breedHash
-	inst := vmtest.Tree(t, w.heroArt, values, w.server, w.emu.PubKey())
+	inst := vmtest.Tree(t, w.heroArt, values, server, w.emu.PubKey())
 	if !bytes.Equal(arkade.ArkadeScriptHash(inst.Scripts["engage"]), engageHash) {
 		t.Fatal("engage hash changed after instantiation")
 	}

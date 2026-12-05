@@ -1,8 +1,10 @@
 // Two players duel: a staked duel the loser's page concedes, a challenge withdrawn under an open accept sheet, a duel accepted by link and
 // fought step by step, and a staked duel one page posts declaring an item and the other accepts declaring another.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { hex } from "@scure/base";
 import { EsploraProvider, InMemoryContractRepository, InMemoryWalletRepository, RestArkProvider, RestIndexerProvider, SingleKey, Wallet } from "@arkade-os/sdk";
 import { Mode } from "@arkade/packet-state";
@@ -11,15 +13,53 @@ import { kindId } from "../../../src/world/forge.ts";
 import { heroBySerial } from "../../../src/world/heroes.ts";
 import { stashDigest } from "../../../src/world/kernel.ts";
 import { coinsAt, held, type Hero } from "../../../src/world/ledger.ts";
+import { parseManifest } from "../../../src/world/manifest.ts";
+import { decodeOrder } from "../../../src/world/orders.ts";
 import { spend } from "../../../src/world/tx.ts";
 import { assetArg } from "../../../src/world/world.ts";
 import { acceptorChance, ratingOf } from "../../../src/web/duels.ts";
 import { parseFightLink } from "../../../src/web/fight-link.ts";
 import { pct } from "../../../src/web/pages/challenges.ts";
-import { LONG, SHORT, balance, label, text, waitFor, type Act, type Kit, type Player } from "../kit.ts";
-import { evidence, log, stack } from "../lib.ts";
+import { LONG, SHORT, balance, label, text, waitFor, type Act, type Kit, type Player, type PrepareWorld } from "../kit.ts";
+import { appDir, evidence, log, stack, startCoordinator } from "../lib.ts";
 
 export const server = true;
+
+export const prepare: PrepareWorld = async (dir, initial) => {
+  const manifest = join(dir, "manifest.json"), entry = join(dir, "duel.2.json");
+  const before = readFileSync(manifest, "utf8");
+  assert.equal(initial.modules?.find((m) => m.id === "duel.1")?.args.roundCap, 20);
+  assert.ok(!initial.modules?.some((m) => m.id === "duel.2"));
+  const current = await startCoordinator(dir);
+  try {
+    const served = () => fetch(new URL("/world.json", current.url)).then((r) => r.text());
+    assert.equal(await served(), before);
+    writeFileSync(entry, JSON.stringify({
+      id: "duel.2", kind: "duel", artifact: "duel", args: { poolWindow: initial.duel.poolWindow, roundCap: 4 },
+      pool: { coins: 2, sats: "330" }, status: "open",
+    }, null, 2));
+    const tool = await promisify(execFile)(process.execPath, [
+      "--import", "tsx", "tools/list-module.ts", "--manifest", manifest, "--entry", entry,
+      "--esplora", stack.esploraUrl, "--wallet-key", join(dir, "funding.key"),
+    ], { cwd: appDir, timeout: LONG.timeout });
+    log(tool.stdout.trim());
+    const listed = parseManifest(JSON.parse(readFileSync(manifest, "utf8")));
+    assert.deepEqual(listed.modules?.slice(0, -1), initial.modules);
+    const added = listed.modules?.at(-1);
+    assert.ok(added);
+    assert.equal(added.id, "duel.2");
+    assert.equal(added.args.roundCap, 4);
+    const pool = await waitFor("both duel.2 pool coins", async () => {
+      const coins = await coinsAt(listed.operator, [added.script], true);
+      return coins.length === 2 ? coins : undefined;
+    });
+    assert.deepEqual(pool.map((coin) => coin.value), [330, 330]);
+    assert.equal(await served(), before, "the running server still serves the initial manifest bytes");
+    log(`listed ${added.id} at ${added.script}, pool ${pool.map((coin) => `${coin.txid}:${coin.vout}`).join(", ")}`);
+  } finally {
+    await current.stop();
+  }
+};
 
 const DUEL = 20 * 60_000;
 const BOOTS = 3, CHARM = 4;
@@ -53,15 +93,20 @@ async function served(kit: Kit, serial: bigint) {
 
 const declares = (n: string, item: string) => `${n} declares ${item}, which counts only while ${n} still holds one when the fight is revealed.`;
 
-async function post(kit: Kit, p: Player, serial: bigint, o: { stake: number; auto: boolean; item?: string }) {
+async function post(kit: Kit, p: Player, serial: bigint, o: { stake: number; auto: boolean; item?: string; version?: "duel.1" | "duel.2" }) {
   const n = label(serial);
   await served(kit, serial);
   await p.page.goto(`${kit.base}#/arena`);
+  if (o.version) await p.page.getByLabel("Module version").selectOption(o.version, LONG);
   await p.page.getByLabel("Stake in sats").fill(String(o.stake));
   await p.page.getByLabel("Auto-concede in this challenge").setChecked(o.auto);
   if (o.item) await p.page.getByRole("combobox", { name: /^Item/ }).selectOption({ label: o.item }, LONG);
   await p.page.getByRole("button", { name: "Post challenge" }).click();
   const s = sheet(p, `Post a challenge for hero ${n}`);
+  if (o.version) {
+    await s.getByTestId("facts").getByText(o.version, { exact: true }).waitFor(SHORT);
+    await s.getByTestId("facts").getByText(duelRule(o.version === "duel.1" ? 20 : 4), { exact: true }).waitFor(SHORT);
+  }
   await s.getByText(new RegExp(`^Anyone can start this duel with ${n} until .+, until ${n} enters any session, or until you withdraw\\.$`)).waitFor(LONG);
   const staked = o.stake ? `Stake ${o.stake} sat from ${n}'s purse. If ${n} loses: −${o.stake} sat.` : "Nothing is staked.";
   await s.getByText(`Once started, ${n} is locked up to 1 h. ${staked} ${n} cannot die. It spends no energy.`).waitFor(SHORT);
@@ -69,6 +114,26 @@ async function post(kit: Kit, p: Player, serial: bigint, o: { stake: number; aut
   assert.equal(await s.getByText(/ declares /).count(), o.item ? 1 : 0, "the item line follows the choice");
   if (o.item) await s.getByText(declares(n, o.item), { exact: true }).waitFor(SHORT);
   return s;
+}
+
+const duelRule = (cap: number) => `Up to ${cap} rounds, then the judges decide.`;
+
+async function versionsOnBoard(kit: Kit, p: Player, versions: readonly { serial: bigint; id: string; cap: number; row: string }[]) {
+  const response = await fetch(new URL("/api/orders", kit.base));
+  assert.ok(response.ok);
+  const { orders } = await response.json() as { orders: string[] };
+  const posted = orders.map(decodeOrder);
+  for (const { serial, id, cap, row } of versions) {
+    const entry = kit.world.manifest.modules?.find((m) => m.id === id);
+    const order = posted.find((o) => o.serial === serial);
+    assert.ok(entry && order);
+    assert.equal(`5120${hex.encode(order.module)}`, entry.script);
+    const item = p.page.getByRole("listitem", { name: row });
+    await item.getByText(id, { exact: true }).waitFor(LONG);
+    await item.getByText(duelRule(cap), { exact: true }).waitFor(LONG);
+    log(`board row: ${(await item.innerText()).replace(/\s+/g, " ")}`);
+  }
+  await kit.shot(p.page, "arena-versions");
 }
 
 async function accept(p: Player, from: bigint, serial: bigint, stake: number, auto: boolean, where = p.page.getByRole("listitem", { name: `Challenge from hero ${label(from)}` })) {
@@ -125,13 +190,20 @@ const act: Act = async (kit) => {
   const both = (fn: () => Promise<void>) => kit.fault(a.seen, REFUSED_STEP, () => kit.fault(b.seen, REFUSED_STEP, fn));
 
   log("duel 1: 330 staked, auto-concede on");
-  const postSheet = await post(kit, a, ha, { stake: 330, auto: true });
+  const postSheet = await post(kit, a, ha, { stake: 330, auto: true, version: "duel.1" });
   await kit.shot(a.page, "post-sheet", false);
   await confirm(a, `Post a challenge for hero ${na}`);
   await text(a.page, `Posted. Hero ${na}'s challenge is on the board.`);
   await postSheet.waitFor({ state: "detached", ...SHORT });
   await a.page.getByRole("listitem", { name: `Your challenge with hero ${na}` }).waitFor(LONG);
   await kit.shot(a.page, "arena-yours");
+  await post(kit, b, hb, { stake: 0, auto: false, version: "duel.2" });
+  await confirm(b, `Post a challenge for hero ${nb}`);
+  await text(b.page, `Posted. Hero ${nb}'s challenge is on the board.`);
+  await versionsOnBoard(kit, b, [
+    { serial: ha, id: "duel.1", cap: 20, row: `Challenge from hero ${na}` },
+    { serial: hb, id: "duel.2", cap: 4, row: `Your challenge with hero ${nb}` },
+  ]);
   await b.page.goto(`${kit.base}#/arena`);
   await b.page.getByRole("listitem", { name: `Challenge from hero ${na}` }).getByText(/^\d+%$/).waitFor(LONG);
   await kit.shot(b.page, "arena-board");

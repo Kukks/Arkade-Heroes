@@ -9,8 +9,9 @@ import type { DuelOrder, Pair } from "../../world/duel.ts";
 import { fateOf, historyOf, itemIn, type Fighter, type Fought, type Outing } from "../../world/graves.ts";
 import { CARRIER, entered, type SessionTerms } from "../../world/kernel.ts";
 import { packetsOf, virtualTx, type Hero } from "../../world/ledger.ts";
+import { orderRules, type OrderEntry } from "../../world/orders.ts";
 import type { Signer } from "../../world/tx.ts";
-import type { World } from "../../world/world.ts";
+import { moduleAt, type World } from "../../world/world.ts";
 import { ITEM_GONE, liveOf, rangeOf, rangeText, ratingOf, when, type Engagement, type Live } from "../duels.ts";
 import type { Game } from "../game.ts";
 import { renewalRefusal } from "../pages/renewal.ts";
@@ -43,30 +44,34 @@ function entryCheck(h: Hero, terms: SessionTerms, t: bigint): string | undefined
 }
 
 /** Why `hero` cannot post these death-match terms now, from the world layer's own checks and errors; undefined when nothing stops it. */
-export async function deathPostRefusal(world: World, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, now: bigint): Promise<string | undefined> {
+export async function deathPostRefusal(world: World, entry: OrderEntry, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, now: bigint): Promise<string | undefined> {
   try {
-    return entryCheck(hero, (await orderDeathMatch(world, hero, o, sign64)).terms, now);
+    return entryCheck(hero, (await orderDeathMatch(world, entry, hero, o, sign64)).terms, now);
   } catch (e) {
     const m = said(e);
     if (/holds no item of kind/.test(m)) return ITEM_GONE;
     if (/bag kinds/.test(m)) return tooManyKinds(kindsIn(world, hero));
     if (/a stake is/.test(m)) return `A stake is 0, or at least ${sats(CARRIER)}.`;
+    if (/a death match lasts/.test(m)) {
+      const { minLength, maxLength } = orderRules(entry);
+      return `A death match lasts ${minLength / 3_600} to ${maxLength / 3_600} hours.`;
+    }
     if (/well-formed/.test(m)) return "The lowest rating is above the highest.";
     return renewalRefusal(world, e, hero, Number(now)) ?? plain("This death match cannot be posted", e);
   }
 }
 
 /** Why `acceptor` cannot start death match `order` now, from the world layer's own checks and errors; undefined when nothing stops it. */
-export async function deathEntryRefusal(world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, now: bigint): Promise<string | undefined> {
+export async function deathEntryRefusal(world: World, entry: OrderEntry, order: DuelOrder, orderer: Hero, acceptor: Hero, now: bigint): Promise<string | undefined> {
   const own = entryCheck(acceptor, order.terms, now);
   if (own) return own;
   try {
-    engageDeathMatch(world, orderer, acceptor, order, await acceptDeathMatch(world, order, orderer, acceptor, now + 60n, sign64, now), now - 2n);
+    engageDeathMatch(world, orderer, acceptor, order, await acceptDeathMatch(world, entry, order, orderer, acceptor, now + 60n, sign64, now), now - 2n);
     return undefined;
   } catch (e) {
     const m = said(e);
     if (e instanceof RenewFirst) return renewalRefusal(world, e, acceptor, Number(now)) ?? "The challenger's hero must be renewed before it can enter a death match.";
-    if (m.startsWith(`hero ${acceptor.serial} holds more than`)) return tooManyKinds(kindsIn(world, acceptor));
+    if (m.startsWith(`${entry.id}: hero ${acceptor.serial} holds more than`)) return tooManyKinds(kindsIn(world, acceptor));
     if (/bag kinds/.test(m)) return "The challenger's bag holds more kinds than a death match takes.";
     if (/outside the challenger/.test(m)) return `This hero rates ${ratingOf(acceptor)}, outside the rating range ${rangeText(rangeOf(order.terms.terms))}.`;
     if (m === "distinct heroes") return "A hero cannot fight itself.";
@@ -158,7 +163,9 @@ export function afterOf(outing: Outing | undefined, txid: string): After {
 /** How `hero`'s last death match ended, if its coin came from one; reads only for a coin a death-match step made or a hero seen in one. */
 export async function endedOf(world: World, hero: Hero): Promise<Ended> {
   if (hero.state.mode !== Mode.IDLE) return { kind: "none" };
-  const moved = hero.coin.vout !== 0 && same((await virtualTx(world.manifest.operator, hero.coin.txid)).getOutput(0).script ?? new Uint8Array(0), world.deathMatch.pkScript);
+  const script = hero.coin.vout !== 0 ? (await virtualTx(world.manifest.operator, hero.coin.txid)).getOutput(0).script : undefined;
+  const entry = script && moduleAt(world, script.subarray(2));
+  const moved = script && entry?.contract && entry.kind === "deathMatch" && same(script, entry.contract.pkScript);
   if (!moved && !store()?.getItem(seenKey(hero.serial))) return { kind: "none" };
   const after = afterOf((await historyOf(world, hero.serial, 1)).outings[0], hero.coin.txid);
   if (after.kind === "none") store()?.removeItem(seenKey(hero.serial));

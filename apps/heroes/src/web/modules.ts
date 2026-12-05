@@ -3,7 +3,7 @@ import { duelRound } from "../engine/duel.ts";
 import { dueForRenewal } from "../world/actions.ts";
 import type { Hero } from "../world/ledger.ts";
 import { huntRound } from "../world/wilds.ts";
-import { servedKind, type ModuleKind, type World } from "../world/world.ts";
+import { moduleAt, type Derived, type ModuleKind, type World } from "../world/world.ts";
 import { dueAt } from "./game.ts";
 
 export type Module = "hunt" | "duel" | "deathMatch";
@@ -16,21 +16,22 @@ const MODULES: Readonly<Record<ModuleKind, { readonly module: Module; readonly r
 };
 
 const entryOf = (world: World, program: Uint8Array) => {
-  const kind = servedKind(world, program);
-  return kind && MODULES[kind];
+  const entry = moduleAt(world, program);
+  return entry?.contract ? { ...MODULES[entry.kind], entry } : undefined;
 };
 
 /** The module a session's program (a hero's `sessionModule`) belongs to. */
 export const moduleOf = (world: World, program: Uint8Array): Module | undefined => entryOf(world, program)?.module;
 
-export interface Session { readonly module: Module | undefined; readonly round: number | undefined }
+type Session =
+  | { readonly module: Module; readonly round: number; readonly entry: Derived }
+  | { readonly module: undefined; readonly round: undefined; readonly entry?: undefined };
 
-/** The session a hero is in; one whose hero can die reads as a death match whatever its program. */
+/** The session a hero is in, with its kind and round when this build derives its program. */
 export function sessionOf(world: World, hero: Hero): Session | undefined {
   if (hero.state.mode !== Mode.SESSION) return undefined;
-  const entry = entryOf(world, hero.state.sessionModule as Uint8Array);
-  const death = ((hero.state.sessionFlags as bigint) & 1n) === 1n;
-  return { module: death ? "deathMatch" : entry?.module, round: entry?.round(hero.state.sessionStart as bigint) };
+  const known = entryOf(world, hero.state.sessionModule as Uint8Array);
+  return known ? { ...known, round: known.round(hero.state.sessionStart as bigint) } : { module: undefined, round: undefined };
 }
 
 export type Tone = "ok" | "wait" | "info" | "bad";

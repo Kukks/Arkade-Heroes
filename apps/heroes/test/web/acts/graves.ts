@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
 import * as A from "../../../src/world/actions.ts";
+import { orderEntry } from "../../../src/world/orders.ts";
 import * as DM from "../../../src/world/death-match.ts";
 import { MIN_LENGTH, type Pair } from "../../../src/world/duel.ts";
 import { fateOf } from "../../../src/world/graves.ts";
@@ -118,8 +119,8 @@ const act: Act = async (kit) => {
 
   [d, s] = await Promise.all([live(dam, idle), live(sire, idle)]);
   const t2 = now();
-  const order = await DM.orderDeathMatch(world, d, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: t2 + 600n }, a.sign);
-  const acceptance = await DM.acceptDeathMatch(world, order, d, s, t2 + 600n, a.sign);
+  const order = await DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, d, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: t2 + 600n }, a.sign);
+  const acceptance = await DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, order, d, s, t2 + 600n, a.sign);
   const engage = DM.engageDeathMatch(world, d, s, order, acceptance, t2 - 2n);
   const engaged = (await spend(world, engage.legs, engage.spec)).arkTxid;
   const pair: Pair = [await out(engaged, 0), await out(engaged, 1)];

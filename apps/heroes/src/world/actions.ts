@@ -1,6 +1,7 @@
 import { hex } from "@scure/base";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { buildOffchainTx } from "@arkade-os/sdk";
+import { ScriptNum } from "@scure/btc-signer";
 import { EVMNET, roundAt, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { heroOutput, p2tr } from "./address.ts";
@@ -382,6 +383,12 @@ export const renewHero = (world: World, hero: Hero, sign: Signer): Renewal => ({
   packets: recordPackets([hero], hero.roll && [hero.roll]),
 });
 
+export const keepHero = (world: World, hero: Hero, consent: { sig: Uint8Array; notAfter: bigint }): Renewal => ({
+  // The stack puts the first parameter on top.
+  legs: [{ coin: hero.coin, contract: world.hero(hero.serial), fn: "keep", witness: [ScriptNum().encode(consent.notAfter), consent.sig] }],
+  packets: recordPackets([hero]),
+});
+
 export const renewLane = (world: World, lane: Coin, sign: Signer): Renewal => ({
   legs: [{ coin: lane, contract: world.lane(laneAt(world, lane).id), fn: "renew", signer: sign }],
 });
@@ -536,6 +543,41 @@ export function retire(world: World, hero: Hero, r: { payout: Uint8Array; notAft
     spec: {
       outputs: [{ script: p2tr(r.payout), amount: BigInt(hero.coin.value) }],
       assets: [{ assetId: world.assets.hero, inputs: [{ vin: 0, amount: hero.serial }], outputs: [] }],
+    },
+  };
+}
+
+export function immigrate(source: World, destination: World, hero: Hero, move: {
+  lane: Coin; program: Uint8Array; card: Uint8Array; notAfter: bigint; sig: Uint8Array;
+}): Spend {
+  if (source.client !== destination.client) throw new Error("the worlds must share an Arkade client");
+  if (hero.state.mode !== Mode.IDLE) throw new Error("hero idle");
+  if (hero.coin.assets.length !== 1 || held(hero.coin, source.assets.hero) !== hero.serial) throw new Error("bag empty");
+  const l = laneAt(destination, move.lane);
+  if (l.source?.hero !== source.assets.hero || hero.serial < l.source.floor || hero.serial > l.source.ceil) {
+    throw new Error(`lane ${l.id} does not take this hero from its source`);
+  }
+  const lane = destination.lane(l.id);
+  const arrived = heroOutput(destination.heroConstants, hero.serial);
+  return {
+    legs: [
+      { coin: move.lane, contract: lane, fn: "immigrate", args: [BigInt(hero.slot), arrived.parity, move.program, move.card] },
+      heroLeg(source, hero, RETIRE_FN, [BigInt(hero.slot), functionHash(lane, "immigrate"), 0n, arrived.pkScript.slice(2), move.notAfter, move.sig]),
+    ],
+    spec: {
+      outputs: [
+        { script: lane.pkScript, amount: BigInt(move.lane.value) },
+        { script: arrived.pkScript, amount: BigInt(hero.coin.value) },
+      ],
+      assets: [
+        ...carried(move.lane, 0, 0),
+        { assetId: source.assets.hero, inputs: [{ vin: 1, amount: hero.serial }], outputs: [] },
+        { assetId: destination.assets.hero, inputs: [], outputs: [{ vout: 1, amount: hero.serial }] },
+      ],
+      packets: records({
+        sheet: { ...hero.sheet, ownerProgram: move.program },
+        state: { ...cleared(hero.state), sessionNonce: 0n, modeRound: 0n },
+      }),
     },
   };
 }

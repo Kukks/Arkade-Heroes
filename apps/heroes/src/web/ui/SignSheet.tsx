@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { hex } from "@scure/base";
+import type { OrderEntry } from "../../world/orders.ts";
 import type { Signer } from "../../world/tx.ts";
+import { fightRule } from "../duels.ts";
 import { plain } from "../plain.ts";
 import { short, useGame } from "../state.ts";
 import { serialLabel } from "./HeroCard.tsx";
@@ -21,6 +23,7 @@ export interface SignSheetProps {
   /** What the signature allows, in the calling screen's plain lines. */
   readonly lines: readonly ReactNode[];
   readonly facts?: Facts;
+  readonly entry?: OrderEntry;
   /** The digest the screen computed with the kernel's own functions, or each of several; the signer handed out signs them and nothing else. Absent for a payment the wallet signs itself. */
   readonly expected?: Uint8Array | readonly Uint8Array[];
   readonly unsigned?: boolean;
@@ -36,7 +39,7 @@ export interface SignSheetProps {
 const signsNothing: Signer = () => Promise.reject(new Error("refused: this sheet signs no digest"));
 
 /** The one place a player confirms a signature: the screen opens it, the player confirms or cancels. */
-export function SignSheet({ action, serial, lines, facts, expected, unsigned = false, danger = false, failed, onConfirm, onCancel, children }: SignSheetProps) {
+export function SignSheet({ action, serial, lines, facts, entry, expected, unsigned = false, danger = false, failed, onConfirm, onCancel, children }: SignSheetProps) {
   const game = useGame();
   const ref = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -72,12 +75,18 @@ export function SignSheet({ action, serial, lines, facts, expected, unsigned = f
       <p className="muted">{unsigned ? "Confirm this trade." : "Your signature allows this:"}</p>
       <ul className="allows">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
       {children}
-      {facts && (
+      {(facts || entry) && (
         <div className="kv facts" data-testid="facts">
-          <div><span>Most you can lose</span><b>{facts.lose}</b></div>
-          <div><span>Can die</span>{facts.die ? <b className="dies">{serial === undefined ? "Yes" : `Yes, hero ${serialLabel(serial)} can die`}</b> : <b>No</b>}</div>
-          <div><span>Energy</span><b>{facts.energy}</b></div>
-          <div><span>Ends by</span><b className="mono">{new Date(Number(facts.endsBy) * 1000).toLocaleString("en-GB")}</b></div>
+          {entry && <>
+            <div><span>Module version</span><b className="mono">{entry.id}</b></div>
+            <div><span>Rules</span><b>{fightRule(entry)}</b></div>
+          </>}
+          {facts && <>
+            <div><span>Most you can lose</span><b>{facts.lose}</b></div>
+            <div><span>Can die</span>{facts.die ? <b className="dies">{serial === undefined ? "Yes" : `Yes, hero ${serialLabel(serial)} can die`}</b> : <b>No</b>}</div>
+            <div><span>Energy</span><b>{facts.energy}</b></div>
+            <div><span>Ends by</span><b className="mono">{new Date(Number(facts.endsBy) * 1000).toLocaleString("en-GB")}</b></div>
+          </>}
         </div>
       )}
       {shown.length ? <p className="digest mono">Signs {shown.map((d) => short(hex.encode(d))).join(", ")}</p>

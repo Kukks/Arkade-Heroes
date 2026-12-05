@@ -40,11 +40,16 @@ export async function genesis(name = "world"): Promise<{ dir: string; manifest: 
 export const mintNote = (sats: number) =>
   execFileSync("docker", ["exec", `${stack.containerPrefix}arkd`, "arkd", "note", "--amount", String(sats)], { encoding: "utf8" }).trim();
 
-export async function startVite(proxy?: string): Promise<{ server: ViteDevServer; base: string }> {
+export async function startVite(proxy?: string, pin?: string): Promise<{ server: ViteDevServer; base: string }> {
   process.env.VITE_EXPLORER = stack.esploraUrl;
   if (proxy) process.env.HEROES_SERVER = proxy;
   else delete process.env.HEROES_SERVER;
-  const server = await createServer({ root: appDir, logLevel: "error", server: { strictPort: false } });
+  const previous = process.env.VITE_WORLD;
+  if (pin) process.env.VITE_WORLD = pin;
+  const server = await createServer({ root: appDir, logLevel: "error", server: { strictPort: false } }).finally(() => {
+    if (previous === undefined) delete process.env.VITE_WORLD;
+    else process.env.VITE_WORLD = previous;
+  });
   await server.listen();
   const base = server.resolvedUrls?.local[0];
   if (!base) throw new Error("vite did not report a local url");

@@ -2,6 +2,13 @@ import { MAX_REPLAY_ROUNDS } from "../engine/duel.ts";
 import { MAX_DUEL, RUN_ROUNDS } from "./duel.ts";
 import { MAX_HUNT } from "./wilds.ts";
 
+export interface LaneSource {
+  readonly hero: string;
+  readonly retireHash: string;
+  readonly floor: bigint;
+  readonly ceil: bigint;
+}
+
 export interface Lane {
   readonly id: bigint;
   readonly seqSupply: bigint;
@@ -9,6 +16,7 @@ export interface Lane {
   readonly price: bigint;
   readonly script: string;
   readonly breedPrice: bigint;
+  readonly source?: LaneSource;
 }
 
 export interface WildsSection {
@@ -52,6 +60,8 @@ export interface ModuleEntry {
   readonly status: ModuleStatus;
 }
 
+export type ModuleListing = Omit<ModuleEntry, "codeHash" | "script" | "pool"> & { readonly pool: ModulePool };
+
 export interface Manifest {
   readonly network: string;
   readonly operator: string;
@@ -66,6 +76,7 @@ export interface Manifest {
   readonly gear?: GearSection;
   /** Append-only; a kind's `.1` takes its args from that kind's section, and is made from it when not listed. */
   readonly modules?: readonly ModuleEntry[];
+  readonly sources?: readonly Manifest[];
 }
 
 function fields(v: unknown, keys: readonly string[], where: string, optional: readonly string[] = []): Record<string, unknown> {
@@ -149,29 +160,39 @@ const KIND_ARGS: Readonly<Record<string, (a: Readonly<Record<string, unknown>>, 
 };
 
 const STATUSES: readonly string[] = ["open", "closing", "closed"] satisfies ModuleStatus[];
+const LISTING_FIELDS = ["id", "kind", "artifact", "args", "pool", "status"] as const;
 
-function moduleEntry(v: unknown, at: string, renewWindow: number): ModuleEntry {
-  const e = fields(v, ["id", "kind", "artifact", "codeHash", "args", "script", "pool", "status"], at);
+function moduleListing(e: Record<string, unknown>, at: string, renewWindow: number): ModuleListing {
   const kind = str(e.kind, `${at}.kind`);
   if (!/^[a-z][A-Za-z0-9]*$/.test(kind)) throw new Error(`${at}.kind: not a name of letters and digits`);
   const id = str(e.id, `${at}.id`);
   if (!new RegExp(`^${kind}\\.[1-9][0-9]*$`).test(id)) throw new Error(`${at}.id: not ${kind}.<n>`);
   const artifact = str(e.artifact, `${at}.artifact`);
   if (!/^[a-z][a-z0-9_]*$/.test(artifact)) throw new Error(`${at}.artifact: not an artifact name`);
-  const codeHash = str(e.codeHash, `${at}.codeHash`);
-  if (!/^sha256:[0-9a-f]{64}$/.test(codeHash)) throw new Error(`${at}.codeHash: not sha256: and 32 bytes of lowercase hex`);
   if (typeof e.args !== "object" || e.args === null || Array.isArray(e.args)) throw new Error(`${at}.args: not an object`);
   const args = canonical(e.args) as Record<string, unknown>;
   for (const k of Object.keys(args)) if ((WORLD_WIDE as readonly string[]).includes(k)) throw new Error(`${at}.args.${k}: a world-wide field, which every module takes from the world`);
   if (Object.hasOwn(KIND_ARGS, kind)) KIND_ARGS[kind]!(args, renewWindow, `${at}.args`);
-  const script = hexField(e.script, `${at}.script`, 34);
-  if (!script.startsWith("5120")) throw new Error(`${at}.script: not a taproot output script`);
   const p = fields(e.pool, ["coins", "sats"], `${at}.pool`, ["trophy"]);
   if (typeof p.coins !== "number" || !Number.isSafeInteger(p.coins) || p.coins < 0) throw new Error(`${at}.pool.coins: not a count of coins`);
   const pool = { coins: p.coins, sats: int(p.sats, `${at}.pool.sats`), ...(p.trophy !== undefined && { trophy: int(p.trophy, `${at}.pool.trophy`) }) };
   const status = str(e.status, `${at}.status`);
   if (!STATUSES.includes(status)) throw new Error(`${at}.status: not open, closing or closed`);
-  return { id, kind, artifact, codeHash, args, script, pool, status: status as ModuleStatus };
+  return { id, kind, artifact, args, pool, status: status as ModuleStatus };
+}
+
+export function parseModuleListing(v: unknown, renewWindow: number): ModuleListing {
+  return moduleListing(fields(v, LISTING_FIELDS, "module"), "module", renewWindow);
+}
+
+function moduleEntry(v: unknown, at: string, renewWindow: number): ModuleEntry {
+  const e = fields(v, [...LISTING_FIELDS, "codeHash", "script"], at);
+  const { id, kind, artifact, args, pool, status } = moduleListing(e, at, renewWindow);
+  const codeHash = str(e.codeHash, `${at}.codeHash`);
+  if (!/^sha256:[0-9a-f]{64}$/.test(codeHash)) throw new Error(`${at}.codeHash: not sha256: and 32 bytes of lowercase hex`);
+  const script = hexField(e.script, `${at}.script`, 34);
+  if (!script.startsWith("5120")) throw new Error(`${at}.script: not a taproot output script`);
+  return { id, kind, artifact, codeHash, args, script, pool, status };
 }
 
 function moduleList(v: unknown, manifest: Manifest): ModuleEntry[] {
@@ -215,8 +236,9 @@ function gearSection(v: unknown): GearSection {
 }
 
 export function parseManifest(json: unknown): Manifest {
-  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel", "deathMatch"], "manifest", ["gear", "modules"]);
+  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel", "deathMatch"], "manifest", ["gear", "modules", "sources"]);
   if (!Array.isArray(m.lanes)) throw new Error("manifest.lanes: not an array");
+  if (m.sources !== undefined && !Array.isArray(m.sources)) throw new Error("manifest.sources: not an array");
   const renewWindow = validateRenewWindow(m.renewWindow);
   const duel = fields(m.duel, ["poolWindow", "roundCap"], "manifest.duel");
   const deathMatch = fields(m.deathMatch, ["poolWindow"], "manifest.deathMatch");
@@ -229,7 +251,7 @@ export function parseManifest(json: unknown): Manifest {
     renewWindow,
     lanes: m.lanes.map((v: unknown, i: number) => {
       const at = `manifest.lanes[${i}]`;
-      const l = fields(v, ["id", "seqSupply", "treasury", "price", "script", "breedPrice"], at);
+      const l = fields(v, ["id", "seqSupply", "treasury", "price", "script", "breedPrice"], at, ["source"]);
       return {
         id: int(l.id, `${at}.id`),
         seqSupply: int(l.seqSupply, `${at}.seqSupply`),
@@ -237,6 +259,7 @@ export function parseManifest(json: unknown): Manifest {
         price: int(l.price, `${at}.price`),
         script: hexField(l.script, `${at}.script`),
         breedPrice: validateBreedPrice(int(l.breedPrice, `${at}.breedPrice`), `${at}.breedPrice`),
+        ...(l.source !== undefined && { source: parseSource(l.source, `${at}.source`) }),
       };
     }),
     wilds: wildsSection(m.wilds, renewWindow),
@@ -244,7 +267,21 @@ export function parseManifest(json: unknown): Manifest {
     deathMatch: { poolWindow: validatePoolWindow(deathMatch.poolWindow, renewWindow, "manifest.deathMatch.poolWindow") },
     ...(m.gear !== undefined && { gear: gearSection(m.gear) }),
   };
-  return m.modules === undefined ? manifest : { ...manifest, modules: moduleList(m.modules, manifest) };
+  return {
+    ...manifest,
+    ...(m.modules !== undefined && { modules: moduleList(m.modules, manifest) }),
+    ...(Array.isArray(m.sources) && { sources: m.sources.map(parseManifest) }),
+  };
+}
+
+function parseSource(v: unknown, at: string): LaneSource {
+  const s = fields(v, ["hero", "retireHash", "floor", "ceil"], at);
+  return {
+    hero: hexField(s.hero, `${at}.hero`, 34),
+    retireHash: hexField(s.retireHash, `${at}.retireHash`, 32),
+    floor: int(s.floor, `${at}.floor`),
+    ceil: int(s.ceil, `${at}.ceil`),
+  };
 }
 
 export function serializeManifest(m: Manifest): string {

@@ -121,6 +121,7 @@ export interface ProofLeg {
   readonly contract: Contract;
   readonly fn: string;
   readonly signer?: Signer;
+  readonly witness?: readonly Uint8Array[];
 }
 
 /** A register proof built by hand: input 0 is the message, coin k is input k+1 and renews to output k. */
@@ -153,7 +154,10 @@ export async function buildProof(world: World, legs: readonly ProofLeg[], packet
   };
   const blank = make(() => new Uint8Array(0));
   const sigs = await Promise.all(legs.map((l, k) => l.signer?.(arkadeSighash(blank, k + 1, leafScript(l.contract, l.fn)))));
-  const tx = make((k) => RawWitness.encode(sigs[k] ? [sigs[k]] : []));
+  const tx = make((k) => {
+    const sig = sigs[k];
+    return RawWitness.encode(sig ? [sig] : [...(legs[k]!.witness ?? [])]);
+  });
   return {
     proof: base64.encode(tx.toPSBT()), message, coins, fns, session, sessionKey,
     recipients: legs.map((l) => ({ address: l.contract.address, amount: l.coin.value })),

@@ -3,17 +3,19 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
 import { ArkError, Extension, Transaction, asset } from "@arkade-os/sdk";
 import { EVMNET, roundAt } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { listing } from "../../test/listing.ts";
+import keepTemplate from "../../contracts/templates/keep.json" with { type: "json" };
 import { gen0Genome } from "../engine/genome.ts";
 import type { Spend } from "../world/actions.ts";
 import { UNCHECKED, type ClosedLanes } from "../world/audit.ts";
 import * as DM from "../world/death-match.ts";
 import { revealed, type Pair } from "../world/duel.ts";
-import { cleared, eggSheet, eggState, entered, serialOf, sessionId } from "../world/kernel.ts";
+import { cleared, eggSheet, eggState, entered, keepDigest, serialOf, sessionId } from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import type { World } from "../world/world.ts";
 import { Game, NO_LANE, type Snapshot } from "./game.ts";
@@ -210,6 +212,83 @@ test("an egg that cannot hatch says so in the page's words until the hatch goes 
 
 const START = 1_900_000_000_000;
 const due = (n: bigint) => egg(serialOf(0n, n), roundAt(START / 1000 + 86_400, EVMNET), START / 1000 + 600);
+
+test("an enabled hero renews its consent after a bump or a return to the wallet", async (t) => {
+  const stored = new Map<string, string>();
+  t.mock.method(globalThis, "fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.pathname === "/v1/info") return json({
+      version: "0.0.7", network: "regtest", batchCosignerPubkey: sealingKey, operatorPubkey: sealingKey,
+      emulatorPubkey: sealingKey, sealingPubkey: sealingKey,
+    });
+    if (url.pathname === "/v1/delegation") {
+      const request = JSON.parse(String(init?.body)) as { expiresAt: number };
+      deadlines.push(request.expiresAt);
+      return json({ delegation: { ...request, id: deadlines.length, status: "active", inputs: [] } });
+    }
+    return json({ vtxos: [] });
+  });
+  t.mock.method(Date, "now", () => START);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  } });
+  t.after(() => previous ? Object.defineProperty(globalThis, "localStorage", previous) : Reflect.deleteProperty(globalThis, "localStorage"));
+
+  const sealingKey = hex.encode(secp256k1.getPublicKey(new Uint8Array(32).fill(5), true));
+  const deadlines: number[] = [];
+  const signed: Uint8Array[] = [];
+  const args = Object.fromEntries(Object.keys(keepTemplate.inputs[0]!.contract.arguments).map((field) => [field, new Uint8Array(32)]));
+  const keepWorld = { ...world, hero: () => ({ args }) } as unknown as World;
+  const player = {
+    wallet: { getBalance: async () => ({ available: 0, recoverable: 0 }) }, key: KEY, program: PROGRAM,
+    sign: async (digest: Uint8Array) => { signed.push(digest); return new Uint8Array(64); },
+  } as unknown as Player;
+  const open = () => new Game(keepWorld, player, {} as never, Promise.resolve(false), UNCHECKED, false, { url: "http://executor.test" });
+  const h: Hero = { ...egg(serialOf(0n, 8n), DRAND.round), state: { ...eggState(serialOf(0n, 8n), 0n), mode: Mode.IDLE } };
+  const evolved = (epoch: bigint, seq: bigint): Hero => ({ ...h, state: { ...h.state, epoch, seq } });
+  const expectConsent = async (g: Game, live: Hero, expected: number, renewed: boolean) => {
+    for (let i = 0; i < 100 && g.heroRenewal(live)?.state === "pending"; i++) await sleep(10);
+    const status = g.heroRenewal(live);
+    assert.ok(status?.state === "on");
+    assert.equal(status.renewed, renewed);
+    assert.equal(signed.length, expected);
+    assert.deepEqual(signed.at(-1), keepDigest({
+      worldId: world.worldId, serial: live.serial, epoch: live.state.epoch as bigint, notAfter: BigInt(deadlines.at(-1)!),
+    }));
+  };
+
+  let g = open();
+  roster(g, [h]);
+  await g.refresh();
+  assert.equal(new Game(keepWorld, player, {} as never, Promise.resolve(false)).heroRenewal(h), undefined);
+  assert.equal(g.heroRenewal(h)?.state, "off");
+  assert.equal(signed.length, 0);
+  await g.enableHeroRenewal(h.serial);
+  await expectConsent(g, h, 1, false);
+
+  const practiced = evolved(0n, 1n);
+  roster(g, [practiced]);
+  await g.refresh();
+  await expectConsent(g, practiced, 1, false);
+
+  const bumped = evolved(1n, 2n);
+  roster(g, [bumped]);
+  await g.refresh();
+  assert.equal(g.heroRenewal(bumped)?.state, "pending");
+  await expectConsent(g, bumped, 2, true);
+
+  roster(g, []);
+  await g.refresh();
+  const returned = evolved(3n, 4n);
+  const fresh = { ...returned, serial: returned.serial + 1n };
+  g = open();
+  roster(g, [returned, fresh]);
+  await g.refresh();
+  await expectConsent(g, returned, 3, true);
+  assert.equal(g.heroRenewal(fresh)?.state, "off");
+});
 
 test("a renewal that fails is shown on the hero and retried after 30 s, doubling to at most 10 minutes", async (t) => {
   serve(t);
@@ -599,6 +678,23 @@ test("a lane coin the listing shows swept reads busy too, and the page summons t
   put(unit(a, LANES[0], submittedSpend));
   await g.refresh();
   assert.deepEqual([g.busy, g.lane?.id], [new Set([0n]), 1n]);
+});
+
+test("a lane a submitted transaction spends is the busy lane until its next coin is listed, and no lane is busy on a halted page or an unaudited world", async (t) => {
+  const [a, a2] = ["a0", "a2"].map((x) => x.repeat(32)) as [string, string];
+  const put = ledger(t);
+  const g = game({}, false, oneLane);
+  put(unit(a, LANES[0], submittedSpend));
+  await g.refresh();
+  const inFlight = [g.lane?.id, g.busyLane?.id];
+  put(unit(a, LANES[0], { isSpent: true }), unit(a2, LANES[0]));
+  await g.refresh();
+  assert.deepEqual([inFlight, [g.lane?.id, g.busyLane?.id]], [[undefined, 0n], [0n, undefined]]);
+  const busy = { live: { ...UNCHECKED, busy: new Set([0n]) } };
+  const halted = game({}, false, oneLane), unaudited = game({}, false, oneLane, undefined, true);
+  Object.assign(halted, busy, { snap: { ...halted.snapshot, halted: "audit failed" } });
+  Object.assign(unaudited, busy);
+  assert.deepEqual([halted.busyLane, unaudited.busyLane], [undefined, undefined]);
 });
 
 /** The full listing of a control asset, which an operator answers with rows its filtered listings leave out. */

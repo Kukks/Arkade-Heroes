@@ -3,10 +3,10 @@ import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { Extension, arkade, asset, verifyTapscriptSignatures, type Transaction } from "@arkade-os/sdk";
 import { pending } from "@arkade/keeper";
 import { FORGE_COINS, isForgeCoin } from "./forge.ts";
-import { BASE, LANE_STRIDE } from "./kernel.ts";
-import { coinAt, coinsOf, held, holders, unitsAt, virtualTx, type Coin } from "./ledger.ts";
+import { BASE, LANE_STRIDE, serialOf } from "./kernel.ts";
+import { coinAt, coinsAt, coinsOf, held, holders, unitsAt, virtualTx, type Coin } from "./ledger.ts";
 import { GEAR_KINDS, type GearSection } from "./manifest.ts";
-import type { World } from "./world.ts";
+import { sourceOf, type World } from "./world.ts";
 
 const CHECKS = [
   "1 genesis issues HERO_CTRL, SEQ, GEN0 and HERO under HERO_CTRL below BASE",
@@ -16,9 +16,10 @@ const CHECKS = [
   "5 TROPHY is a fresh issuance with no control asset in the transaction its id names",
   "6 the gear genesis issues GEAR_CTRL, one unit on each Forge coin, and one unit of each kind under it, nothing else",
   "7 every unspent GEAR_CTRL coin is a Forge coin holding one unit",
+  "8 each source passes checks 1 to 4, with disjoint HERO assets, world ids and serial ranges",
 ] as const;
 
-function check(ok: boolean, n: 1 | 2 | 3 | 4 | 5 | 6 | 7, why: string): asserts ok {
+function check(ok: boolean, n: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8, why: string): asserts ok {
   if (!ok) throw new Error(`audit failed: ${CHECKS[n - 1]}: ${why}`);
 }
 
@@ -66,11 +67,12 @@ export interface Live {
   readonly busy: ClosedLanes;
   /** Forge coins (`txid:vout`) in that state. */
   readonly busyForge: ReadonlySet<string>;
+  readonly emptyModules: ReadonlySet<string>;
   readonly seen: readonly string[];
 }
 
 /** What a page or a coordination server holds before its first live check: no lane or Forge coin closed or busy, and nothing seen. */
-export const UNCHECKED: Live = { closed: new Set(), closedForge: new Set(), busy: new Set(), busyForge: new Set(), seen: [] };
+export const UNCHECKED: Live = { closed: new Set(), closedForge: new Set(), busy: new Set(), busyForge: new Set(), emptyModules: new Set(), seen: [] };
 
 /** Proves the publisher cannot mint heroes outside the lanes, nor gear outside the Forge: throws naming the first check that fails, else returns the closed lanes. */
 export async function audit(world: World): Promise<ClosedLanes> {
@@ -83,11 +85,14 @@ export async function audit(world: World): Promise<ClosedLanes> {
  * else in a coin a submitted transaction spends, else at one of `hints` (read here, never trusted), else, with `fallback`, among every coin that ever held it.
  * A unit outside the lanes or the Forge, or more than one at one, throws an error `isStray` names; a unit not located throws another.
  */
-export async function liveCheck(world: World, hints: readonly string[] = [], fallback = false): Promise<Live> {
+export const liveCheck = (world: World, hints: readonly string[] = [], fallback = false): Promise<Live> =>
+  checkControl(world, hints, fallback, world.manifest.gear);
+
+async function checkControl(world: World, hints: readonly string[], fallback: boolean, gear: GearSection | undefined): Promise<Live> {
   const { manifest: m, assets } = world;
   const url = m.operator;
   // Checks 1 and 6 fix each supply: no unit can sit anywhere this does not count.
-  const supply = new Map<string, number>([[assets.heroCtrl, m.lanes.length], ...(m.gear ? [[m.gear.ctrl, FORGE_COINS] as const] : [])]);
+  const supply = new Map<string, number>([[assets.heroCtrl, m.lanes.length], ...(gear ? [[gear.ctrl, FORGE_COINS] as const] : [])]);
   const rows = new Map<string, Coin>();
   const inFlight = new Set<string>();
   const read = (coins: readonly Coin[]) => { for (const c of coins) rows.set(outpoint(c), c); };
@@ -112,7 +117,6 @@ export async function liveCheck(world: World, hints: readonly string[] = [], fal
   for (const { id, at } of lanes) {
     placed(at.length <= 1 && at.every((c) => held(c, assets.heroCtrl) === 1n), 4, `lane ${id} holds ${at.reduce((s, c) => s + held(c, assets.heroCtrl), 0n)} units in ${at.length} coins`);
   }
-  const gear = m.gear;
   const forge = gear ? unspent.filter((c) => held(c, gear.ctrl) > 0n) : [];
   const off = forge.find((c) => !isForgeCoin(gear!, c));
   placed(off === undefined, 7, `${off?.txid}:${off?.vout} at ${off?.script}`);
@@ -121,11 +125,14 @@ export async function liveCheck(world: World, hints: readonly string[] = [], fal
   const lost = lanes.find(({ at }) => at.length === 0);
   check(lost === undefined, 4, `lane ${lost?.id}'s unit is in no unspent coin listed`);
   check(!gear || forge.length === FORGE_COINS, 7, `${forge.length} coins hold GEAR_CTRL, not ${FORGE_COINS}`);
+  const open = [...world.modules.values()].filter((entry) => entry.status === "open");
+  const stocked = new Set((await coinsAt(url, open.map((entry) => entry.script), "renewable")).filter((c) => !c.isSpent).map((c) => c.script));
   return {
     closed: new Set(lanes.filter(({ at }) => state(at[0]!) === "closed").map(({ id }) => id)),
     closedForge: new Set(forge.filter((c) => state(c) === "closed").map(outpoint)),
     busy: new Set(lanes.filter(({ at }) => state(at[0]!) === "busy").map(({ id }) => id)),
     busyForge: new Set(forge.filter((c) => state(c) === "busy").map(outpoint)),
+    emptyModules: new Set(open.filter((entry) => !stocked.has(entry.script)).map((entry) => entry.id)),
     seen: [...ctrl, ...forge].map(outpoint),
   };
 }
@@ -148,8 +155,46 @@ export function runningCheck(world: World): (hints: readonly string[]) => Promis
   };
 }
 
-/** Checks 1, 2, 3, 5 and 6, which read what never changes once written: throws naming the first that fails. */
+/** Checks 1, 2, 3, 5, 6 and 8, throwing with the first check that fails. */
 export async function auditFixed(world: World): Promise<void> {
+  await auditKernel(world);
+  const { manifest: m } = world;
+  const url = m.operator;
+  const trophy = asset.AssetId.fromString(m.wilds.trophy);
+  const issued = Extension.fromTx(await virtualTx(url, hex.encode(trophy.txid))).getPackets().find((p) => p.type() === asset.Packet.PACKET_TYPE);
+  const group = issued && asset.Packet.fromBytes(issued.serialize()).groups[trophy.groupIndex];
+  check(group !== undefined, 5, `no asset group ${trophy.groupIndex}`);
+  check(group.isIssuance() && group.controlAsset === null, 5, `issuance: ${group.isIssuance()}, control asset: ${group.controlAsset !== null}`);
+  if (m.gear) await auditGear(url, m.gear);
+  await auditSources(world);
+}
+
+async function auditSources(world: World): Promise<void> {
+  const { lanes } = world.manifest;
+  const heroes = new Set([world.assets.hero]);
+  const ids = new Set([hex.encode(world.worldId)]);
+  const ranges = lanes.map((l) => ({ floor: serialOf(l.id, 0n), ceil: serialOf(l.id, l.seqSupply - 1n) }));
+  check(lanes.every((l) => !l.source || world.sources.some((s) => s.assets.hero === l.source!.hero)), 8, "a lane's source was not opened");
+  for (const source of world.sources) {
+    const id = hex.encode(source.worldId);
+    check(!heroes.has(source.assets.hero), 8, `overlapping HERO asset ${source.assets.hero}`);
+    check(!ids.has(id), 8, `overlapping world id ${id}`);
+    const { floor, ceil } = sourceOf(source);
+    check(ranges.every((r) => ceil < r.floor || r.ceil < floor), 8, `overlapping serial range ${floor}..${ceil}`);
+    heroes.add(source.assets.hero);
+    ids.add(id);
+    ranges.push({ floor, ceil });
+    try {
+      await auditKernel(source);
+      await checkControl(source, [], true, undefined);
+      await auditSources(source);
+    } catch (e) {
+      check(false, 8, `source ${id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}
+
+async function auditKernel(world: World): Promise<void> {
   const { manifest: m, assets } = world;
   const url = m.operator;
 
@@ -195,13 +240,6 @@ export async function auditFixed(world: World): Promise<void> {
     check(seq === lane.seqSupply, 1, `vault ${v} holds ${seq} SEQ, lane ${lane.id}'s supply is ${lane.seqSupply}`);
     check(unitsAt(tx, assets.gen0, v) > 0n, 1, `vault ${v} holds no GEN0`);
   }
-
-  const trophy = asset.AssetId.fromString(m.wilds.trophy);
-  const issued = Extension.fromTx(await virtualTx(url, hex.encode(trophy.txid))).getPackets().find((p) => p.type() === asset.Packet.PACKET_TYPE);
-  const group = issued && asset.Packet.fromBytes(issued.serialize()).groups[trophy.groupIndex];
-  check(group !== undefined, 5, `no asset group ${trophy.groupIndex}`);
-  check(group.isIssuance() && group.controlAsset === null, 5, `issuance: ${group.isIssuance()}, control asset: ${group.controlAsset !== null}`);
-  if (m.gear) await auditGear(url, m.gear);
 }
 
 async function auditGear(url: string, gear: GearSection): Promise<void> {

@@ -115,13 +115,13 @@ func TestHatchRequirements(t *testing.T) {
 	w.runHero(t, func() heroCase { return w.hatchCase(t) }, []heroRow{
 		{"U1", "a 65-byte signature, its genome ground from the extra byte", func(c *heroCase) {
 			withSig(c, cat(beaconSig, []byte{0x2a}))
-		}, "Drand.verify(", []string{"OP_NUMEQUALVERIFY", sizeCheck + ":"}},
+		}, "Drand.verifyKey(", []string{"OP_NUMEQUALVERIFY", sizeCheck + ":"}},
 		{"U1h", "honest: the 64-byte signature", func(c *heroCase) { withSig(c, beaconSig) }, "", nil},
 		{"U7", "a bred egg (sire, dam, generation 1) hatches by the beacon", bred, "first generation", nil},
 		{"U7h", "honest: the first-generation egg", nil, "", nil},
 		{"U9", "sixteen groups kept, a seventeenth issues", seventeenth, "at most 16 asset groups", nil},
 		{"U9h", "honest: sixteen groups kept", sixteen, "", nil},
-		{"X1", "y coordinate re-encoded as y + p", func(c *heroCase) { withSig(c, yPlusP) }, "Drand.verify(", []string{"OP_ECPAIRING"}},
+		{"X1", "y coordinate re-encoded as y + p", func(c *heroCase) { withSig(c, yPlusP) }, "Drand.verifyKey(", []string{"OP_ECPAIRING"}},
 	})
 }
 

@@ -81,7 +81,7 @@ function board<T extends { readonly serial: bigint }>(db: DatabaseSync, k: Kind<
 export function openBoards(db: DatabaseSync, world: World) {
   const orders = board(db, {
     table: "orders", decode: decodeOrder,
-    check: (o, h, now) => void checkOrder(world, o, h, now), refusal: (o, h, now) => orderRefusal(world, o, h, now),
+    check: (o, h, now) => void checkOrder(world, o, h, now, "post"), refusal: (o, h, now) => orderRefusal(world, o, h, now),
   });
   const studs = board(db, { table: "studs", decode: decodeStud, check: (s, h, now) => checkStud(world, s, h, now), refusal: studRefusal });
   const listings = board(db, { table: "listings", decode: decodeListing, check: (l, h, now) => checkListing(world, l, h, now), refusal: listingRefusal });

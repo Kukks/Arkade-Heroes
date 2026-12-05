@@ -333,7 +333,7 @@ func TestHeroRetire(t *testing.T) {
 			carries(c)
 			c.outRolls = nil
 		}, "", "the roll it writes", nil},
-		{"M18", "the hero names its own retire as the destination, its sheet written", func(c *heroCase) {
+		{"M18", "the hero names its own retire as the destination and is accepted with its sheet on a coin no contract reads", func(c *heroCase) {
 			c.witness["destination"] = retireHash
 			at(c, 0)
 			c.outSheets = [][]byte{sheet0}

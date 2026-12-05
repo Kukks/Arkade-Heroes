@@ -1,21 +1,24 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { concatBytes } from "@noble/hashes/utils.js";
-import { hex } from "@scure/base";
-import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
+import { base64, hex } from "@scure/base";
+import { Extension, Transaction, asset } from "@arkade-os/sdk";
+import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
 import { listing } from "../../../test/listing.ts";
 import type { Coin, Hero } from "../../world/ledger.ts";
 import type { Stock } from "../../world/wilds.ts";
 import type { World } from "../../world/world.ts";
 import { replay } from "../fight-replay.ts";
-import { BUSY, LENGTH, NO_LOOT, afterSubmit, fightOf, follow, huntOf, outcomeOf, proofOf, refusal, type Hunt } from "./hunt.ts";
+import { BUSY, LENGTH, NO_LOOT, afterSubmit, fightOf, follow, huntOf, outcomeOf, proofOf, readHuntEnding, refusal, type Hunt } from "./hunt.ts";
 
 const f = JSON.parse(readFileSync(new URL("../../../test/vm/testdata/wilds.json", import.meta.url), "utf8"));
 const RENEW = 43_200;
 const inSession = decode(State, hex.decode(f.won.state));
+const heroAsset = "ab".repeat(32) + "0000";
 const world = listing({
-  manifest: { renewWindow: RENEW },
+  manifest: { operator: "http://operator", renewWindow: RENEW },
+  assets: { hero: heroAsset },
   worldId: new Uint8Array(32),
   wilds: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), inSession.sessionModule as Uint8Array) },
   duel: { pkScript: new Uint8Array(34).fill(6) },
@@ -34,6 +37,34 @@ const ended = (kind: "won" | "lost", roll = true) =>
 const t = BigInt(f.start), notAfter = t + 120n;
 const plan = { element: 1, depth: 2, t, notAfter };
 const stock = (over: Partial<Stock> = {}): Stock => ({ ...coin({ value: 2_000, expiresAt: Number(notAfter + LENGTH) + RENEW }), trophy: 100n, ...over });
+
+function serveHuntEnding(ctx: TestContext, result: Hero, vout: number) {
+  const script = Uint8Array.of(0x51, 0x20, ...new Uint8Array(32).fill(7));
+  const source = { ...hunting("won"), coin: coin({ script: hex.encode(script) }) };
+  const tx = new Transaction();
+  tx.addInput({ txid: hex.decode(source.coin.txid), index: source.coin.vout });
+  if (vout === 1) tx.addOutput({ script: world.wilds.pkScript, amount: 330n });
+  tx.addOutput({ script, amount: BigInt(source.coin.value) });
+  const packet = (type: number, bytes: Uint8Array) => ({ type: () => type, serialize: () => bytes });
+  tx.addOutput(Extension.create([
+    asset.Packet.create([asset.AssetGroup.create(asset.AssetId.fromString(heroAsset), null, [], [asset.AssetOutput.create(vout, source.serial)], [])]),
+    packet(Sheet.type, encode(Sheet, result.sheet)),
+    packet(State.type, encode(State, result.state)),
+    ...(result.roll ? [packet(Roll.type, encode(Roll, result.roll))] : []),
+  ]).txOut());
+  const row = (txid: string, index: number, isSpent: boolean, arkTxid = "") => ({
+    outpoint: { txid, vout: index }, script: source.coin.script, amount: String(source.coin.value),
+    isSpent, arkTxid, assets: [{ assetId: heroAsset, amount: String(source.serial) }],
+  });
+  ctx.mock.method(globalThis, "fetch", async (input: string) => {
+    const url = new URL(input);
+    if (url.pathname === `/v1/indexer/virtualTx/${tx.id}`) return Response.json({ txs: [base64.encode(tx.toPSBT())] });
+    assert.equal(url.pathname, "/v1/indexer/vtxos");
+    const rows = [row(source.coin.txid, source.coin.vout, true, tx.id), row(tx.id, vout, vout === 1)];
+    return Response.json({ vtxos: rows.filter(({ outpoint }) => url.searchParams.get("outpoints") === `${outpoint.txid}:${outpoint.vout}`) });
+  });
+  return source;
+}
 
 test("the gate passes an idle hero with energy and a stock coin that can pay this depth's loot", async () => {
   assert.equal(await refusal(world, hero("won"), plan, [stock()]), null);
@@ -67,9 +98,29 @@ test("a hunt is followed from its entry to a settled win or loss", () => {
   }
 });
 
-test("a hunt that ends with no outcome reads as freed at its deadline", () => {
-  const running = follow(world, undefined, hunting("won"));
-  assert.equal(follow(world, running, ended("won", false))?.kind, "freed");
+test("an abort with no outcome reads as freed after its output is read", async (ctx) => {
+  const result = ended("won", false);
+  const hunter = serveHuntEnding(ctx, result, 0);
+  const reading = follow(world, follow(world, undefined, hunter), result);
+  assert.ok(reading?.kind === "reading");
+  assert.deepEqual(await readHuntEnding(world, reading.hunt), { kind: "freed", hunt: reading.hunt });
+});
+
+test("a renewed hero still shows the outcome from its hunt output at position one", async (ctx) => {
+  const hunter = serveHuntEnding(ctx, ended("won"), 1);
+  const reading = follow(world, follow(world, undefined, hunter), ended("won", false));
+  assert.ok(reading?.kind === "reading");
+  const result = await readHuntEnding(world, reading.hunt);
+  assert.ok(result?.kind === "settled");
+  assert.deepEqual(result.outcome, outcomeOf(ended("won").roll));
+});
+
+test("a hero in an unknown program shows none of its earlier hunt", () => {
+  const last = hunting("won");
+  const running = follow(world, undefined, last);
+  assert.equal(running?.kind, "running");
+  const hero = { ...last, state: { ...last.state, sessionModule: new Uint8Array(32).fill(0xc3), sessionNonce: 2n } };
+  assert.equal(follow(world, running, hero), undefined);
 });
 
 test("a read older than the hunt changes nothing, and a newer hunt or another hero starts over", () => {

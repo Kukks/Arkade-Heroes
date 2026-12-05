@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
+import { orderEntry } from "../../src/world/orders.ts";
 import { DEATH_MATCH_ROUND_CAP, resolveDeathMatch } from "../../src/engine/death-match.ts";
 import { duelRound } from "../../src/engine/duel.ts";
 import * as A from "../../src/world/actions.ts";
@@ -81,8 +82,8 @@ test("setup: a world with its DeathMatch pool, two heroes with purses, a server 
 
 test("a staked death match left alone is driven by the server through reveal and run to burial: the loser's HERO burned, its floor at its owner, the stake at the winner's program, the survivor the engine names", async () => {
   const [first, second] = heroes as [Hero, Hero];
-  const order = await DM.orderDeathMatch(world, first, { stake: STAKE, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(first));
-  const acceptance = await DM.acceptDeathMatch(world, order, first, second, now() + 600n, signerOf(second));
+  const order = await DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, first, { stake: STAKE, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(first));
+  const acceptance = await DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, order, first, second, now() + 600n, signerOf(second));
   const from = lines.length;
   const e = DM.engageDeathMatch(world, first, second, order, acceptance, now() - 2n);
   const { arkTxid } = await spend(world, e.legs, e.spec);

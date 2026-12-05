@@ -15,7 +15,7 @@ import forgeArtifact from "../../contracts/artifacts/forge.json" with { type: "j
 import buyOfferArtifact from "../../contracts/artifacts/buy_offer.json" with { type: "json" };
 import { heroConstants, heroOutput, serialBytes, type LaneConstants } from "./address.ts";
 import { bidTerms, serialOf } from "./kernel.ts";
-import { canonical, validateRenewWindow, validateRoundCap, validateStockWindow, type Manifest, type ModuleEntry, type WORLD_WIDE } from "./manifest.ts";
+import { canonical, parseModuleListing, validateRenewWindow, validateRoundCap, validateStockWindow, type LaneSource, type Manifest, type ModuleEntry, type ModuleListing, type WORLD_WIDE } from "./manifest.ts";
 
 export type Contract = arkade.ArkadeContract;
 
@@ -36,12 +36,14 @@ export interface Deps {
   readonly operator: ArkProvider;
   readonly indexer: IndexerProvider;
   readonly programs?: Programs;
+  readonly client?: arkade.Arkade;
 }
 
 export interface World {
   readonly manifest: Manifest;
   readonly worldId: Uint8Array;
   readonly assets: { readonly heroCtrl: string; readonly seq: string; readonly gen0: string; readonly hero: string };
+  readonly sources: readonly World[];
   hero(serial: bigint): Contract;
   heroScript(serial: bigint): Uint8Array;
   lane(id: bigint): Contract;
@@ -176,7 +178,7 @@ export const moduleAt = (world: Pick<World, "modules">, program: Uint8Array): Mo
 
 export const derivedModules = (world: World): Derived[] => [...world.modules.values()].filter((m): m is Derived => m.contract !== undefined);
 
-/** Each kind's first entry, as used for new orders. */
+/** The derived entry for each kind's first contract. */
 export const served = (world: World): Derived[] => [...world.modules.values()].filter((m): m is Derived => m.contract !== undefined && m.contract === world[m.kind]);
 
 export function servedKind(world: World, program: Uint8Array): ModuleKind | undefined {
@@ -211,6 +213,29 @@ function derive(client: arkade.Arkade, e: ModuleEntry, worldWide: Readonly<Recor
   return { ...e, kind: e.kind as ModuleKind, script: hex.encode(contract.pkScript), contract };
 }
 
+function moduleArgs(manifest: Manifest, hero: string) {
+  return {
+    heroAsset: assetArg(hero), worldId: hex.decode(manifest.genesis), beacon: publicKeyFields(EVMNET.publicKey),
+    beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), renewWindow: BigInt(validateRenewWindow(manifest.renewWindow)),
+    publisher: hex.decode(manifest.publisher), gear: manifest.gear ? assetArg(manifest.gear.ctrl).txid : new Uint8Array(32),
+  } satisfies Record<(typeof WORLD_WIDE)[number], arkade.ArkadeNestedValue>;
+}
+
+export function deriveListing(world: World, plan: ModuleListing): Derived & { readonly pool: ModuleListing["pool"] } {
+  const { sats, trophy, coins } = plan.pool;
+  const listing = parseModuleListing({
+    ...plan, pool: { coins, sats: sats.toString(), ...(trophy !== undefined && { trophy: trophy.toString() }) },
+  }, world.manifest.renewWindow);
+  if ([...world.modules.values()].some((m) => m.id === listing.id)) throw new Error(`${listing.id}: already listed`);
+  const built = Object.hasOwn(BUILT, listing.artifact) ? BUILT[listing.artifact] : undefined;
+  if (!built) throw new Error(`${listing.id}: this build has no ${listing.artifact} artifact`);
+  const entry = derive(world.client, { ...listing, codeHash: built.artifact.codeHash, script: "" }, moduleArgs(world.manifest, world.assets.hero));
+  if (!entry.contract) throw new Error(`${listing.id}: this build cannot derive it`);
+  const existing = moduleAt(world, entry.contract.pkScript.slice(2));
+  if (existing) throw new Error(`${entry.id}: the script of ${existing.id}`);
+  return { ...entry, pool: listing.pool };
+}
+
 /** The Forge of a world whose TROPHY is `trophy`, selling kind k for `prices[k - 1]`. */
 export const forgeContract = (client: arkade.Arkade, trophy: string, prices: readonly bigint[], publisher: Uint8Array): Contract =>
   client.contract(FORGE, { trophy: assetArg(trophy), prices: [...prices], publisher });
@@ -238,21 +263,36 @@ export function assetArg(id: string) {
 /** A lane that takes no immigrant: its serial range is empty, so no serial is one its source mints. */
 const NO_SOURCE = { srcHero: { txid: new Uint8Array(32), gidx: 0n }, srcRetire: new Uint8Array(32), srcFloor: 1n, srcCeil: 0n };
 
+export function sourceOf(world: World): LaneSource {
+  const [first] = world.manifest.lanes;
+  if (!first) throw new Error("a source world has no lanes");
+  let floor = serialOf(first.id, 0n), ceil = serialOf(first.id, first.seqSupply - 1n);
+  for (const l of world.manifest.lanes) {
+    const low = serialOf(l.id, 0n);
+    const high = serialOf(l.id, l.seqSupply - 1n);
+    if (low < floor) floor = low;
+    if (high > ceil) ceil = high;
+    if (l.source && l.source.floor < floor) floor = l.source.floor;
+    if (l.source && l.source.ceil > ceil) ceil = l.source.ceil;
+  }
+  const retireHash = hex.encode(functionHash(world.hero(serialOf(first.id, 0n)), "retire"));
+  return { hero: world.assets.hero, retireHash, floor, ceil };
+}
+
 /** The world's contracts, with no check against the operator or the manifest's lane scripts. */
 export async function instantiate(manifest: Manifest, deps: Deps): Promise<World> {
-  const renewWindow = BigInt(validateRenewWindow(manifest.renewWindow));
-  validateRoundCap(manifest.duel?.roundCap, "manifest.duel.roundCap");
-  const client = await connect(deps, manifest.network);
-  const p = programsOf(deps);
-  const worldId = hex.decode(manifest.genesis);
   const assets = assetIds(manifest.genesis);
-  const heroAsset = assetArg(assets.hero);
-  const beacon = publicKeyFields(EVMNET.publicKey);
+  const worldWide = moduleArgs(manifest, assets.hero);
+  const { heroAsset, worldId, renewWindow, publisher } = worldWide;
+  const beaconKey = hex.decode(EVMNET.publicKey);
+  validateRoundCap(manifest.duel?.roundCap, "manifest.duel.roundCap");
+  const client = deps.client ?? await connect(deps, manifest.network);
+  const p = programsOf(deps);
   const seqAsset = assetArg(assets.seq);
   const bidAt: BidAt = (bid, buyerKey, buyerProgram) => client.contract(BUY_OFFER, { heroAsset, bid, buyerKey, buyerProgram });
   const bids = bidPieces(bidAt);
   const heroAt = (serial: Uint8Array, engageHash: Uint8Array, breedHash: Uint8Array) =>
-    client.contract(p.hero, { heroAsset, worldId, beacon, serial, engageHash, renewWindow, seqAsset, breedHash, ...bids });
+    client.contract(p.hero, { heroAsset, worldId, beaconKey, serial, engageHash, renewWindow, seqAsset, breedHash, ...bids });
   const hashOf = (c: Contract, fn: string) => {
     const script = c.vtxoScript.functionByName(fn)?.arkadeScript;
     if (!script) throw new Error(`Hero has no ${fn} script`);
@@ -292,23 +332,20 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
     return c;
   };
 
-  const publisher = hex.decode(manifest.publisher);
-  const gear = manifest.gear ? assetArg(manifest.gear.ctrl).txid : new Uint8Array(32);
   const lanes = new Map(manifest.lanes.map((l) => [l.id, client.contract(p.lane, {
     heroAsset, heroCtrl: assetArg(assets.heroCtrl), seqAsset, gen0Asset: assetArg(assets.gen0),
     worldId, laneId: l.id, seqSupply: l.seqSupply, treasury: hex.decode(l.treasury), price: l.price, publisher,
     beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), ...constants,
-    breedHash, breedPrice: l.breedPrice, ...pieces, ...NO_SOURCE,
+    breedHash, breedPrice: l.breedPrice, ...pieces,
+    ...(l.source ? { srcHero: assetArg(l.source.hero), srcRetire: hex.decode(l.source.retireHash), srcFloor: l.source.floor, srcCeil: l.source.ceil } : NO_SOURCE),
   })]));
+  if (lanes.size !== manifest.lanes.length) throw new Error("manifest: duplicate lane id");
   const lane = (id: bigint) => {
     const c = lanes.get(id);
     if (!c) throw new Error(`no lane ${id} in the manifest`);
     return c;
   };
   validateStockWindow(manifest.wilds.stockWindow, manifest.renewWindow);
-  const worldWide: Record<(typeof WORLD_WIDE)[number], arkade.ArkadeNestedValue> = {
-    heroAsset, worldId, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), renewWindow, publisher, gear,
-  };
   const listed = manifest.modules ?? [];
   const firsts = (["wilds", "duel", "deathMatch"] as const).map((kind) => sectionEntry(manifest, kind, listed.find((e) => e.id === `${kind}.1`)));
   const modules = moduleMap([...firsts, ...listed.filter((e) => !firsts.some((f) => f.id === e.id))].map((e) => derive(client, e, worldWide)));
@@ -325,7 +362,7 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
   };
 
   return {
-    manifest, worldId, assets, hero, heroScript, lane, offer, buyOffer, modules, wilds: first("wilds"), duel: first("duel"), deathMatch: first("deathMatch"),
+    manifest, worldId, assets, sources: [], hero, heroScript, lane, offer, buyOffer, modules, wilds: first("wilds"), duel: first("duel"), deathMatch: first("deathMatch"),
     fund: (ownerKey) => client.contract(FUND, { heroAsset, ownerKey }),
     vault: client.contract(p.vault, { publisherKey: publisher }),
     ...(manifest.gear && { forge: forgeContract(client, manifest.wilds.trophy, manifest.gear.kinds.map((k) => k.price), publisher) }),
@@ -335,6 +372,14 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
 
 export async function openWorld(manifest: Manifest, deps: Deps): Promise<World> {
   const info = await deps.operator.getInfo();
+  const client = deps.client ?? await connect(deps, manifest.network);
+  if (client.network.name !== info.network || hex.encode(client.operatorKey) !== info.signerPubkey.slice(-64)) {
+    throw new Error("the Arkade client uses another network or signer");
+  }
+  return open(manifest, { ...deps, client }, info);
+}
+
+async function open(manifest: Manifest, deps: Deps, info: Awaited<ReturnType<ArkProvider["getInfo"]>>): Promise<World> {
   if (info.signerPubkey !== manifest.signer) throw new Error(`operator signer ${info.signerPubkey} is not the manifest's ${manifest.signer}`);
   if (info.network !== manifest.network) throw new Error(`operator network ${info.network} is not the manifest's ${manifest.network}`);
   const world = await instantiate(manifest, deps);
@@ -353,5 +398,24 @@ export async function openWorld(manifest: Manifest, deps: Deps): Promise<World> 
     const m = [...world.modules.values()].find((x) => x.id === e.id);
     if (m?.contract && m.script !== e.script) throw new Error(`${e.id}: recomputed script ${m.script} is not the manifest's ${e.script}`);
   }
-  return world;
+  const sources = new Map<string, World>();
+  for (const m of manifest.sources ?? []) {
+    if (m.operator !== manifest.operator) throw new Error("source manifest names another operator");
+    const source = await open(m, deps, info);
+    if (sources.has(source.assets.hero)) throw new Error(`source ${source.assets.hero}: listed twice`);
+    sources.set(source.assets.hero, source);
+  }
+  const used = new Set<string>();
+  for (const l of manifest.lanes) {
+    if (!l.source) continue;
+    const source = sources.get(l.source.hero);
+    if (!source) throw new Error(`lane ${l.id}: no manifest for source ${l.source.hero}`);
+    const actual = sourceOf(source);
+    if (actual.retireHash !== l.source.retireHash || actual.floor !== l.source.floor || actual.ceil !== l.source.ceil) {
+      throw new Error(`lane ${l.id}: source manifest does not reproduce the committed values`);
+    }
+    used.add(l.source.hero);
+  }
+  if (used.size !== sources.size) throw new Error("manifest: embedded source is named by no lane");
+  return { ...world, sources: [...sources.values()] };
 }

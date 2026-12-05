@@ -1,0 +1,102 @@
+{
+  "network": "mutinynet",
+  "operator": "https://mutinynet.arkade.sh",
+  "signer": "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a",
+  "genesis": "100728af0bb02c4922bd94b3b6c6bdb7474276fcc4a28ca4714d9f7df8a2591e",
+  "publisher": "4451809c0b61d4fede3f61672dab8a517bd52289e620890a60ec3d285a111374",
+  "renewWindow": 43200,
+  "lanes": [
+    {
+      "id": "0",
+      "seqSupply": "1000",
+      "treasury": "cbf60c09fe81d2735e388d980e3af2b49e6593f1cf8922fdfbdaf7c08103562f",
+      "price": "10000",
+      "script": "512071edcc18ec8e0ce87cbef384ddb8d74de6fc87016a954138692ba1961ee82fb7",
+      "breedPrice": "5000"
+    }
+  ],
+  "wilds": {
+    "trophy": "3fc5e99e9be785e8c908af843559813274dc4ea81e88d4b0fce81fff19ca1f620000",
+    "stockWindow": 50400
+  },
+  "duel": {
+    "poolWindow": 68400,
+    "roundCap": 20
+  },
+  "deathMatch": {
+    "poolWindow": 68400
+  },
+  "gear": {
+    "txid": "db17f70a2f0200c6f3e56a73a161c9297ec14d94b053b1b9ef8926021b749cea",
+    "ctrl": "db17f70a2f0200c6f3e56a73a161c9297ec14d94b053b1b9ef8926021b749cea0000",
+    "kinds": [
+      {
+        "name": "Iron Blade",
+        "price": "6"
+      },
+      {
+        "name": "Oak Ward",
+        "price": "6"
+      },
+      {
+        "name": "Swift Boots",
+        "price": "4"
+      },
+      {
+        "name": "Lucky Charm",
+        "price": "9"
+      }
+    ],
+    "script": "51202fbc34a6ce5bc53930f7f2e65627a498e83d64af61edfcd1adfe0218adac16ec"
+  },
+  "modules": [
+    {
+      "id": "wilds.1",
+      "kind": "wilds",
+      "artifact": "wilds",
+      "codeHash": "sha256:160818b520a55a3b7ab7369548e005a4567a26826692a0aca0bb7f3b67a6ebd3",
+      "args": {
+        "stockWindow": 50400,
+        "trophy": "3fc5e99e9be785e8c908af843559813274dc4ea81e88d4b0fce81fff19ca1f620000"
+      },
+      "script": "5120ef89827681a8536dffaba6022fca7c9f2e4cacfe13d0ae29e6b9d02a02526242",
+      "pool": {
+        "coins": 2,
+        "sats": "11220",
+        "trophy": "100"
+      },
+      "status": "open"
+    },
+    {
+      "id": "duel.1",
+      "kind": "duel",
+      "artifact": "duel",
+      "codeHash": "sha256:e9571291d645ad581d3ae1356a9f03a3dfdf76ff536f52c7a2b41caa8f6ee419",
+      "args": {
+        "poolWindow": 68400,
+        "roundCap": 20
+      },
+      "script": "51206a3bc103649f91e615ecd8a27a03a845af6d43fd940e592cceeb18e7a3f80df6",
+      "pool": {
+        "coins": 2,
+        "sats": "330"
+      },
+      "status": "open"
+    },
+    {
+      "id": "deathMatch.1",
+      "kind": "deathMatch",
+      "artifact": "death_match",
+      "codeHash": "sha256:e1872d16e42525082eec49465e27da35fa713a58518b67d79dc6da27bf046ab9",
+      "args": {
+        "poolWindow": 68400
+      },
+      "script": "5120292e475af6192ca60ae9ece02e56d239344408ea74ab643dd27d0b74c4dc7a1f",
+      "pool": {
+        "coins": 2,
+        "sats": "330"
+      },
+      "status": "open"
+    }
+  ]
+}

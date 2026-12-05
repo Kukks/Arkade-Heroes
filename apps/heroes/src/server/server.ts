@@ -94,7 +94,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   const url = manifest.operator;
   const offerValues = new Set(manifest.lanes.map((lane) => Number(lane.price + CARRIER)));
   const world = await openWorld(manifest, { operator: new RestArkProvider(url), indexer: new RestIndexerProvider(url) });
-  const modules = derivedModules(world);
+  const modules = derivedModules(world).filter((entry) => entry.status !== "closed");
   const controlScripts = [...manifest.lanes.map((l) => l.script), ...(manifest.gear ? [manifest.gear.script] : [])];
   const pools = new Set(modules.filter((m) => m.kind !== "wilds").map((m) => m.script));
   const offers = openOffers(config.db);
@@ -326,7 +326,9 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     if (!audited && Date.now() >= nextAudit) {
       try {
         await auditFixed(world);
-        live = await liveCheck(world, live.seen, true);
+        const next = await liveCheck(world, live.seen, true);
+        noteEmptyPools(next);
+        live = next;
         audited = true;
         strays = 0;
         log({ step: "audit", passed: true, ...(live.closed.size > 0 && { closed: [...live.closed] }) });
@@ -338,12 +340,19 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     } else if (audited) await checkLive();
   }
 
+  function noteEmptyPools(next: Live) {
+    if (next.emptyModules.size !== live.emptyModules.size || [...next.emptyModules].some((id) => !live.emptyModules.has(id))) {
+      log({ step: "module pools", empty: [...next.emptyModules] });
+    }
+  }
+
   // A unit the check cannot locate, mid-spend or unread, changes nothing until three checks running cannot; one out of place on two checks since the last passing one fails the audit as at start.
   async function checkLive() {
     const shut = (l: Live) => JSON.stringify([[...l.closed].map(String), [...l.closedForge].sort()]);
     try {
       const next = await nextCheck(live.seen);
       if (shut(next) !== shut(live)) log({ step: "live", closed: [...next.closed], closedForge: [...next.closedForge] });
+      noteEmptyPools(next);
       live = next;
       strays = 0;
     } catch (e) {

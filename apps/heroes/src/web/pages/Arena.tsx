@@ -24,16 +24,16 @@ export function Arena({ route }: { route: string }) {
   const accept = async (s: Accept, sign: Signer) => {
     if (BigInt(nowSeconds()) >= s.acceptNotAfter) {
       setSheet(null);
-      return say(s.row.text, "bad", "This sheet was open for more than a minute, so its signature could no longer start the duel. Accept again.");
+      return say(s.row.text, "bad", `${s.row.entry.id}: This sheet was open for more than a minute, so its signature could no longer start the duel. Accept again.`);
     }
-    const acceptance = await acceptDuel(world, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()), s.item);
+    const acceptance = await acceptDuel(world, s.row.entry, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()), s.item);
     setAutoConcede(sessionId(s.orderer.serial, s.row.order.nonce), s.auto);
     void engageInBackground(game, engageDuel(world, s.orderer, s.acceptor, s.row.order, acceptance, BigInt(nowSeconds() - 2)), s.orderer, s.acceptor);
     go(`/hero/${s.acceptor.serial}`);
   };
 
   const post = async (s: Post, sign: Signer) => {
-    const order = await orderDuel(world, s.hero, s, sign);
+    const order = await orderDuel(world, s.entry, s.hero, s, sign);
     await arena.publish(order, s.hero);
     setAutoConcede(sessionId(s.hero.serial, order.nonce), s.auto);
     setSheet(null);
@@ -63,7 +63,7 @@ export function Arena({ route }: { route: string }) {
         const who = sheet.low === ANY.low && sheet.high === ANY.high ? "Anyone" : `Anyone whose hero rates ${sheet.low}–${sheet.high}`;
         const staked = sheet.stake > 0n ? `Stake ${sats(sheet.stake)} from ${n}'s purse. If ${n} loses: −${sats(sheet.stake)}.` : "Nothing is staked.";
         return (
-          <SignSheet action="Post a challenge for" serial={sheet.hero.serial} expected={sheet.expected} failed="The challenge was not posted"
+          <SignSheet action="Post a challenge for" serial={sheet.hero.serial} expected={sheet.expected} entry={sheet.entry} failed={`${sheet.entry.id}: The challenge was not posted`}
             lines={[
               `${who} can start this duel with ${n} until ${when(sheet.expiry)}, until ${n} enters any session, or until you withdraw.`,
               `Once started, ${n} is locked up to ${hours(sheet.length)}. ${staked} ${n} cannot die. It spends no energy.`,
@@ -76,7 +76,7 @@ export function Arena({ route }: { route: string }) {
       {sheet?.kind === "accept" && (() => {
         const k = serialLabel(sheet.acceptor.serial), stake = sheet.row.posted.stake, ends = sheet.acceptNotAfter + sheet.row.posted.length;
         return (
-          <SignSheet action="Accept with" serial={sheet.acceptor.serial} expected={sheet.expected} failed="The duel did not start"
+          <SignSheet action="Accept with" serial={sheet.acceptor.serial} expected={sheet.expected} entry={sheet.row.entry} failed={`${sheet.row.entry.id}: The duel did not start`}
             facts={{ lose: sats(stake), die: false, energy: "None", endsBy: ends }}
             lines={[
               ...opponentLines(serialLabel(sheet.orderer.serial), k, sheet),

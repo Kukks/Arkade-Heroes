@@ -15,7 +15,7 @@ import { kindId } from "../world/forge.ts";
 import { CATALOG } from "../world/genesis.ts";
 import * as K from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
-import { postedOf, type PostedOrder } from "../world/orders.ts";
+import { orderEntry, postedOf, type PostedOrder } from "../world/orders.ts";
 import type { World } from "../world/world.ts";
 import { acceptOf, choicesOf, choosing, declares, opponentLines, orderItem, type Row } from "./pages/challenges.ts";
 import { deathEntryRefusal } from "./panels/death.ts";
@@ -42,16 +42,16 @@ const label = (serial: bigint) => `#${serial & 0xffffffffn}`;
 test("a challenge outlives its hero's training, so the accept sheet shows the rating and chance of the records it signs over, and says they changed", async () => {
   const now = 1_850_000_000n;
   const shown = idleHero(1n, now), acceptor = idleHero(2n, now);
-  const order = await orderDuel(world, shown, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1)));
+  const order = await orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, shown, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1)));
   const live: Hero = { ...shown, state: K.trained(shown.state, now - 60n, 100n) };
 
   const c = challenge(world, postedOf(order, shown), live, now);
   assert.ok("order" in c, "openAccept's challenge check still passes");
-  assert.equal(await entryRefusal(world, c.order, live, acceptor, now), undefined, "and so does its entry check");
+  assert.equal(await entryRefusal(world, orderEntry(world, world.duel.pkScript.slice(2))!, c.order, live, acceptor, now), undefined, "and so does its entry check");
   const signed: Uint8Array[] = [];
-  await acceptDuel(world, c.order, live, acceptor, now + 60n, async (d) => { signed.push(d); return new Uint8Array(64); }, now);
+  await acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, c.order, live, acceptor, now + 60n, async (d) => { signed.push(d); return new Uint8Array(64); }, now);
 
-  const row: Row = { text: "row", posted: postedOf(order, shown), order, orderer: shown };
+  const row: Row = { text: "row", posted: postedOf(order, shown), order, orderer: shown, entry: c.entry };
   const read = (trained: Hero) => async (serial: bigint) => (serial === shown.serial ? trained : acceptor);
   const s = await acceptOf(world, row, acceptor, acceptor.sheet.ownerKey as Uint8Array, entryRefusal, () => now, read(live));
   assert.ok(!("refused" in s));
@@ -71,14 +71,14 @@ test("a challenge outlives its hero's training, so the accept sheet shows the ra
 test("so does a death-match challenge: its accept sheet shows the trained opponent it signs over, and says it changed", async () => {
   const now = 1_850_000_000n;
   const shown = idleHero(1n, now), acceptor = idleHero(2n, now);
-  const order = await orderDeathMatch(world, shown, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1)));
+  const order = await orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, shown, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1)));
   const live: Hero = { ...shown, state: K.trained(shown.state, now - 60n, 100n) };
   const c = challenge(world, postedOf(order, shown), live, now);
   assert.ok("order" in c);
   const signed: Uint8Array[] = [];
-  await acceptDeathMatch(world, c.order, live, acceptor, now + 60n, async (d) => { signed.push(d); return new Uint8Array(64); }, now);
+  await acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, c.order, live, acceptor, now + 60n, async (d) => { signed.push(d); return new Uint8Array(64); }, now);
 
-  const row: Row = { text: "row", posted: postedOf(order, shown), order, orderer: shown };
+  const row: Row = { text: "row", posted: postedOf(order, shown), order, orderer: shown, entry: c.entry };
   const s = await acceptOf(world, row, acceptor, acceptor.sheet.ownerKey as Uint8Array, deathEntryRefusal, () => now, async (serial) => (serial === shown.serial ? live : acceptor));
   assert.ok(!("refused" in s), "refused" in s ? s.refused : undefined);
   assert.deepEqual([s.expected], signed);
@@ -92,12 +92,12 @@ test("a duel or death-match challenge declaring an item its hero holds is checke
   const bare = idleHero(1n, now), acceptor = idleHero(2n, now);
   const orderer: Hero = { ...bare, coin: { ...bare.coin, assets: [{ assetId: kindId(gear, 3), amount: "1" }] } };
   const terms = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n, item: 3 }, sign = async (d: Uint8Array) => schnorr.sign(d, ownerPriv(1));
-  const orders = [[await orderDuel(armed, orderer, terms, sign), entryRefusal], [await orderDeathMatch(armed, orderer, terms, sign), deathEntryRefusal]] as const;
+  const orders = [[await orderDuel(armed, orderEntry(armed, armed.duel.pkScript.slice(2))!, orderer, terms, sign), entryRefusal], [await orderDeathMatch(armed, orderEntry(armed, armed.deathMatch.pkScript.slice(2))!, orderer, terms, sign), deathEntryRefusal]] as const;
   for (const [order, refusal] of orders) {
     const posted = postedOf(order, orderer), c = challenge(armed, posted, orderer, now);
     assert.ok("order" in c);
-    assert.equal(await refusal(armed, c.order, orderer, acceptor, now), undefined);
-    const s = await acceptOf(armed, { text: "row", posted, order, orderer }, acceptor, acceptor.sheet.ownerKey as Uint8Array, refusal, () => now, async (n) => (n === orderer.serial ? orderer : acceptor));
+    assert.equal(await refusal(armed, c.entry, c.order, orderer, acceptor, now), undefined);
+    const s = await acceptOf(armed, { text: "row", posted, order, orderer, entry: c.entry }, acceptor, acceptor.sheet.ownerKey as Uint8Array, refusal, () => now, async (n) => (n === orderer.serial ? orderer : acceptor));
     assert.ok(!("refused" in s), "refused" in s ? s.refused : undefined);
     assert.deepEqual([s.shown.chance, s.live.chance], [acceptorChance(orderer, acceptor, f.roundCap, 3), acceptorChance(orderer, acceptor, f.roundCap, 3)]);
   }
@@ -128,9 +128,10 @@ test("the accept sheet's odds fight the challenger's held item against the accep
   const now = 1_850_000_000n;
   const orderer = holding(idleHero(1n, now), 3), acceptor = holding(idleHero(2n, now), 4);
   const terms = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n, item: 3 }, sign = async (d: Uint8Array) => schnorr.sign(d, ownerPriv(1));
-  const orders = [[await orderDuel(geared, orderer, terms, sign), entryRefusal, acceptDuel], [await orderDeathMatch(geared, orderer, terms, sign), deathEntryRefusal, acceptDeathMatch]] as const;
+  const orders = [[await orderDuel(geared, orderEntry(geared, geared.duel.pkScript.slice(2))!, orderer, terms, sign), entryRefusal, acceptDuel], [await orderDeathMatch(geared, orderEntry(geared, geared.deathMatch.pkScript.slice(2))!, orderer, terms, sign), deathEntryRefusal, acceptDeathMatch]] as const;
   for (const [order, refusal, accept] of orders) {
-    const s = await acceptOf(geared, { text: "row", posted: postedOf(order, orderer), order, orderer }, acceptor, acceptor.sheet.ownerKey as Uint8Array, refusal, () => now, async (n) => (n === orderer.serial ? orderer : acceptor));
+    const entry = orderEntry(geared, order.terms.module)!;
+    const s = await acceptOf(geared, { text: "row", posted: postedOf(order, orderer), order, orderer, entry }, acceptor, acceptor.sheet.ownerKey as Uint8Array, refusal, () => now, async (n) => (n === orderer.serial ? orderer : acceptor));
     assert.ok(!("refused" in s), "refused" in s ? s.refused : undefined);
     const charmed = choosing(geared, s, 4);
     assert.deepEqual([s.item, s.live, charmed.live], [0, { rating: ratingOf(orderer, 3), chance: acceptorChance(orderer, acceptor, f.roundCap, 3) }, { rating: ratingOf(orderer, 3), chance: acceptorChance(orderer, acceptor, f.roundCap, 3, 4) }]);
@@ -138,7 +139,7 @@ test("the accept sheet's odds fight the challenger's held item against the accep
     assert.equal(opponentLines("#1", "#2", charmed).length, 1, "the acceptor's own choice is no change in the challenge");
     for (const x of [s, charmed]) {
       const signed: Uint8Array[] = [];
-      await accept(geared, s.row.order, orderer, acceptor, s.acceptNotAfter, async (d) => { signed.push(d); return new Uint8Array(64); }, now, x.item);
+      await accept(geared, entry, s.row.order, orderer, acceptor, s.acceptNotAfter, async (d) => { signed.push(d); return new Uint8Array(64); }, now, x.item);
       assert.deepEqual(signed, [x.expected], `item ${x.item}: the sheet shows the digest the acceptance signs`);
     }
   }

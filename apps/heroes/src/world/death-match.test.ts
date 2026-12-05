@@ -6,6 +6,7 @@ import { hex } from "@scure/base";
 import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
 import { listing } from "../../test/listing.ts";
 import fixture from "../../test/vm/testdata/death-match.json" with { type: "json" };
+import { orderEntry } from "./orders.ts";
 import { ABSORB_CHANCE, DEATH_MATCH_ROUND_CAP } from "../engine/death-match.ts";
 import { FIRST_DUEL_ROUND_CAP, rating } from "../engine/duel.ts";
 import { block, encodeState, fight, levelOf } from "../engine/fight.ts";
@@ -127,10 +128,10 @@ function signedOrder(terms: K.SessionTerms, by = ownerPriv): DM.DeathMatchOrder 
   const digest = K.orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce, expiry: EXPIRY });
   return { terms, nonce, expiry: EXPIRY, digest, orderSig: schnorr.sign(digest, by) };
 }
-const accept = (order: DM.DeathMatchOrder, o = orderer, a = acceptor, now = EXPIRY - 1n) => DM.acceptDeathMatch(world, order, o, a, NOT_AFTER, sign(acceptorPriv), now);
+const accept = (order: DM.DeathMatchOrder, o = orderer, a = acceptor, now = EXPIRY - 1n) => DM.acceptDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, order, o, a, NOT_AFTER, sign(acceptorPriv), now);
 
 test("an acceptance signs the digest it recomputed from the terms, over the orderer's records", async () => {
-  const { orderSig, ...order } = await DM.orderDeathMatch(world, orderer, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY }, sign(ownerPriv));
+  const { orderSig, ...order } = await DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, orderer, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY }, sign(ownerPriv));
   const { orderSig: _, ...want } = signedOrder(deathTerms);
   assert.deepEqual(order, want);
   assert.ok(schnorr.verify(orderSig, want.digest, orderer.sheet.ownerKey as Uint8Array));
@@ -159,7 +160,7 @@ test("an acceptance refuses what it did not check: a foreign digest, a bad signa
   for (const stake of [1n, K.CARRIER - 1n]) await assert.rejects(accept(signedOrder({ ...deathTerms, stake })), /stake is neither 0 nor at least the carrier/);
   for (const length of [MIN_LENGTH - 1, MAX_DUEL + 1]) await assert.rejects(accept(signedOrder({ ...deathTerms, length: BigInt(length) })), /session length is outside the module's range/);
   const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(120n)));
-  await assert.rejects(accept(signedOrder({ ...deathTerms, terms: duelTerms(r + 1, r + 9) })), /outside the challenger's band/);
+  await assert.rejects(accept(signedOrder({ ...deathTerms, terms: duelTerms(r + 1, r + 9) })), /deathMatch\.1: the acceptor is outside the challenger's band/);
 });
 
 test("a death match order and acceptance declare an item kind at a duel's bytes, only one the hero's coin holds", async () => {
@@ -167,11 +168,11 @@ test("a death match order and acceptance declare an item kind at a duel's bytes,
   const geared = { ...world, manifest: { renewWindow: 43_200, gear } } as unknown as World;
   const armed = idle(0, ownerPriv, { [kindId(gear, 3)]: 1n }), charmed = idle(1, acceptorPriv, { [kindId(gear, 4)]: 1n });
   const unheld = (h: Hero, kind: number) => new RegExp(`hero ${h.serial} holds no item of kind ${kind}, so it cannot declare one$`);
-  const order = (o: Hero) => DM.orderDeathMatch(geared, o, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY, item: 3 }, sign(ownerPriv));
+  const order = (o: Hero) => DM.orderDeathMatch(geared, orderEntry(geared, geared.deathMatch.pkScript.slice(2))!, o, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY, item: 3 }, sign(ownerPriv));
   await assert.rejects(order(orderer), unheld(orderer, 3));
   const o = await order(armed);
   assert.equal(o.terms.terms[8], 3);
-  const accept = (a: Hero, kind: number) => DM.acceptDeathMatch(geared, o, armed, a, NOT_AFTER, sign(acceptorPriv), EXPIRY - 1n, kind);
+  const accept = (a: Hero, kind: number) => DM.acceptDeathMatch(geared, orderEntry(geared, geared.deathMatch.pkScript.slice(2))!, o, armed, a, NOT_AFTER, sign(acceptorPriv), EXPIRY - 1n, kind);
   await assert.rejects(accept(acceptor, 4), unheld(acceptor, 4));
   await assert.rejects(accept(idle(1, acceptorPriv, { [kindId(gear, 3)]: 1n }), 4), unheld(acceptor, 4));
   assert.deepEqual((await accept(charmed, 4)).acceptTerms, Uint8Array.of(4, ...new Uint8Array(31)));
@@ -191,7 +192,7 @@ test("an order and an acceptance refuse a hero whose coin ends before the latest
   const bound = Number(EXPIRY + deathTerms.length + K.MAX_SESSION) + 43_200;
   const at = (h: Hero, expiresAt: number): Hero => ({ ...h, coin: { ...h.coin, expiresAt } });
   const refused = (h: Hero) => (e: unknown) => e instanceof RenewFirst && e.serial === h.serial;
-  const order = (o: Hero) => DM.orderDeathMatch(world, o, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY }, sign(ownerPriv));
+  const order = (o: Hero) => DM.orderDeathMatch(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: EXPIRY }, sign(ownerPriv));
   await assert.rejects(order(at(orderer, bound - 1)), refused(orderer));
   await order(at(orderer, bound));
   const good = signedOrder(deathTerms);

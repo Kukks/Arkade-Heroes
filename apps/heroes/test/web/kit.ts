@@ -1,5 +1,7 @@
 // Shared helpers for the acts in acts/: one world per act, the page on Vite, and players each in a browser of their own.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
@@ -7,7 +9,7 @@ import { MnemonicIdentity, RestArkProvider, RestIndexerProvider } from "@arkade-
 import { Mode } from "@arkade/packet-state";
 import { heroBySerial } from "../../src/world/heroes.ts";
 import { heroesOf } from "../../src/world/ledger.ts";
-import { serializeManifest } from "../../src/world/manifest.ts";
+import { parseManifest, serializeManifest, type Manifest } from "../../src/world/manifest.ts";
 import type { Signer } from "../../src/world/tx.ts";
 import { openWorld, type World } from "../../src/world/world.ts";
 import { newPhrase } from "../../src/web/wallet.ts";
@@ -20,6 +22,7 @@ export const SHORT = { timeout: 30_000 };
 
 /** One slice's story in the browser; a file in acts/ exports it as default, and `export const server = true` when it needs the world's server. */
 export type Act = (kit: Kit) => Promise<void>;
+export type PrepareWorld = (dir: string, manifest: Manifest) => Promise<void>;
 
 export interface Player {
   readonly name: string;
@@ -59,15 +62,20 @@ export class Kit {
   ) {}
 
   /** A new world and the page on Vite; with `server`, the world's server runs and the page reaches it through Vite. */
-  static async open(name: string, o: { server: boolean }): Promise<Kit> {
-    const { dir, manifest } = await genesis(name);
+  static async open(name: string, o: { server: boolean; prepare?: PrepareWorld }): Promise<Kit> {
+    const { dir, manifest: initial } = await genesis(name);
+    await o.prepare?.(dir, initial);
+    const bytes = o.prepare && readFileSync(join(dir, "manifest.json"));
+    const manifest = bytes ? parseManifest(JSON.parse(bytes.toString("utf8"))) : initial;
+    const pin = bytes && createHash("sha256").update(bytes).digest("hex");
     const world = await openWorld(manifest, { operator: new RestArkProvider(manifest.operator), indexer: new RestIndexerProvider(manifest.operator) });
     const stops: (() => Promise<void>)[] = [];
     try {
       const server = o.server ? await startCoordinator(dir) : undefined;
       if (server) stops.push(server.stop);
-      const vite = await startVite(server?.url);
+      const vite = await startVite(server?.url, pin);
       stops.unshift(() => vite.server.close());
+      if (pin) assert.equal(vite.server.config.env.VITE_WORLD, pin);
       if (server) {
         await waitFor("the world's server", async () => {
           const res = await fetch(new URL("/api/ready", vite.base));

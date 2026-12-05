@@ -41,6 +41,7 @@ export function dueRenewals(world: World, coins: readonly Coin[], now: number, r
   for (const l of lanes) windows.set(l.script, { target: { kind: "lane" }, window: lane });
   if (gear) windows.set(gear.script, { target: { kind: "forge" }, window: lane });
   for (const entry of derivedModules(world)) {
+    if (entry.status === "closed") continue;
     const [kind, field] = RENEWS[entry.kind];
     windows.set(entry.script, { target: { kind, entry }, window: entry.args[field] as number });
   }
@@ -134,6 +135,7 @@ export function renewal(world: World, d: Due, sign: Signer): Renewal {
     if (!world.forge) throw new Error("this world has no Forge");
     return renewForge(world.forge, d.coin, sign);
   }
+  if (d.entry.status === "closed") throw new Error(`${d.entry.id}: closed for renewal`);
   return (d.kind === "stock" ? renewStock : renewPool)(d.entry.contract, d.coin, sign);
 }
 

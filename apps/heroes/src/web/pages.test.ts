@@ -3,16 +3,58 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { hex } from "@scure/base";
 import { Sheet, State, decode } from "@arkade/packet-state";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import fixture from "../../test/vm/testdata/death-match.json" with { type: "json" };
 import { hero, signedOrder, world } from "../../test/board-items.ts";
 import { ABSORB_CHANCE } from "../engine/death-match.ts";
-import { encodeOrder } from "../world/orders.ts";
+import { encodeOrder, orderEntry } from "../world/orders.ts";
+import type { Game } from "./game.ts";
+import { GameContext } from "./state.ts";
 
 // The pages import stylesheets, which only Vite can load.
 registerHooks({ load: (url, context, next) => (url.endsWith(".css") ? { format: "module", source: "", shortCircuit: true } : next(url, context)) });
 const { burialPaid } = await import("./pages/Grave.tsx");
 const { DEATH_MATCH_WHAT } = await import("./pages/Play.tsx");
 const { listedUntil } = await import("./panels/DuelSession.tsx");
+const { SignSheet } = await import("./ui/SignSheet.tsx");
+const { HeroRenewalLine } = await import("./pages/HeroPage.tsx");
+
+test("hero renewal off offers the owner a way to turn it on", () => {
+  const html = renderToStaticMarkup(createElement(HeroRenewalLine, {
+    renewal: { state: "off" }, onEnable: () => {},
+  }));
+  assert.match(html, /data-testid="hero-renewal"[^>]*>[^\n]*Renewal while you are away: off\./);
+  assert.match(html, /<button[^>]*>Turn on renewal while away<\/button>/);
+});
+
+test("hero renewal on names the executor that accepted the consent", () => {
+  const html = renderToStaticMarkup(createElement(HeroRenewalLine, {
+    renewal: { state: "on", host: "executor.test", expiresAt: 1_900_000_000, renewed: true },
+  }));
+  assert.match(html, /Renewal while you are away: on, by executor\.test\./);
+  assert.match(html, /Consent renewed\./);
+  assert.doesNotMatch(html, /<button/);
+});
+
+test("hero renewal unavailable reports the executor problem", () => {
+  const html = renderToStaticMarkup(createElement(HeroRenewalLine, {
+    renewal: { state: "unavailable", reason: "The executor did not take this consent" },
+  }));
+  assert.match(html, /Renewal while you are away: unavailable\. The executor did not take this consent\./);
+  assert.doesNotMatch(html, /<button/);
+});
+
+test("the cap-4 duel sign sheet shows its version id and rule in the facts", () => {
+  const first = orderEntry(world, world.duel.pkScript.slice(2))!;
+  const entry = { ...first, id: "duel.2", args: { roundCap: 4 } };
+  const html = renderToStaticMarkup(createElement(GameContext.Provider, { value: {} as Game },
+    createElement(SignSheet, {
+      action: "Post a challenge", lines: [], entry, failed: "The challenge was not posted",
+      onConfirm: async () => {}, onCancel: () => {},
+    })));
+  assert.match(html, /data-testid="facts".*duel\.2.*Up to 4 rounds, then the judges decide\./);
+});
 
 test("a headstone says what the burial paid out of the loser's records, to your wallet when you hold the program it paid, or to its owner's", () => {
   const sheetOf = (i: number) => decode(Sheet, hex.decode(fixture.heroes[i]!.sheet));

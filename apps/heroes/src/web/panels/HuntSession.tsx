@@ -10,7 +10,7 @@ import { PACE, replay } from "../fight-replay.ts";
 import { dueAt } from "../game.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useNow } from "../state.ts";
-import { fightOf, follow, followed, nonceOf, proofOf, type Check, type Entry, type Hunt, type Outcome, type Tracked } from "./hunt.ts";
+import { fightOf, follow, followed, nonceOf, proofOf, readHuntEnding, type Check, type Entry, type Hunt, type Outcome, type Tracked } from "./hunt.ts";
 import "../pages/Hunt.css";
 
 const BEACON_DELAY = 2, LATE = 5, RETRY_MS = 5_000;
@@ -38,12 +38,27 @@ function useBeacon(round: number, now: number, wanted: boolean) {
 }
 
 export function HuntSession({ hero, entry }: { hero: Hero; entry?: Entry | undefined }) {
-  const game = useGame();
-  const hunt = follow(game.world, followed.get(hero.serial), hero);
+  const { world } = useGame();
+  const next = follow(world, followed.get(hero.serial), hero);
+  const reading = next?.kind === "reading" ? next.hunt : undefined;
+  const [ending, setEnding] = useState<Awaited<ReturnType<typeof readHuntEnding>>>();
+  const [attempt, setAttempt] = useState(0);
+  const hunt = reading && ending?.hunt === reading ? ending : next;
   useEffect(() => {
     if (hunt) followed.set(hero.serial, hunt);
     else followed.delete(hero.serial);
   }, [hero.serial, hunt]);
+  useEffect(() => {
+    if (!reading) return;
+    let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    void readHuntEnding(world, reading).catch(() => undefined).then((result) => {
+      if (!live) return;
+      if (result) setEnding(result);
+      else retry = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
+    });
+    return () => { live = false; clearTimeout(retry); };
+  }, [world, reading, attempt]);
   if (hunt) return <HuntCard key={`${hero.serial}:${nonceOf(hunt.hunt.hunter)}`} hunt={hunt} />;
   if (!entry) return null;
   return (
@@ -64,9 +79,11 @@ function HuntCard({ hunt }: { hunt: Hunt }) {
   const beacon = useBeacon(t.round, now, hunt.kind !== "freed");
   const seed = hunt.kind === "settled" ? hunt.outcome.seed : beacon?.sig && huntSeed(beacon.sig, t.hunter.state.sessionId as Uint8Array);
   const link = seed && fightOf(t, seed);
+  const reading = hunt.kind === "reading" && <p className="status-line" role="status"><span className="dot wait" />Reading the hunt result…</p>;
   return (
     <section className="card hunt-session" aria-labelledby="hunt-session-title">
       <h2 id="hunt-session-title">{hunt.kind === "running" ? "Hunting" : "Hunt"} in the {ELEMENTS[t.element]} zone, depth {t.depth}</h2>
+      <p className="muted">{t.version}</p>
       {hunt.kind === "freed" ? (
         <p className="status-line hunt-result" data-testid="hunt-result">
           <span className="dot info" />
@@ -76,9 +93,9 @@ function HuntCard({ hunt }: { hunt: Hunt }) {
         <FightLog link={link} play={play}>
           {hunt.kind === "settled"
             ? <Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} />
-            : <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
+            : reading || <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
         </FightLog>
-      ) : <Waiting t={t} now={now} error={beacon?.error} />}
+      ) : reading || <Waiting t={t} now={now} error={beacon?.error} />}
     </section>
   );
 }

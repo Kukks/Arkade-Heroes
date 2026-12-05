@@ -9,6 +9,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { fetchRound } from "@arkade/beacon";
 import { Mode, Roll, encode } from "@arkade/packet-state";
+import { orderEntry } from "../../src/world/orders.ts";
 import { duelRound, resolveDuel } from "../../src/engine/duel.ts";
 import * as A from "../../src/world/actions.ts";
 import { p2tr } from "../../src/world/address.ts";
@@ -132,8 +133,8 @@ test("a hunt left alone is settled by the server after its round with the engine
 
 test("a staked duel left alone is driven by the server through reveal and run, the stake paid to resolveDuel's winner", async () => {
   const [first, second] = [await deposited(heroes[0]!, 2n * STAKE), await deposited(heroes[1]!, 2n * STAKE)];
-  const order = await D.orderDuel(world, first, { stake: STAKE, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(first));
-  const acceptance = await D.acceptDuel(world, order, first, second, now() + 600n, signerOf(second));
+  const order = await D.orderDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, first, { stake: STAKE, length: D.MIN_LENGTH, ...FULL, expiry: now() + 600n }, signerOf(first));
+  const acceptance = await D.acceptDuel(world, orderEntry(world, world.duel.pkScript.slice(2))!, order, first, second, now() + 600n, signerOf(second));
   const from = lines.length;
   const e = D.engageDuel(world, first, second, order, acceptance, now() - 1n);
   const { arkTxid } = await spend(world, e.legs, e.spec);

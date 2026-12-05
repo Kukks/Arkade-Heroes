@@ -38,6 +38,7 @@ env:
   POSTGRES_PORT: '29372'
   REGTEST_DIR: regtest
   HEROES_E2E_EXECUTOR: http://localhost:7280
+  HEROES_E2E_EXECUTOR_ADMIN: http://localhost:7281
 
 jobs:
   operator:

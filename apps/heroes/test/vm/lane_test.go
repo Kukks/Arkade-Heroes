@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"maps"
 	"testing"
@@ -320,7 +321,11 @@ func TestImmigrate(t *testing.T) {
 	srcWorld := sha256.Sum256([]byte("vm-table/source-world"))
 	srcHero := asset.AssetId{Txid: chainhash.Hash(sha256.Sum256([]byte("vm-table/source-hero"))), Index: 7}
 	serial := base + 5
-	hero := w.heroTreeIn(t, srcWorld[:], srcHero, serial)
+	hero := w.heroTreeIn(t, srcWorld[:], srcHero, serial, w.server)
+	rekeyedHero := w.heroTreeIn(t, srcWorld[:], srcHero, serial, vmtest.FixedPublicKey(4))
+	if bytes.Equal(hero.PkScript, rekeyedHero.PkScript) || !bytes.Equal(hero.Scripts[retireFn], rekeyedHero.Scripts[retireFn]) {
+		t.Fatal("a new source signer must change the Hero address and keep its retire script")
+	}
 	src := source{hero: srcHero, retire: arkade.ArkadeScriptHash(hero.Scripts[retireFn]), floor: base, ceil: base + 9}
 	lane := w.laneFrom(t, 3, 1000, src)
 	egg := w.heroTree(t, serial)
@@ -489,6 +494,17 @@ func TestImmigrate(t *testing.T) {
 			c.laneAssets = append(w.laneHoldings(), bag)
 			third(c, bag)
 		}, "the lane keeps its assets", "", nil},
+		{"I42", "a stranger's asset carried in on the lane onto the immigrant's egg output is refused", func(c *immigrateCase) {
+			bag := vmtest.Asset{ID: w.bag, Amount: 10}
+			c.laneAssets = append(c.laneAssets, bag)
+			c.outs[1].Assets = append(c.outs[1].Assets, bag)
+		}, "its serial and nothing else", "", nil},
+		{"I44", "a stranger's asset issued in the move onto the immigrant's egg output is refused", func(c *immigrateCase) {
+			c.groups = asset.Packet{issue(1, 5)}
+		}, "its serial and nothing else", "", nil},
+		{"I43", "a move between worlds with different signers is accepted", func(c *immigrateCase) {
+			c.hero = rekeyedHero
+		}, "", "", nil},
 	})
 }
 

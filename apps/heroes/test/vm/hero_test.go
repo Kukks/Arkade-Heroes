@@ -299,10 +299,10 @@ func TestHeroHatch(t *testing.T) {
 		}, "", nil},
 		{"H2a", "one signature byte flipped", func(c *heroCase) {
 			withSig(c, patch(beaconSig, 40, beaconSig[40]^1))
-		}, "Drand.verify(", nil},
+		}, "Drand.verifyKey(", nil},
 		{"H2b", "egg pinned to the next round", func(c *heroCase) {
 			c.states[0] = patch(eggStateIn, 32, le(f.Beacon.Round+1, 8)...)
-		}, "Drand.verify(", nil},
+		}, "Drand.verifyKey(", nil},
 		{"H3", "packet genome differs in one byte", func(c *heroCase) {
 			c.outSheets[0] = patch(c.outSheets[0], 90, c.outSheets[0][90]^1)
 		}, "sheet", nil},
@@ -328,8 +328,8 @@ func TestHeroHatch(t *testing.T) {
 			c.outs = append(c.outs, vmtest.Output{Script: otherScript, Value: 0})
 			c.groups = asset.Packet{issue(1, 5)}
 		}, "nothing made or destroyed", nil},
-		{"H8", "x coordinate re-encoded as x + p", func(c *heroCase) { withSig(c, nonCanonical) }, "Drand.verify(", nil},
-		{"H9", "a 63-byte signature", func(c *heroCase) { withSig(c, beaconSig[:63]) }, "Drand.verify(", nil},
+		{"H8", "x coordinate re-encoded as x + p", func(c *heroCase) { withSig(c, nonCanonical) }, "Drand.verifyKey(", nil},
+		{"H9", "a 63-byte signature", func(c *heroCase) { withSig(c, beaconSig[:63]) }, "Drand.verifyKey(", nil},
 		{"H10", "slot past the records", func(c *heroCase) { c.witness["slot"] = vmtest.ScriptInt(t, 1) }, "slot in range", nil},
 		{"H11", "two records, slot names the other's", func(c *heroCase) {
 			c.sheets = [][]byte{eggSheet(base+99, w.stranger.pub, w.stranger.program), eggSheetIn}

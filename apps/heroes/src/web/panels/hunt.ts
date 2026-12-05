@@ -3,7 +3,7 @@ import { EVMNET, verifyBeacon } from "@arkade/beacon";
 import { Mode, type RecordData } from "@arkade/packet-state";
 import { block, fight, levelOf, monster } from "../../engine/fight.ts";
 import { ENERGY_RATE, XP_PER_ENERGY, energyAt } from "../../world/kernel.ts";
-import type { Hero } from "../../world/ledger.ts";
+import { coinAt, readHero, unitsAt, virtualTx, type Hero } from "../../world/ledger.ts";
 import { HUNT_ENERGY, HUNT_ROUNDS, MAX_HUNT, enterHunt, huntRound, resolveHunt, usableStock, type Hunter, type Stock } from "../../world/wilds.ts";
 import type { World } from "../../world/world.ts";
 import type { FightLink } from "../fight-link.ts";
@@ -46,12 +46,13 @@ export function huntOdds(hero: Pick<Hero, "sheet" | "state">, element: number, d
   return winChance((seed) => fight(seed, fighter, monster(seed, element, depth), HUNT_ROUNDS).winner === 0);
 }
 
-export interface Tracked { readonly hunter: Hunter; readonly round: number; readonly element: number; readonly depth: number }
+export interface Tracked { readonly hunter: Hunter; readonly version: string; readonly round: number; readonly element: number; readonly depth: number }
 
 export function huntOf(world: World, hero: Hero): Tracked | undefined {
-  if (sessionOf(world, hero)?.module !== "hunt" || hero.roll?.stage !== 0n) return undefined;
+  const session = sessionOf(world, hero);
+  if (session?.module !== "hunt" || hero.roll?.stage !== 0n) return undefined;
   const terms = (hero.roll.data as Uint8Array).slice(1, 33);
-  return { hunter: { ...hero, terms }, round: huntRound(hero.state.sessionStart as bigint), element: terms[0]!, depth: terms[1]! };
+  return { hunter: { ...hero, terms }, version: session.entry.id, round: session.round, element: terms[0]!, depth: terms[1]! };
 }
 
 export interface Outcome { readonly won: boolean; readonly round: number; readonly seed: Uint8Array; readonly reward: bigint; readonly data: Uint8Array }
@@ -67,7 +68,10 @@ export type Entry = { readonly kind: "signing" | "sent" } | { readonly kind: "re
 
 export type Hunt =
   | { readonly kind: "running"; readonly hunt: Tracked }
-  | { readonly kind: "settled"; readonly hunt: Tracked; readonly outcome: Outcome }
+  | { readonly kind: "reading"; readonly hunt: Tracked }
+  | HuntEnding;
+
+type HuntEnding = { readonly kind: "settled"; readonly hunt: Tracked; readonly outcome: Outcome }
   | { readonly kind: "freed"; readonly hunt: Tracked };
 
 /** The hunt each hero was last seen in, kept while the player moves between pages. */
@@ -77,10 +81,31 @@ export const followed = new Map<bigint, Hunt>();
 export function follow(world: World, prev: Hunt | undefined, hero: Hero): Hunt | undefined {
   const mine = prev?.hunt.hunter.serial === hero.serial ? prev : undefined;
   const live = huntOf(world, hero);
+  if (hero.state.mode === Mode.SESSION && !live) return undefined;
   if (live && (!mine || nonceOf(live.hunter) > nonceOf(mine.hunt.hunter))) return { kind: "running", hunt: live };
-  if (mine?.kind !== "running" || hero.state.mode !== Mode.IDLE || nonceOf(hero) !== nonceOf(mine.hunt.hunter)) return mine;
+  if ((mine?.kind !== "running" && mine?.kind !== "reading") || hero.state.mode !== Mode.IDLE || nonceOf(hero) !== nonceOf(mine.hunt.hunter)) return mine;
   const outcome = outcomeOf(hero.roll);
-  return outcome?.round === mine.hunt.round ? { kind: "settled", hunt: mine.hunt, outcome } : { kind: "freed", hunt: mine.hunt };
+  if (outcome?.round === mine.hunt.round) return { kind: "settled", hunt: mine.hunt, outcome };
+  return mine.kind === "reading" ? mine : { kind: "reading", hunt: mine.hunt };
+}
+
+export async function readHuntEnding(world: World, hunt: Tracked): Promise<HuntEnding | undefined> {
+  const { coin, serial } = hunt.hunter;
+  const url = world.manifest.operator;
+  const spent = await coinAt(url, coin.txid, coin.vout);
+  if (!spent?.isSpent || !spent.arkTxId) return undefined;
+  const tx = await virtualTx(url, spent.arkTxId);
+  const vout = Array.from({ length: tx.outputsLength }, (_, i) => i)
+    .find((i) => unitsAt(tx, world.assets.hero, i) === serial);
+  if (vout === undefined) return undefined;
+  const output = await coinAt(url, spent.arkTxId, vout);
+  if (!output || output.script !== coin.script) return undefined;
+  const hero = await readHero(world, output);
+  if (hero.serial !== serial || hero.state.mode !== Mode.IDLE || nonceOf(hero) !== nonceOf(hunt.hunter)) return undefined;
+  const outcome = outcomeOf(hero.roll);
+  if (vout === 1 && outcome?.round === hunt.round) return { kind: "settled", hunt, outcome };
+  if (vout === 0 && !hero.roll) return { kind: "freed", hunt };
+  return undefined;
 }
 
 /** A submit that threw: sent when the ledger shows the hero's coin taken anyway, else refused. */

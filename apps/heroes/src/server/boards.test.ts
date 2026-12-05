@@ -10,6 +10,7 @@ import type { Hero } from "../world/ledger.ts";
 import { encodeListing } from "../world/listings.ts";
 import { encodeOrder } from "../world/orders.ts";
 import { encodeStud } from "../world/stud.ts";
+import { moduleAt, moduleMap, type Derived } from "../world/world.ts";
 import { api } from "./api.ts";
 import { openBoards } from "./boards.ts";
 import { openGraves } from "./graves.ts";
@@ -43,15 +44,31 @@ test("a death match order posts, lists and survives a prune like a duel order", 
   assert.deepEqual(b.orders(), [text]);
 });
 
+test("a closing module keeps its posted order through pruning and refuses a fresh post by id", () => {
+  const h = hero(1n), other = hero(2n);
+  const { db, b, heroOf } = boards([h, other]);
+  const posted = encodeOrder(signedOrder(h)), module = world.duel.pkScript.slice(2);
+  assert.equal(b.postOrder(posted, heroOf, NOW), undefined);
+  const duel = moduleAt(world, module) as Derived;
+  const closing = openBoards(db, { ...world, modules: moduleMap([...world.modules.values()].map((m) =>
+    m === duel ? { ...duel, status: "closing" } : m)) });
+  closing.prune(byserial(h, other), NOW);
+  assert.deepEqual(closing.orders(), [posted]);
+  assert.deepEqual(closing.postOrder(encodeOrder(signedOrder(other)), heroOf, NOW), {
+    status: 400, error: "duel.1: closing modules take no new orders",
+  });
+  db.close();
+});
+
 test("a refused post is a 400 whose fixed text never quotes it, and the listed item stays", () => {
   const h = hero(1n);
   const { b, heroOf } = boards([h]);
   const good = encodeOrder(signedOrder(h));
   assert.equal(b.postOrder(good, heroOf, NOW), undefined);
   const cases: [string, RegExp][] = [
-    [encodeOrder({ ...signedOrder(h), stake: 0n }), /^the orderer's owner did not sign this order$/],
+    [encodeOrder({ ...signedOrder(h), stake: 0n }), /^duel\.1: the orderer's owner did not sign this order$/],
     [encodeOrder(signedOrder(hero(3n))), /^no live hero has this serial$/],
-    [encodeOrder(signedOrder(h, { expiry: NOW })), /^the order expired$/],
+    [encodeOrder(signedOrder(h, { expiry: NOW })), /^duel\.1: the order expired$/],
     [good.slice(0, -1) + "!", /^not an encoded order$/],
     [encodeStud(signedStud(h)), /^not an encoded order$/],
   ];

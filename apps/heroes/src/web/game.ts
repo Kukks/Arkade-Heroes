@@ -18,9 +18,10 @@ import type { World } from "../world/world.ts";
 import { OfferRegistration } from "./coordination.ts";
 import { concession } from "./duels.ts";
 import { finishForges } from "./forges.ts";
+import { HeroRenewals } from "./hero-renewal.ts";
 import { MarketLedger } from "./market.ts";
 import { plain, startupReason } from "./plain.ts";
-import type { Player } from "./wallet.ts";
+import type { PinnedExecutor, Player } from "./wallet.ts";
 
 export interface Snapshot {
   readonly heroes: readonly Hero[];
@@ -74,16 +75,18 @@ export class Game {
   private kept = new Set<bigint>();
   private readonly grace = new Grace();
   private readonly registration: OfferRegistration;
+  private readonly heroRenewals: HeroRenewals | undefined;
   private readonly nextCheck: (hints: readonly string[]) => Promise<Live>;
   private ticking: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   /** `unaudited` opens the world for the player's own sats alone: its audit failed, so nothing that pays the world goes out until a reload passes it. */
   constructor(readonly world: World, readonly player: Player, readonly dest: Destination, private readonly server: Promise<boolean>,
-    live: Live = UNCHECKED, private readonly unaudited = false) {
+    live: Live = UNCHECKED, private readonly unaudited = false, executor?: PinnedExecutor) {
     if (!world.manifest.lanes.length) throw new Error("the world has no lane");
     this.live = live;
     this.registration = new OfferRegistration(server, dest);
+    this.heroRenewals = executor && new HeroRenewals(world, player, unaudited ? { fault: "This world has not passed its audit" } : executor, () => this.set({}));
     this.market = new MarketLedger(world, player, dest);
     this.nextCheck = runningCheck(world);
   }
@@ -96,6 +99,10 @@ export class Game {
   get closedForge(): ReadonlySet<string> { return this.live.closedForge; }
   /** The first lane neither closed nor busy, which the page summons on; none when no lane is free, the page is halted or the world is unaudited. */
   get lane(): Lane | undefined { return this.free(); }
+  /** The first busy lane, none on a halted page or an unaudited world: a page keeps its form for it while the lane's own spend is in flight. */
+  get busyLane(): Lane | undefined {
+    return this.snap.halted || this.unaudited ? undefined : this.world.manifest.lanes.find((l) => this.live.busy.has(l.id));
+  }
   get cost(): bigint | undefined { return this.lane && this.lane.price + CARRIER; }
 
   /** The first lane of `value`, or of any price when none is given, that a summon can go to now. */
@@ -116,6 +123,11 @@ export class Game {
   };
 
   get snapshot() { return this.snap; }
+  heroRenewal(hero: Hero) { return this.heroRenewals?.state(hero); }
+  async enableHeroRenewal(serial: bigint) {
+    const hero = !this.snap.refreshError && this.read.find((h) => h.serial === serial);
+    if (hero) await this.heroRenewals?.enable(hero);
+  }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
@@ -199,6 +211,7 @@ export class Game {
         unlisted: this.snap.unlisted.filter((txid) => !listed.some((c) => c.txid === txid)),
         problems: this.problems(), loaded: true, refreshError: null,
       });
+      this.heroRenewals?.reconcile(this.read);
       return true;
     } catch (e) {
       this.set({ refreshError: plain("Could not refresh", e) });

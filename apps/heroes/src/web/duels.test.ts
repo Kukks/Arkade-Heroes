@@ -12,14 +12,14 @@ import { resolveDuel } from "../engine/duel.ts";
 import { encodeBlock } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import * as DM from "../world/death-match.ts";
-import { MIN_LENGTH, duelTerms, orderDuel, ran, type Pair } from "../world/duel.ts";
+import { MIN_LENGTH, concessionDigest, duelTerms, orderDuel, ran, type Pair } from "../world/duel.ts";
 import { kindId } from "../world/forge.ts";
 import { CATALOG } from "../world/genesis.ts";
 import * as K from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
-import { postedOf } from "../world/orders.ts";
+import { orderEntry, postedOf } from "../world/orders.ts";
 import { MARGIN } from "../world/sessions.ts";
-import type { World } from "../world/world.ts";
+import { moduleMap, type Contract, type World } from "../world/world.ts";
 import {
   GRACE, ITEM_GONE, RENEW_FIRST, challenge, concession, decided, declaredOf, entryRefusal, freedNow, itemLine, itemsOf, liveOf, openUntil, postRefusal, ratingOf, rememberDuel,
   replayOf, settledOf,
@@ -32,9 +32,11 @@ const dm = JSON.parse(readFileSync(new URL("../../test/vm/testdata/death-match.j
 const OP = "http://operator.test";
 const world = listing({
   worldId: hex.decode(f.worldId), duel: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(f.module)) },
-  deathMatch: { pkScript: new Uint8Array(34).fill(4) }, wilds: { pkScript: new Uint8Array(34).fill(5) }, manifest: { renewWindow: f.renewWindow, operator: OP },
+  deathMatch: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(dm.module)) },
+  wilds: { pkScript: new Uint8Array(34).fill(5) }, manifest: { renewWindow: f.renewWindow, operator: OP },
   assets: { hero: "hero" }, hero: () => ({}), heroScript: (serial: bigint) => Uint8Array.of(Number(serial & 0xffn)),
 });
+const firstDuel = orderEntry(world, world.duel.pkScript.slice(2))!;
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
 });
@@ -64,9 +66,9 @@ function beacon(t: TestContext, signature: string = f.friendly.signature) {
 const staked = pairOf(f.staked);
 const seen = { heroes: staked, rolls: f.staked.rolls.map((r: string) => hex.decode(r)), stock: [], pool: [coin({ script: hex.encode(world.duel.pkScript), expiresAt: deadline + f.renewWindow })] };
 const step = { fn: "beacon", round } as const;
-const beaconLoser = (p: Pair) => {
+const beaconLoser = (p: Pair, cap = f.roundCap) => {
   const w = resolveDuel({ genome: p[0].sheet.genome as Uint8Array, xp: p[0].state.xp as bigint, terms: duelTerms(0, 0xffff_ffff), sessionId: p[0].state.sessionId as Uint8Array },
-    { genome: p[1].sheet.genome as Uint8Array, xp: p[1].state.xp as bigint }, sig, f.roundCap).winner;
+    { genome: p[1].sheet.genome as Uint8Array, xp: p[1].state.xp as bigint }, sig, cap).winner;
   return w === 0 ? 1 : 0;
 };
 const loser = beaconLoser(staked);
@@ -106,6 +108,56 @@ test("a round whose signature does not verify concedes nothing, and any other st
   const elsewhere = staked.map((h) => ({ ...h, state: { ...h.state, sessionModule: world.deathMatch.pkScript.slice(2) } }));
   assert.equal(await concession(world, { ...seen, heroes: elsewhere }, step, drawn + 2, () => true, sign, () => true), undefined);
   assert.deepEqual(urls, []);
+});
+
+const withProgram = (pair: Pair, sessionModule: Uint8Array, sessionId = pair[0].state.sessionId as Uint8Array): Pair => {
+  const bind = (h: Hero): Hero => ({ ...h, state: { ...h.state, sessionModule, sessionId } });
+  return [bind(pair[0]), bind(pair[1])];
+};
+
+test("an unlisted program gives no concession and neither reads a beacon nor signs", async (t) => {
+  const urls = beacon(t);
+  const { signed, sign } = signs();
+  const heroes = withProgram(staked, new Uint8Array(32).fill(0xa2));
+  assert.equal(await concession(world, { ...seen, heroes }, step, drawn + 2, () => true, sign, () => true), undefined);
+  assert.equal(decided(world, heroes, sig), undefined);
+  assert.equal(replayOf(world, heroes, sig), undefined);
+  assert.deepEqual(urls, []);
+  assert.deepEqual(signed, []);
+});
+
+test("a cap-4 duel concedes for the cap-4 loser when cap 20 picks the other hero", async (t) => {
+  beacon(t);
+  const program = new Uint8Array(32).fill(0xd2);
+  const pkScript = concatBytes(Uint8Array.of(0x51, 0x20), program);
+  const entry = { ...firstDuel, id: "duel.2", args: { ...firstDuel.args, roundCap: 4 }, contract: { pkScript } as Contract, script: hex.encode(pkScript) };
+  const two = { ...world, modules: moduleMap([...world.modules.values(), entry]) };
+
+  let flip: { heroes: Pair; loser: 0 | 1 } | undefined;
+  for (let nonce = 4n; nonce < 4_004n; nonce++) {
+    const heroes = withProgram(staked, program, K.sessionId(staked[0].serial, nonce));
+    const loser = beaconLoser(heroes, 4), other = beaconLoser(heroes, 20);
+    if (loser === other) continue;
+    t.diagnostic(`nonce ${nonce}: cap 4 loses hero ${heroes[loser].serial}, cap 20 loses hero ${heroes[other].serial}`);
+    flip = { heroes, loser };
+    break;
+  }
+  assert.ok(flip, "the fixture must give distinct losers on the same seed");
+  const { heroes, loser } = flip;
+  assert.deepEqual(decided(two, heroes, sig), { loser });
+  assert.deepEqual(decided(two, withProgram(heroes, world.duel.pkScript.slice(2)), sig), { loser: 1 - loser });
+  assert.equal((parseFightLink(replayOf(two, heroes, sig)!.slice(1)) as FightLink).rounds, 4);
+  const pool = coin({ script: entry.script, expiresAt: deadline + f.renewWindow });
+  const { signed, sign } = signs();
+  const turn = await concession(two, { ...seen, heroes, pool: [...seen.pool, pool] }, step, drawn + 2, (h) => h === heroes[loser], sign, () => true);
+  assert.ok(Array.isArray(turn), "the cap-4 loser can concede");
+  const leg = turn[0]?.legs[0];
+  assert.ok(leg);
+  assert.equal(leg.fn, "concede");
+  assert.equal(leg.contract, entry.contract);
+  assert.equal(leg.coin, pool);
+  assert.equal(leg.args?.at(-2), BigInt(loser + 1));
+  assert.deepEqual(signed, [hex.encode(concessionDigest({ worldId: world.worldId, program, sessionId: heroes[0].state.sessionId as Uint8Array, serial: heroes[loser].serial }))]);
 });
 
 test("a duel waits for its round, then is drawn; one past its deadline of at least 3,600 s is freed, and the page knows it was", async (t) => {
@@ -149,8 +201,8 @@ test("a settled duel reads conceded or fought from the records before its last s
 
 test("the beacon's verdict reads the same once revealed, when the rolls hold the fight where the terms were, and names the ledger's loser", () => {
   const revealed = pairOf({ states: f.friendly.states, rolls: f.friendly.revealed });
-  assert.equal(decided(world, revealed, sig, f.roundCap).loser, decided(world, pairOf(f.friendly), sig, f.roundCap).loser);
-  for (const k of ["knockout", "cap", "tie"]) assert.equal(decided(world, pairOf(f.runs[k]), sig, f.roundCap).loser, f.runs[k].winner === 0 ? 1 : 0, k);
+  assert.equal(decided(world, revealed, sig)!.loser, decided(world, pairOf(f.friendly), sig)!.loser);
+  for (const k of ["knockout", "cap", "tie"]) assert.equal(decided(world, pairOf(f.runs[k]), sig)?.loser, f.runs[k].winner === 0 ? 1 : 0, k);
 });
 
 const gear = { txid: "ee".repeat(32), kinds: CATALOG };
@@ -170,7 +222,7 @@ const buriedLoser = (p: Pair, records: readonly string[]) => {
   for (let s = DM.nextStep(p, rolls); s.fn === "run"; s = DM.nextStep(p, rolls)) rolls = s.next.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
   return DM.loserOf(p, rolls);
 };
-const replayed = (p: Pair, s: Uint8Array) => replay(parseFightLink(replayOf(armed, p, s, f.roundCap).slice(1)) as FightLink).corners.map((c) => hex.encode(encodeBlock(c.block)));
+const replayed = (p: Pair, s: Uint8Array) => replay(parseFightLink(replayOf(armed, p, s)!.slice(1)) as FightLink).corners.map((c) => hex.encode(encodeBlock(c.block)));
 
 test("the page's loser and replay are the records the module writes: a declared item counts while its hero holds it, in a duel and a death match", () => {
   const matches = [[f.heroes, f.friendly, f.gear.revealed, f.friendly.signature, moduleLoser], [dm.heroes, dm.reveal, dm.gear.revealed, dm.signature, buriedLoser]] as const;
@@ -183,7 +235,7 @@ test("the page's loser and replay are the records the module writes: a declared 
       const kinds = [mine.length ? 3 : 0, theirs.length ? 4 : 0], blocks = records.map((r: string) => r.slice(20, 70));
       assert.deepEqual([itemsOf(armed, p), itemsOf(armed, after)], [kinds, kinds], `${kinds}: before the reveal, and read back after it`);
       assert.deepEqual([replayed(p, s), replayed(after, s)], [blocks, blocks], `${kinds}`);
-      assert.deepEqual([decided(armed, p, s, f.roundCap).loser, decided(armed, after, s, f.roundCap).loser], [loserBy(p, records), loserBy(p, records)], `${kinds}`);
+      assert.deepEqual([decided(armed, p, s)?.loser, decided(armed, after, s)?.loser], [loserBy(p, records), loserBy(p, records)], `${kinds}`);
     }
   }
 });
@@ -192,7 +244,7 @@ test("where the acceptor's held Swift Boots turn a fight its challenger loses ba
   beacon(t);
   const b = f.gear.boots, seenBy = (p: Pair) => ({ ...seen, heroes: p, rolls: p.map((h) => encode(Roll, h.roll!)) });
   const bare = declaring(pairOf(b), [0, 3], [[], []]), shod = declaring(pairOf(b), [0, 3], [[], [3]]);
-  assert.deepEqual([decided(armed, bare, sig, f.roundCap).loser, decided(armed, shod, sig, f.roundCap).loser, moduleLoser(shod, b.revealed)], [0, 1, 1]);
+  assert.deepEqual([decided(armed, bare, sig)?.loser, decided(armed, shod, sig)?.loser, moduleLoser(shod, b.revealed)], [0, 1, 1]);
   const { signed, sign } = signs();
   assert.equal(await concession(armed, seenBy(shod), step, drawn + 2, (h) => h === shod[0], sign, () => true), "wait", "the challenger wins");
   const turns = [await concession(armed, seenBy(shod), step, drawn + 2, (h) => h === shod[1], sign, () => true), await concession(armed, seenBy(bare), step, drawn + 2, (h) => h === bare[0], sign, () => true)];
@@ -205,7 +257,7 @@ test("a held item moves the acceptor into the challenger's band as the module ra
   assert.deepEqual(liveOf(armed, out, rollsOf(out), f.t), { kind: "forfeit", rating: f.acceptorRating, ...f.forfeit.band });
   assert.deepEqual(liveOf(armed, lifted, rollsOf(lifted), f.t), { kind: "waiting", round, at: drawn });
   assert.deepEqual([out, lifted].map((p) => settledOf(armed, p, idleAs(p[1], f.value - 500)).how), ["forfeited", "conceded"]);
-  assert.equal(decided(armed, out, sig, f.roundCap).loser, 1);
+  assert.equal(decided(armed, out, sig)?.loser, 1);
 });
 
 test("the session panel names each side's declared item, held or no longer held once its hero unstashed it, and after the reveal the item the module applied", () => {
@@ -227,8 +279,8 @@ test("entry refusals are sentences: busy, a purse short of the stake, outside th
   const now = 1_850_000_000n;
   const orderer = idleHero(1n, 5_330n, now), acceptor = idleHero(2n, 5_330n, now);
   const r = ratingOf(acceptor);
-  const order = (low = 0, high = 0xffff_ffff) => orderDuel(world, orderer, { stake: 500n, length: MIN_LENGTH, low, high, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1)));
-  const refused = async (a: Hero, o = order()) => entryRefusal(world, await o, orderer, a, now);
+  const order = (low = 0, high = 0xffff_ffff) => orderDuel(world, firstDuel, orderer, { stake: 500n, length: MIN_LENGTH, low, high, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1)));
+  const refused = async (a: Hero, o = order()) => entryRefusal(world, firstDuel, await o, orderer, a, now);
   assert.equal(await refused(acceptor), undefined);
   const busy = { ...acceptor, state: { ...acceptor.state, mode: Mode.SESSION } };
   assert.equal(await refused(busy), "This hero is in another session. It can duel once that ends.");
@@ -242,7 +294,7 @@ test("a challenge the page will not post says why: the stake, the length, the ra
   const now = 1_850_000_000n;
   const hero = idleHero(1n, 5_330n, now);
   const terms = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n };
-  const refused = (o: Partial<typeof terms>, h = hero) => postRefusal(world, h, { ...terms, ...o }, now);
+  const refused = (o: Partial<typeof terms>, h = hero) => postRefusal(world, firstDuel, h, { ...terms, ...o }, now);
   assert.equal(await refused({}), undefined);
   assert.equal(await refused({ stake: 329n }), "A stake is 0, or at least 330 sat.");
   assert.equal(await refused({ length: MIN_LENGTH - 1 }), "A duel lasts 1 to 6 hours.");
@@ -254,31 +306,31 @@ test("a challenge the page will not post says why: the stake, the length, the ra
 test("a challenge declaring an item its hero no longer holds is refused in a sentence, and one its hero holds posts", async () => {
   const now = 1_850_000_000n, hero = idleHero(1n, 5_330n, now);
   const terms = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n, item: 3 };
-  assert.equal(await postRefusal(armed, hero, terms, now), ITEM_GONE);
-  assert.equal(await postRefusal(armed, { ...hero, coin: { ...hero.coin, assets: [{ assetId: kindId(gear, 3), amount: "1" }] } }, terms, now), undefined);
+  assert.equal(await postRefusal(armed, firstDuel, hero, terms, now), ITEM_GONE);
+  assert.equal(await postRefusal(armed, firstDuel, { ...hero, coin: { ...hero.coin, assets: [{ assetId: kindId(gear, 3), amount: "1" }] } }, terms, now), undefined);
 });
 
 test("a challenge stays open a day, or only until the latest start its hero's coin allows, so a fresh hero can post one", async () => {
   const now = 1_850_000_000n;
   const hero = idleHero(1n, 5_330n, now);
   const terms = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff };
-  assert.equal(await postRefusal(world, hero, { ...terms, expiry: now + 86_400n }, now), RENEW_FIRST);
+  assert.equal(await postRefusal(world, firstDuel, hero, { ...terms, expiry: now + 86_400n }, now), RENEW_FIRST);
   const until = openUntil(world, hero, MIN_LENGTH, now);
   assert.equal(until, BigInt(hero.coin.expiresAt!) - K.MAX_SESSION - BigInt(f.renewWindow) - BigInt(MIN_LENGTH));
-  assert.equal(await postRefusal(world, hero, { ...terms, expiry: until }, now), undefined);
+  assert.equal(await postRefusal(world, firstDuel, hero, { ...terms, expiry: until }, now), undefined);
   assert.equal(openUntil(world, { ...hero, coin: { ...hero.coin, expiresAt: Number(now) + 200_000 } }, MIN_LENGTH, now), now + 86_400n);
   const late = { ...hero, coin: { ...hero.coin, expiresAt: Number(now + K.MAX_SESSION) + f.renewWindow + MIN_LENGTH } };
-  assert.equal(await postRefusal(world, late, { ...terms, expiry: openUntil(world, late, MIN_LENGTH, now) }, now), RENEW_FIRST);
+  assert.equal(await postRefusal(world, firstDuel, late, { ...terms, expiry: openUntil(world, late, MIN_LENGTH, now) }, now), RENEW_FIRST);
 });
 
 test("the page's own check of a posted challenge: a withdrawn, expired or forged one says why, and a good one gives its order", async () => {
   const now = 1_850_000_000n;
   const orderer = idleHero(1n, 5_330n, now);
-  const o = postedOf(await orderDuel(world, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1))), orderer);
+  const o = postedOf(await orderDuel(world, firstDuel, orderer, { stake: 0n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n }, async (d) => schnorr.sign(d, ownerPriv(1))), orderer);
   assert.ok("order" in challenge(world, o, orderer, now));
   const bumped = { ...orderer, state: { ...orderer.state, epoch: (orderer.state.epoch as bigint) + 1n } };
-  assert.deepEqual(challenge(world, o, bumped, now), { refused: "This challenge was withdrawn, or its hero has entered a session since." });
-  assert.deepEqual(challenge(world, o, orderer, now + 600n), { refused: "This challenge has expired." });
-  assert.deepEqual(challenge(world, { ...o, orderSig: new Uint8Array(64) }, orderer, now), { refused: "This challenge was not signed by its hero's owner." });
-  assert.deepEqual(challenge(world, o, undefined, now), { refused: "The challenger's hero is no longer on the ledger." });
+  assert.deepEqual(challenge(world, o, bumped, now), { refused: "duel.1: This challenge was withdrawn, or its hero has entered a session since." });
+  assert.deepEqual(challenge(world, o, orderer, now + 600n), { refused: "duel.1: This challenge has expired." });
+  assert.deepEqual(challenge(world, { ...o, orderSig: new Uint8Array(64) }, orderer, now), { refused: "duel.1: This challenge was not signed by its hero's owner." });
+  assert.deepEqual(challenge(world, o, undefined, now), { refused: "duel.1: The challenger's hero is no longer on the ledger." });
 });

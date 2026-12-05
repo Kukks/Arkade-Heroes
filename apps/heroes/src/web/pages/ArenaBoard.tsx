@@ -1,15 +1,15 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Mode } from "@arkade/packet-state";
 import { bump } from "../../world/actions.ts";
-import { MIN_LENGTH, duelTerms, fightRoundCap, heldKind, type DuelOrder } from "../../world/duel.ts";
+import { duelTerms, heldKind, type DuelOrder } from "../../world/duel.ts";
 import { heroBySerial } from "../../world/heroes.ts";
 import { bumpDigest, orderDigest } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
-import { encodeOrder, postedOf } from "../../world/orders.ts";
+import { encodeOrder, openOrderEntries, orderRules, postedOf, type OrderEntry } from "../../world/orders.ts";
 import type { Signer } from "../../world/tx.ts";
 import { postOrder } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
-import { ANY, openUntil, rangeText, ratingOf, when } from "../duels.ts";
+import { ANY, fightRule, openUntil, rangeText, ratingOf, when } from "../duels.ts";
 import { isEgg, nowSeconds } from "../game.ts";
 import { amountOf, purseOf } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
@@ -17,14 +17,14 @@ import { sats, useGame, useSnapshot } from "../state.ts";
 import { HeroCard, serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import {
-  LENGTHS, READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, choicesOf, hours, linkOf, orderItem, ownedBy, pct, readBoard, readChallenge,
+  READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, choicesOf, hours, lengthsOf, linkOf, orderItem, ownedBy, pct, readBoard, readChallenge,
   type Accepting, type Board, type Choice, type EntryRefusal, type Kind, type PostRefusal, type PostTerms, type Read, type Row,
 } from "./challenges.ts";
 import "./Arena.css";
 
 interface Taker { readonly hero: Hero; readonly refusal: string | undefined }
 interface Status { readonly tone: "wait" | "ok" | "bad"; readonly text: string }
-export interface Posting extends PostTerms { readonly hero: Hero; readonly expected: Uint8Array }
+export interface Posting extends PostTerms { readonly hero: Hero; readonly expected: Uint8Array; readonly entry: OrderEntry }
 interface Withdraw { readonly hero: Hero; readonly notAfter: bigint; readonly expected: Uint8Array }
 
 const NONE: readonly Row[] = [];
@@ -37,6 +37,7 @@ function Terms({ row }: { row: Row }) {
   const p = row.posted, item = orderItem(world, row);
   return (
     <dl className="terms">
+      <div><dt>Module version</dt><dd><b className="mono">{row.entry.id}</b><br /><span>{fightRule(row.entry)}</span></dd></div>
       <div><dt>Rating</dt><dd className="mono">{ratingOf(row.orderer, heldKind(world, row.orderer, p.item))}</dd></div>
       <div><dt>Rating range</dt><dd className="mono">{rangeText(p)}</dd></div>
       <div><dt>Stake</dt><dd className="mono">{sats(p.stake)}</dd></div>
@@ -63,7 +64,7 @@ export function ItemChoice({ choices, value, onChange }: { choices: readonly Cho
 function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: ReactNode; takers: readonly Taker[] | undefined; status: Status | null; onAccept: (row: Row, h: Hero) => void }) {
   const { world } = useGame();
   const item = heldKind(world, row.orderer, row.posted.item);
-  const roundCap = fightRoundCap(world, row.posted.module);
+  const { roundCap } = orderRules(row.entry);
   return (
     <li className="challenge" aria-label={`Challenge from hero ${serialLabel(row.orderer.serial)}`}>
       <HeroCard serial={row.orderer.serial} generation={Number(row.orderer.sheet.generation)} genome={row.orderer.sheet.genome as Uint8Array} />
@@ -80,7 +81,7 @@ function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: Re
                 return (
                   <li key={hero.serial.toString()} className={refusal ? "taker out" : "taker"}>
                     <span><b>{k}</b> <span className="mono muted">rating {ratingOf(hero)}</span></span>
-                    {refusal ? <span>{refusal}</span> : (
+                    {refusal ? <span>{row.entry.id}: {refusal}</span> : (
                       <>
                         <span className="chance" title={`${k} won ${pct(share)} of 256 practice fights against this hero`}>
                           <span className="chance-bar" aria-hidden="true"><i style={{ width: pct(share) }} /></span>
@@ -167,7 +168,7 @@ export function useArena(kind: Kind, route: string, entry: EntryRefusal) {
     const all = [...rows.filter((r) => !ownedBy(r.orderer, player.key)), ...(linkRow ? [linkRow] : [])];
     const heroes = snap.heroes.filter((h) => !isEgg(h));
     void Promise.all(all.map(async (r) => [r.text, await Promise.all(heroes.filter((h) => h.serial !== r.orderer.serial)
-      .map(async (hero) => ({ hero, refusal: await entry(world, r.order, r.orderer, hero, now) })))] as const))
+      .map(async (hero) => ({ hero, refusal: await entry(world, r.entry, r.order, r.orderer, hero, now) })))] as const))
       .then((list) => live && setTakers(new Map(list)));
     return () => { live = false; };
   }, [world, player, rows, snap.heroes, linkRow, entry]);
@@ -212,8 +213,12 @@ interface BoardProps {
 /** The parts both arena tabs share: a challenge from a link, the open challenges, your own, and the post form. */
 export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: BoardProps) {
   const { kind, game, world, player, served, takers, link, linked, theirs, yours, mine, idle, reading, reread, say, setStatus, statusAt } = arena;
-  const [form, setForm] = useState({ serial: "", stake: "0", low: "", high: "", length: String(MIN_LENGTH), item: 0 });
+  const [form, setForm] = useState({ serial: "", entryId: "", stake: "0", low: "", high: "", length: 0, item: 0 });
   const [withdrawing, setWithdrawing] = useState<Withdraw | null>(null);
+  const entries = openOrderEntries(world, kind);
+  const entry = entries.find((m) => m.id === form.entryId) ?? entries[0];
+  const lengths = entry ? lengthsOf(entry) : [];
+  const length = lengths.includes(form.length) ? form.length : lengths[0];
   const serial = idle.some((h) => h.serial.toString() === form.serial) ? form.serial : idle[0]?.serial.toString() ?? "";
   const poster = idle.find((h) => h.serial.toString() === serial);
   const choices = poster && choicesOf(world, poster);
@@ -222,28 +227,31 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
 
   const openPost = async (e: FormEvent) => {
     e.preventDefault();
+    if (!entry || length === undefined) return;
+    const refuse = (why: string) => say("post", "bad", `${entry.id}: ${why}`);
     const stake = amountOf(form.stake);
     const rating = (text: string, none: number) => (text.trim() === "" ? none : /^\d+$/.test(text.trim()) ? Number(text.trim()) : NaN);
     const low = rating(form.low, ANY.low), high = rating(form.high, ANY.high);
-    if (stake === undefined) return say("post", "bad", "Write the stake as a whole number of sats.");
-    if (!Number.isSafeInteger(low) || !Number.isSafeInteger(high) || high > ANY.high) return say("post", "bad", "Write each rating as a whole number, or leave it empty for any.");
+    if (stake === undefined) return refuse("Write the stake as a whole number of sats.");
+    if (!Number.isSafeInteger(low) || !Number.isSafeInteger(high) || high > ANY.high) return refuse("Write each rating as a whole number, or leave it empty for any.");
     say("post", "wait", "Reading the ledger…");
     try {
       const hero = await heroBySerial(world, BigInt(serial));
-      if (!hero || !ownedBy(hero, player.key)) return say("post", "bad", "This hero is no longer in your wallet.");
+      if (!hero || !ownedBy(hero, player.key)) return refuse("This hero is no longer in your wallet.");
       const now = BigInt(nowSeconds());
-      const terms = { stake, length: Number(form.length), low, high, expiry: openUntil(world, hero, Number(form.length), now), item };
-      const refused = await post(world, hero, terms, now);
-      if (refused) return say("post", "bad", refused);
+      const terms = { stake, length, low, high, expiry: openUntil(world, hero, length, now), item };
+      const refused = await post(world, entry, hero, terms, now);
+      if (refused) return refuse(refused);
+      const { program, death } = orderRules(entry);
       const expected = orderDigest({
-        module: (kind === "duel" ? world.duel : world.deathMatch).pkScript.slice(2), stake, death: kind === "duel" ? 0n : 1n, energy: 0n,
+        module: program, stake, death, energy: 0n,
         length: BigInt(terms.length), terms: duelTerms(low, high, item),
         worldId: world.worldId, serial: hero.serial, epoch: hero.state.epoch as bigint, nonce: (hero.state.sessionNonce as bigint) + 1n, expiry: terms.expiry,
       });
       setStatus(null);
-      onPost({ hero, ...terms, expected });
+      onPost({ hero, entry, ...terms, expected });
     } catch (err) {
-      say("post", "bad", plain("Could not read this hero", err));
+      refuse(plain("Could not read this hero", err));
     }
   };
 
@@ -321,11 +329,17 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
             </section>
             <section className="card" aria-labelledby="post-title">
               <h2 id="post-title">Post a challenge</h2>
-              {idle.length === 0 ? <p className="muted">{mine.length ? "Your heroes are all in sessions. A hero can post once its session ends." : "You have no hatched hero yet."}</p> : (
+              {!entry ? <p className="muted">No module version on this tab takes new challenges.</p>
+                : idle.length === 0 ? <p className="muted">{mine.length ? "Your heroes are all in sessions. A hero can post once its session ends." : "You have no hatched hero yet."}</p> : (
                 <form className="form post-form" onSubmit={(e) => void openPost(e)}>
                   <label className="field"><span>Hero</span>
                     <select className="wallet-input" value={serial} onChange={(e) => setForm({ ...form, serial: e.target.value })}>
                       {idle.map((h) => <option key={h.serial.toString()} value={h.serial.toString()}>{serialLabel(h.serial)}, rating {ratingOf(h)}, purse {sats(purseOf(h))}</option>)}
+                    </select>
+                  </label>
+                  <label className="field"><span>Module version</span>
+                    <select className="wallet-input" value={entry.id} onChange={(e) => setForm({ ...form, entryId: e.target.value })}>
+                      {entries.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
                     </select>
                   </label>
                   <label className="field"><span>Stake in sats</span>
@@ -339,8 +353,8 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
                     <input className="wallet-input" inputMode="numeric" placeholder="any" aria-label="Highest rating" value={form.high} onChange={(e) => setForm({ ...form, high: e.target.value })} />
                   </fieldset>
                   <label className="field"><span>Length</span>
-                    <select className="wallet-input" value={form.length} onChange={(e) => setForm({ ...form, length: e.target.value })}>
-                      {LENGTHS.map((s) => <option key={s} value={s}>{hours(s)}</option>)}
+                    <select className="wallet-input" value={length} onChange={(e) => setForm({ ...form, length: Number(e.target.value) })}>
+                      {lengths.map((s) => <option key={s} value={s}>{hours(s)}</option>)}
                     </select>
                   </label>
                   <ItemChoice choices={choices} value={item} onChange={(k) => setForm({ ...form, item: k })} />

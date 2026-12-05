@@ -9,10 +9,10 @@ import { kindId } from "../world/forge.ts";
 import { itemIn } from "../world/graves.ts";
 import { CARRIER, entered } from "../world/kernel.ts";
 import { coinAt, readHero, unitsAt, virtualTx, type Hero } from "../world/ledger.ts";
-import { checkOrder, type PostedOrder } from "../world/orders.ts";
+import { checkOrder, orderEntry, orderRules, type OrderEntry, type PostedOrder } from "../world/orders.ts";
 import { MARGIN, nextStep, type Seen, type Step } from "../world/sessions.ts";
 import type { Signer } from "../world/tx.ts";
-import type { World } from "../world/world.ts";
+import { duelCap, moduleAt, type Derived, type World } from "../world/world.ts";
 import { fightPath, type HeroSide } from "./fight-link.ts";
 import type { Game } from "./game.ts";
 import { winChance } from "./odds.ts";
@@ -36,6 +36,7 @@ export const when = (unix: bigint | number) => new Date(Number(unix) * 1000).toL
 export const blockOf = (h: Hero) => block(bytes(h.sheet.genome), levelOf(h.state.xp as bigint));
 export const ratingOf = (h: Hero, item = 0) => rating(equip(blockOf(h), item));
 export const itemName = (world: World, kind: number) => world.manifest.gear?.kinds[kind - 1]?.name ?? `Item ${kind}`;
+export const fightRule = (entry: OrderEntry) => `Up to ${orderRules(entry).roundCap} rounds, then the judges decide.`;
 
 /** A challenger's terms as a rating range: low and high, little-endian, ahead of its item byte and 23 zero bytes. */
 export function rangeOf(terms: Uint8Array): { low: number; high: number } {
@@ -48,6 +49,14 @@ const termsOf = (roll: RecordData) => bytes(roll.data).subarray(1, 33);
 const raw = (records: readonly RecordData[]) => records.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
 const rollsIn = (pair: Pair) => raw(pair.map((h) => h.roll!));
 const sideOf = (h: Hero): HeroSide => ({ genome: bytes(h.sheet.genome), level: levelOf(h.state.xp as bigint) });
+
+export function fightEntryOf(world: World, pair: Pair): Derived | undefined {
+  const entry = moduleAt(world, bytes(pair[0].state.sessionModule));
+  if (entry?.contract && entry.kind !== "wilds" && moduleAt(world, bytes(pair[1].state.sessionModule)) === entry) return entry;
+}
+
+const sessionCap = (world: World, pair: Pair) =>
+  fightEntryOf(world, pair) && fightRoundCap(world, bytes(pair[0].state.sessionModule));
 
 /** Each side's item as the module applies it: declared and held before the reveal, read from the equipped blocks after it. */
 export function itemsOf(world: World, pair: Pair): [number, number] {
@@ -70,7 +79,9 @@ export function declaredOf(world: World, pair: Pair): [Declared, Declared] {
 export const itemLine = (world: World, d: Declared) => (d.held ? `${itemName(world, d.kind)}, held` : `${itemName(world, d.kind)} declared, no longer held: fights with none`);
 
 /** The fight link for a pair once `sig` is drawn, side A the challenger, each side with its item. */
-export function replayOf(world: World, pair: Pair, sig: Uint8Array, roundCap: number): string {
+export function replayOf(world: World, pair: Pair, sig: Uint8Array): string | undefined {
+  const roundCap = sessionCap(world, pair);
+  if (roundCap === undefined) return undefined;
   const c = challengerOf(pair), items = itemsOf(world, pair);
   const side = (i: 0 | 1) => ({ ...sideOf(pair[i]), item: items[i] });
   return `#${fightPath({ seed: duelSeed(sig, bytes(pair[0].state.sessionId)), a: side(c), b: side((1 - c) as 0 | 1), rounds: roundCap })}`;
@@ -84,16 +95,18 @@ export function setAutoConcede(sid: Uint8Array, on: boolean): void {
   store()?.setItem(autoKey(sid), `${store()?.getItem(autoKey(sid)) ?? ""}${on ? "1" : "0"}`);
 }
 
-const duelProgram = (world: World) => hex.encode(world.duel.pkScript.slice(2));
-
 export const kindOf = (world: World, o: PostedOrder): "duel" | "deathMatch" | undefined => {
-  const m = hex.encode(o.module);
-  if (m === duelProgram(world) && o.death === 0n) return "duel";
-  return m === hex.encode(world.deathMatch.pkScript.slice(2)) && o.death === 1n ? "deathMatch" : undefined;
+  const entry = orderEntry(world, o.module);
+  return entry && o.death === orderRules(entry).death ? entry.kind : undefined;
 };
 
 /** The loser's index in slot order as the module settles a pair once `sig` is drawn: from the records past the reveal, else from the items each side holds. */
-export function decided(world: World, pair: Pair, sig: Uint8Array, roundCap: number): { loser: 0 | 1 } {
+export function decided(world: World, pair: Pair, sig: Uint8Array): { loser: 0 | 1 } | undefined {
+  const roundCap = sessionCap(world, pair);
+  if (roundCap !== undefined) return predict(world, pair, sig, roundCap);
+}
+
+function predict(world: World, pair: Pair, sig: Uint8Array, roundCap: number): { loser: 0 | 1 } {
   const c = challengerOf(pair);
   let rolls = rollsIn(pair);
   if (rolls[0][8] === 0) {
@@ -118,20 +131,20 @@ export function acceptorChance(orderer: Hero, acceptor: Hero, roundCap: number, 
  */
 export async function concession(world: World, seen: Seen, step: Step, now: number, mine: (h: Hero) => boolean, sign: Signer,
   auto: (sid: Uint8Array) => boolean = autoConcede): Promise<Spend[] | "wait" | undefined> {
-  const program = seen.heroes[0] && hex.encode(bytes(seen.heroes[0].state.sessionModule));
-  if (step.fn !== "beacon" || seen.heroes.length !== 2 || program !== duelProgram(world)) return undefined;
+  if (step.fn !== "beacon" || seen.heroes.length !== 2) return undefined;
   const pair = seen.heroes as unknown as Pair;
+  const entry = fightEntryOf(world, pair);
+  if (entry?.kind !== "duel") return undefined;
   const sig = hex.decode((await fetchRound(step.round)).signature);
   if (!verifyBeacon(EVMNET.publicKey, BigInt(step.round), sig)) throw new Error(`round ${step.round} does not verify`);
-  const { loser } = decided(world, pair, sig, fightRoundCap(world, bytes(pair[0].state.sessionModule)));
+  const { loser } = predict(world, pair, sig, duelCap(entry));
   const sid = bytes(pair[0].state.sessionId);
   if (mine(pair[loser]) && auto(sid)) {
     // nextStep asks for the beacon only once a pool coin can lead the step.
-    const script = hex.encode(world.duel.pkScript);
-    const pool = usableDuelCoin(world, seen.pool.filter((c) => c.script === script), pair[0].state.sessionExpiry as bigint);
+    const pool = usableDuelCoin(world, seen.pool.filter((c) => c.script === entry.script), pair[0].state.sessionExpiry as bigint);
     if (!pool) return undefined;
-    const digest = concessionDigest({ worldId: world.worldId, program: world.duel.pkScript.slice(2), sessionId: sid, serial: pair[loser].serial });
-    return [concede(world, pool, pair, loser === 0 ? 1 : 2, await sign(digest))];
+    const digest = concessionDigest({ worldId: world.worldId, program: entry.contract.pkScript.slice(2), sessionId: sid, serial: pair[loser].serial });
+    return [concede(world, pool, pair, loser === 0 ? 1 : 2, await sign(digest), entry.contract)];
   }
   if (mine(pair[1 - loser]!) && now < timeOfRound(step.round, EVMNET) + BEACON_DELAY + GRACE) return "wait";
   const next = nextStep(world, { ...seen, beacon: sig }, now);
@@ -148,12 +161,16 @@ const ORDER_REFUSALS: readonly (readonly [RegExp, string])[] = [
 const orderSentence = (m: string) => ORDER_REFUSALS.find(([re]) => re.test(m))?.[1] ?? "This challenge cannot be played in this world.";
 
 /** The order a posted challenge names once the page's own checks pass, or why it cannot be played. */
-export function challenge(world: World, o: PostedOrder, orderer: Hero | undefined, now: bigint): { order: DuelOrder } | { refused: string } {
-  if (!orderer) return { refused: "The challenger's hero is no longer on the ledger." };
+export function challenge(world: World, o: PostedOrder, orderer: Hero | undefined, now: bigint): { order: DuelOrder; entry: OrderEntry } | { refused: string } {
+  const entry = orderEntry(world, o.module);
+  const refuse = (why: string) => ({ refused: entry ? `${entry.id}: ${why}` : why });
+  if (!entry) return refuse("This challenge is not for a game of this world.");
+  if (entry.status === "closed") return refuse("This module is closed.");
+  if (!orderer) return refuse("The challenger's hero is no longer on the ledger.");
   try {
-    return { order: checkOrder(world, o, orderer, now) };
+    return { order: checkOrder(world, o, orderer, now), entry };
   } catch (e) {
-    return { refused: orderSentence(said(e)) };
+    return refuse(orderSentence(said(e)));
   }
 }
 
@@ -181,27 +198,30 @@ export function openUntil(world: World, hero: Hero, length: number, now: bigint,
 }
 
 /** Why `hero` cannot post these terms now, from the world layer's own checks and errors; undefined when nothing stops it. */
-export async function postRefusal(world: World, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, now: bigint): Promise<string | undefined> {
+export async function postRefusal(world: World, entry: OrderEntry, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, now: bigint): Promise<string | undefined> {
   if (dueForRenewal(world, hero.coin, Number(now))) return RENEW_FIRST;
   try {
-    return entryCheck(hero, (await orderDuel(world, hero, o, sign64)).terms, now);
+    return entryCheck(hero, (await orderDuel(world, entry, hero, o, sign64)).terms, now);
   } catch (e) {
     const m = said(e);
     if (/holds no item of kind/.test(m)) return ITEM_GONE;
     if (/a stake is/.test(m)) return `A stake is 0, or at least ${sats(CARRIER)}.`;
-    if (/a duel lasts/.test(m)) return "A duel lasts 1 to 6 hours.";
+    if (/a duel lasts/.test(m)) {
+      const { minLength, maxLength } = orderRules(entry);
+      return `A duel lasts ${minLength / 3_600} to ${maxLength / 3_600} hours.`;
+    }
     if (/well-formed/.test(m)) return "The lowest rating is above the highest.";
     return /renew/i.test(m) ? RENEW_FIRST : plain("This challenge cannot be posted", e);
   }
 }
 
 /** Why `acceptor` cannot start `order` now, from the world layer's own checks and errors; undefined when nothing stops it. */
-export async function entryRefusal(world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, now: bigint): Promise<string | undefined> {
+export async function entryRefusal(world: World, entry: OrderEntry, order: DuelOrder, orderer: Hero, acceptor: Hero, now: bigint): Promise<string | undefined> {
   if (dueForRenewal(world, acceptor.coin, Number(now))) return RENEW_FIRST;
   const own = entryCheck(acceptor, order.terms, now);
   if (own) return own;
   try {
-    const acceptance = await acceptDuel(world, order, orderer, acceptor, now + 60n, sign64, now);
+    const acceptance = await acceptDuel(world, entry, order, orderer, acceptor, now + 60n, sign64, now);
     engageDuel(world, orderer, acceptor, order, acceptance, now - 2n);
     return undefined;
   } catch (e) {
@@ -260,7 +280,7 @@ export function settledOf(world: World, pair: Pair, mine: Hero, sig?: Uint8Array
     return { how: "fought", pair, stake, loser, runs: stage };
   }
   if (!inBand(termsOf(rolls[c]), pair[1 - c]!, wielded(world, pair, raw(rolls))[1 - c])) return { how: "forfeited", pair, stake, loser: (1 - c) as 0 | 1, runs: 0 };
-  return { how: "conceded", pair, stake, loser: byValue ?? (sig && decided(world, pair, sig, roundCap).loser), runs: 0 };
+  return { how: "conceded", pair, stake, loser: byValue ?? (sig && predict(world, pair, sig, roundCap).loser), runs: 0 };
 }
 
 async function heroesIn(world: World, txid: string): Promise<Hero[]> {
@@ -284,14 +304,18 @@ export async function pairBefore(world: World, hero: Hero): Promise<Pair | undef
   const url = world.manifest.operator;
   if (hero.state.mode !== Mode.IDLE || hero.coin.vout === 0) return undefined;
   const tx = await virtualTx(url, hero.coin.txid);
-  if (hex.encode(tx.getOutput(0).script ?? new Uint8Array(0)) !== hex.encode(world.duel.pkScript)) return undefined;
+  const script = tx.getOutput(0).script;
+  if (!script) return undefined;
+  const entry = moduleAt(world, script.subarray(2));
+  if (!entry?.contract || entry.kind !== "duel" || hex.encode(script) !== entry.script) return undefined;
   // Each input of an ark transaction spends a checkpoint, whose one input is the coin itself; a duel step's hero output k spends input k.
   const from = (await virtualTx(url, hex.encode(tx.getInput(hero.coin.vout).txid!))).getInput(0);
   const before = await heroesIn(world, hex.encode(from.txid!));
   const me = before.find((h) => h.serial === hero.serial);
   const partner = me && before.find((h) => h.serial === me.state.partner);
   if (!me?.roll || !partner?.roll) return undefined;
-  return (me.slot < partner.slot ? [me, partner] : [partner, me]) as Pair;
+  const pair: Pair = me.slot < partner.slot ? [me, partner] : [partner, me];
+  return fightEntryOf(world, pair) === entry ? pair : undefined;
 }
 
 const seenKey = (serial: bigint) => `heroes.duelCoin.${serial}`;

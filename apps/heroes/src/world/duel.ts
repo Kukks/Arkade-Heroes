@@ -12,9 +12,9 @@ import { p2tr } from "./address.ts";
 import { kindId } from "./forge.ts";
 import { CARRIER, MAX_SESSION, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, held, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
-import { checkOrder, postedOf } from "./orders.ts";
+import { checkOrder, orderChecks, orderRules, postedOf, requireOrderEntry } from "./orders.ts";
 import { spend, type Sent, type Signer } from "./tx.ts";
-import { duelCap, moduleAt, type Contract, type World } from "./world.ts";
+import { duelCap, moduleAt, type Contract, type Derived, type World } from "./world.ts";
 
 export { DUEL_LEAD } from "../engine/duel.ts";
 export const CONCEDE = 0x40;
@@ -81,36 +81,41 @@ export interface DuelAcceptance {
   readonly acceptSig: Uint8Array;
 }
 
-const program = (world: World) => world.duel.pkScript.slice(2);
-
-export async function orderDuel(world: World, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, sign: Signer): Promise<DuelOrder> {
-  if (!Number.isSafeInteger(o.length) || o.length < MIN_LENGTH || o.length > MAX_DUEL) throw new RangeError(`a duel lasts ${MIN_LENGTH}..${MAX_DUEL} s`);
-  // A stake below the dust limit could never be paid out, so no step would settle the duel.
-  if (o.stake < 0n || (o.stake > 0n && o.stake < CARRIER)) throw new RangeError(`a stake is 0 or at least ${CARRIER} sats`);
-  checkEntryLife(world, orderer, o.expiry + BigInt(o.length));
-  checkItem(world, orderer, o.item ?? 0);
-  const terms = { module: program(world), stake: o.stake, death: 0n, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high, o.item) };
-  const nonce = (orderer.state.sessionNonce as bigint) + 1n;
-  const digest = orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce, expiry: o.expiry });
-  return { terms, nonce, expiry: o.expiry, digest, orderSig: await sign(digest) };
+export async function orderDuel(world: World, chosen: Derived, orderer: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, sign: Signer): Promise<DuelOrder> {
+  const entry = requireOrderEntry(world, chosen, "duel", "post");
+  const order = orderChecks(entry, () => {
+    const { program, death, minLength, maxLength } = orderRules(entry);
+    if (!Number.isSafeInteger(o.length) || o.length < minLength || o.length > maxLength) throw new RangeError(`a duel lasts ${minLength}..${maxLength} s`);
+    // A stake below the dust limit could never be paid out, so no step would settle the duel.
+    if (o.stake < 0n || (o.stake > 0n && o.stake < CARRIER)) throw new RangeError(`a stake is 0 or at least ${CARRIER} sats`);
+    checkEntryLife(world, orderer, o.expiry + BigInt(o.length));
+    checkItem(world, orderer, o.item ?? 0);
+    const terms = { module: program, stake: o.stake, death, energy: 0n, length: BigInt(o.length), terms: duelTerms(o.low, o.high, o.item) };
+    const nonce = (orderer.state.sessionNonce as bigint) + 1n;
+    const digest = orderDigest({ ...terms, worldId: world.worldId, serial: orderer.serial, epoch: orderer.state.epoch as bigint, nonce, expiry: o.expiry });
+    return { terms, nonce, expiry: o.expiry, digest };
+  });
+  return { ...order, orderSig: await sign(order.digest) };
 }
 
-export async function acceptDuel(world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000)), item = 0): Promise<DuelAcceptance> {
-  const t = order.terms;
-  // checkOrder takes any module of the world, and a death match is accepted only through acceptDeathMatch.
-  if (hex.encode(t.module) !== hex.encode(program(world)) || t.death !== 0n) throw new Error("not a duel of this world");
-  // `order.digest` is the orderer's word; the acceptance commits to the digest checkOrder rebuilds from the terms.
-  const od = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
-  checkItem(world, acceptor, item);
-  // An acceptor outside the band could only forfeit its stake.
-  if (!inBand(t.terms, acceptor, item)) throw new Error("the acceptor is outside the challenger's band");
-  const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
-  for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + t.length);
+export async function acceptDuel(world: World, chosen: Derived, order: DuelOrder, orderer: Hero, acceptor: Hero, acceptNotAfter: bigint, sign: Signer, now = BigInt(Math.floor(Date.now() / 1000)), item = 0): Promise<DuelAcceptance> {
+  const entry = requireOrderEntry(world, chosen, "duel", "accept");
   const acceptTerms = new Uint8Array(32);
   acceptTerms[0] = item;
-  const digest = acceptDigest({
-    worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: od,
-    acceptTerms, ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter,
+  const digest = orderChecks(entry, () => {
+    const t = order.terms;
+    if (moduleAt(world, t.module) !== entry || t.death !== 0n) throw new Error("not a duel of this world for this version");
+    // `order.digest` is the orderer's word; the acceptance commits to the digest checkOrder rebuilds from the terms.
+    const od = checkOrder(world, postedOf(order, orderer), orderer, now).digest;
+    checkItem(world, acceptor, item);
+    // An acceptor outside the band could only forfeit its stake.
+    if (!inBand(t.terms, acceptor, item)) throw new Error("the acceptor is outside the challenger's band");
+    const latest = order.expiry < acceptNotAfter ? order.expiry : acceptNotAfter;
+    for (const h of [acceptor, orderer]) checkEntryLife(world, h, latest + t.length);
+    return acceptDigest({
+      worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: od,
+      acceptTerms, ordererSheet: orderer.sheet, ordererState: orderer.state, acceptNotAfter,
+    });
   });
   return { acceptTerms, acceptNotAfter, acceptSig: await sign(digest) };
 }
@@ -197,8 +202,8 @@ function settled(world: World, contract: Contract, pool: Coin, heroes: Pair, fn:
 }
 
 /** `who` is the conceding hero's input, 1 or 2; `sig` is its owner's over `concessionDigest`. */
-export const concede = (world: World, pool: Coin, heroes: Pair, who: 1 | 2, sig: Uint8Array): Spend =>
-  settled(world, world.duel, pool, heroes, "concede", [...slots(heroes), BigInt(who), sig], who === 1 ? 0 : 1);
+export const concede = (world: World, pool: Coin, heroes: Pair, who: 1 | 2, sig: Uint8Array, contract = world.duel): Spend =>
+  settled(world, contract, pool, heroes, "concede", [...slots(heroes), BigInt(who), sig], who === 1 ? 0 : 1);
 
 export const forfeit = (world: World, pool: Coin, heroes: Pair, contract = world.duel): Spend =>
   settled(world, contract, pool, heroes, "forfeit", slots(heroes), challengerOf(heroes) === 0 ? 1 : 0);

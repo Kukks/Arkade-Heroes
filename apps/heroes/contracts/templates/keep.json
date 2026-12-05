@@ -1,0 +1,99 @@
+{
+  "format": "template/v1",
+  "type": "proof",
+  "variables": {
+    "hero_asset_txid": "bytes32",
+    "hero_asset_gidx": "int",
+    "world_id": "bytes32",
+    "beacon_key": "bytes",
+    "serial": "bytes32",
+    "engage_hash": "bytes32",
+    "renew_window": "int",
+    "seq_asset_txid": "bytes32",
+    "seq_asset_gidx": "int",
+    "breed_hash": "bytes32",
+    "bid_pre": "bytes",
+    "bid_mid": "bytes",
+    "bid_tail": "bytes",
+    "bid_suf": "bytes",
+    "not_after": "int",
+    "sig": "bytes"
+  },
+  "inputs": [
+    {
+      "name": "hero",
+      "contract": {
+        "definition": {
+          "artifact": "61647e712df2f312f38bba5c98aee87912429ecf3fdb5a4483df44170268ef12"
+        },
+        "arguments": {
+          "heroAsset.txid": "<hero_asset_txid>",
+          "heroAsset.gidx": "<hero_asset_gidx>",
+          "worldId": "<world_id>",
+          "beaconKey": "<beacon_key>",
+          "serial": "<serial>",
+          "engageHash": "<engage_hash>",
+          "renewWindow": "<renew_window>",
+          "seqAsset.txid": "<seq_asset_txid>",
+          "seqAsset.gidx": "<seq_asset_gidx>",
+          "breedHash": "<breed_hash>",
+          "bidPre": "<bid_pre>",
+          "bidMid": "<bid_mid>",
+          "bidTail": "<bid_tail>",
+          "bidSuf": "<bid_suf>"
+        }
+      },
+      "spend": {
+        "function": "keep",
+        "leaf": "keep",
+        "arguments": [
+          "<sig>",
+          "<not_after>"
+        ]
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "renewed",
+      "value": {
+        "from": "hero"
+      },
+      "locking": {
+        "from": "hero"
+      },
+      "assets": [
+        {
+          "from": "hero"
+        }
+      ]
+    }
+  ],
+  "packets": {
+    "unmatched": "drop",
+    "rules": [
+      {
+        "type": 72,
+        "action": "emit",
+        "from": "hero",
+        "data": "$(72 OP_PUSHCURRENTINPUTINDEX OP_INSPECTINPUTPACKET OP_VERIFY <serial> 8 OP_LEFT OP_OVER OP_SIZE OP_NIP 122 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 0 122 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_OVER OP_SIZE OP_NIP 244 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 122 122 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_OVER OP_SIZE OP_NIP 366 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 244 122 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_OVER OP_SIZE OP_NIP 488 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 366 122 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_0 OP_VERIFY OP_ENDIF OP_ENDIF OP_ENDIF OP_ENDIF)"
+      },
+      {
+        "type": 73,
+        "action": "emit",
+        "from": "hero",
+        "data": "$(73 OP_PUSHCURRENTINPUTINDEX OP_INSPECTINPUTPACKET OP_VERIFY <serial> 8 OP_LEFT OP_OVER OP_SIZE OP_NIP 111 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 0 111 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_OVER OP_SIZE OP_NIP 222 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 111 111 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_OVER OP_SIZE OP_NIP 333 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 222 111 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_OVER OP_SIZE OP_NIP 444 OP_GREATERTHANOREQUAL OP_VERIFY OP_OVER 333 111 OP_SUBSTR OP_DUP 8 OP_LEFT 2 OP_PICK OP_EQUAL OP_IF OP_ROT OP_DROP OP_NIP OP_ELSE OP_DROP OP_0 OP_VERIFY OP_ENDIF OP_ENDIF OP_ENDIF OP_ENDIF)"
+      }
+    ]
+  },
+  "delegation": {
+    "sealed": [
+      "sig"
+    ],
+    "schedule": {
+      "hero": {
+        "before_expiry_seconds": "<renew_window>"
+      }
+    }
+  }
+}

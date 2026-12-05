@@ -15,7 +15,7 @@ struct Rec {
 // sessionNonce 27, mode 31 (0 idle, 1 egg, 2 in a session), modeRound 32, session fields 40.
 // Roll, packet 74, 96 B: serial 0. A coin's records are the ones that start with its HERO amount.
 // `bidPre`, `bidMid`, `bidTail` and `bidSuf` are BuyOffer.buy's script either side of the buyer's program, key and bid.
-contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial, bytes32 engageHash, int renewWindow, AssetId seqAsset, bytes32 breedHash,
+contract Hero(AssetId heroAsset, bytes32 worldId, bytes beaconKey, bytes32 serial, bytes32 engageHash, int renewWindow, AssetId seqAsset, bytes32 breedHash,
   bytes bidPre, bytes bidMid, bytes bidTail, bytes bidSuf) {
   const int BASE = 4294967296;
   const int COMMON = 52;
@@ -32,6 +32,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
   const int ENTER = 16;
   const int ORDER = 17;
   const int ACCEPT = 18;
+  const int KEEP = 21;
   const int ENTRY_SLACK = 30;
   const int MAX_SESSION = 21600;
   const int ENERGY_RATE = 360;
@@ -105,7 +106,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     Rec h = hero(0, slot);
     require(substr(h.state, 31, 1) == 0x01, "an egg");
     require(right(h.sheet, 18) == int2bytes(0, 18), "first generation");
-    Drand.verify(beacon, bytes2uint(substr(h.state, 32, 8)), sig);
+    Drand.verifyKey(beaconKey, bytes2uint(substr(h.state, 32, 8)), sig);
     bytes seed = sha256(sig + h.mine);
     bytes genome = "";
     for (i) in 0..32 {
@@ -654,7 +655,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     require(tx.inputs[0].packet.has(74), "a roll record");
     bytes r = one(tx.inputs[0].packet(74), 96, h.mine);
     require(substr(r, 8, 1) == 0x00, "roll at stage 0");
-    Drand.verify(beacon, bytes2uint(substr(h.state, 32, 8)), sig);
+    Drand.verifyKey(beaconKey, bytes2uint(substr(h.state, 32, 8)), sig);
     bytes32 genome = Genetics.mix(sha256(sig + h.mine), bytes32(substr(r, 10, 32)), bytes32(substr(r, 42, 32)), g, substr(r, 9, 1) == 0x01);
     require(this.tunnel(0), "hero continues");
     require(tx.packet(72) == left(h.sheet, 72) + genome + right(h.sheet, 18), "sheet");
@@ -698,13 +699,12 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     }
   }
 
-  function renew(signature sig) {
+  private function renewal(bool carryRoll) Rec {
     requireRenewal(renewWindow);
     int me = this.activeInputIndex;
     bytes mine = mineOf(me);
     bytes sheet = one(tx.inputs[me].packet(72), 122, mine);
     bytes state = one(tx.inputs[me].packet(73), 111, mine);
-    require(checkSig(sig, substr(sheet, 8, 32)), "owner");
     require(substr(state, 31, 1) != 0x02, "not in a session");
     require(one(tx.packet(72), 122, mine) == sheet, "sheet kept");
     require(substr(tx.packet(72), (me - 1) * 122, 122) == sheet, "sheet at my output's position");
@@ -718,7 +718,26 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     if (tx.packet.has(74)) {
       rollOut = find(tx.packet(74), 96, mine);
     }
-    require(rollIn == rollOut, "roll kept");
+    if (carryRoll) {
+      require(rollIn == rollOut, "roll kept");
+    } else {
+      require(rollIn == "" || substr(rollIn, 8, 1) != 0x00, "no stage-0 roll");
+      require(rollOut == "", "no output roll");
+    }
+    return Rec { mine: mine, sheet: sheet, state: state };
+  }
+
+  function renew(signature sig) {
+    Rec h = renewal(true);
+    require(checkSig(sig, substr(h.sheet, 8, 32)), "owner");
+  }
+
+  @allow(unsigned-spend-path, "the owner's consent is checked from the stack")
+  function keep(bytes sig, int notAfter) {
+    Rec h = renewal(false);
+    require(!checkTime(notAfter), "consent not expired");
+    bytes32 digest = Auth.actionDigest(worldId + int2bytes(KEEP, 1) + h.mine + substr(h.state, 25, 2) + unsigned(notAfter, 5));
+    require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner consented");
   }
 
   @allow(unsigned-spend-path, "only answers get-pending-tx")

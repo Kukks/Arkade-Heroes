@@ -139,6 +139,7 @@ async function operator(t: TestContext) {
   const submitted: { tx: Transaction; spent: string[] }[] = [];
   const intents: Transaction[] = [];
   const unexpected: string[] = [];
+  const moduleScripts = new Set(manifest.modules?.map((entry) => entry.script));
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     const reply = async (kind: string, body: () => unknown) => {
@@ -161,7 +162,10 @@ async function operator(t: TestContext) {
       const wire = (c: Vtxo) => ({ createdAt: "0", expiresAt: null, isPreconfirmed: true, isSwept: false, isUnrolled: false, commitmentTxids: [], ...c, isSpent: c.isSpent === true });
       if (outpoints.length) return reply("outpoint", () => ({ vtxos: coins.filter((c) => outpoints.includes(`${c.outpoint.txid}:${c.outpoint.vout}`)).map(wire) }));
       if (scripts.length && q.get("pendingOnly") === "true") return reply("item pending", () => ({ vtxos: itemPending.filter((c) => scripts.includes(c.script)) }));
-      if (scripts.length) return reply("offers", () => ({ vtxos: coins.filter((c) => scripts.includes(c.script) && spendable(c)) }));
+      if (scripts.length) {
+        const kind = q.has("renewableOnly") && scripts.every((script) => moduleScripts.has(script)) ? "module pools" : "offers";
+        return reply(kind, () => ({ vtxos: coins.filter((c) => scripts.includes(c.script) && spendable(c)) }));
+      }
       if (assetId && q.get("pendingOnly") === "true") return reply("pending", () => ({ vtxos: assetId === world.assets.heroCtrl ? ctrlPending : [] }));
       if (assetId && q.get("renewableOnly") === "true") {
         return reply("live", () => ({ vtxos: coins.filter((c) => !c.isSpent && !c.isUnrolled && c.assets?.some((a) => a.assetId === assetId)).map(wire) }));

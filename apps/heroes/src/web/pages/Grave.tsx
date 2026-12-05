@@ -15,6 +15,7 @@ export const isDead = (f: Fate | undefined): f is Extract<Fate, { kind: "buried"
 /** The variation selector keeps ✖ a text glyph wherever a platform would draw it as an emoji. */
 export const GoneMark = () => <span className="gone-mark" aria-hidden="true">{"✖︎"}</span>;
 export const APART = { lapsed: "Expired: its coin passed its expiry without a renewal.", frozen: "Its coin can no longer be spent." } as const;
+export const MOVED = "Moved to another world.";
 
 const heroLink = (serial: bigint) => <a className="mono" href={`#/hero/${serial}`}>{serialLabel(serial)}</a>;
 /** The death match pays the loser's owner program exactly the floor its records hold, V − S, never its coin's value. */
@@ -70,7 +71,7 @@ export function Grave({ serial }: { serial: bigint }) {
               <p><a href={`#${fightPath(fate.fight)}`}>Replay the fight</a></p>
             </>
           ) : fate.kind === "retired" ? <p className="cause">Retired</p>
-            : <p className="status-line"><span className="dot info" />{APART[fate.kind]}</p>}
+            : <p className="status-line"><span className="dot info" />{fate.kind === "moved" ? MOVED : APART[fate.kind]}</p>}
           <h2 className="lineage">Lineage</h2>
           <div className="kv">
             <div><span>Generation</span><b className="mono">{generation}</b></div>

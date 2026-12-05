@@ -25,15 +25,15 @@ export function ArenaDeath({ route }: { route: string }) {
   const accept = async (s: Accept, sign: Signer) => {
     if (BigInt(nowSeconds()) >= s.acceptNotAfter) {
       setSheet(null);
-      return say(s.row.text, "bad", "This sheet was open for more than a minute, so its signature could no longer start the death match. Accept again.");
+      return say(s.row.text, "bad", `${s.row.entry.id}: This sheet was open for more than a minute, so its signature could no longer start the death match. Accept again.`);
     }
-    const acceptance = await acceptDeathMatch(world, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()), s.item);
+    const acceptance = await acceptDeathMatch(world, s.row.entry, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()), s.item);
     void engageInBackground(game, engageDeathMatch(world, s.orderer, s.acceptor, s.row.order, acceptance, BigInt(nowSeconds() - 2)), s.orderer, s.acceptor);
     go(`/hero/${s.acceptor.serial}`);
   };
 
   const post = async (s: Post, sign: Signer) => {
-    await arena.publish(await orderDeathMatch(world, s.hero, s, sign), s.hero);
+    await arena.publish(await orderDeathMatch(world, s.entry, s.hero, s, sign), s.hero);
     setSheet(null);
   };
 
@@ -53,7 +53,7 @@ export function ArenaDeath({ route }: { route: string }) {
         const n = serialLabel(sheet.hero.serial);
         const who = sheet.low === ANY.low && sheet.high === ANY.high ? "Anyone" : `Anyone whose hero rates ${sheet.low}–${sheet.high}`;
         return (
-          <SignSheet action="Post a death match for" serial={sheet.hero.serial} expected={sheet.expected} failed="The death match was not posted" danger
+          <SignSheet action="Post a death match for" serial={sheet.hero.serial} expected={sheet.expected} entry={sheet.entry} failed={`${sheet.entry.id}: The death match was not posted`} danger
             lines={[
               `${who} can start this death match with ${n} until ${when(sheet.expiry)}, until ${n} enters any session, or until you withdraw.`,
               ...declares(world, n, sheet.item),
@@ -66,7 +66,7 @@ export function ArenaDeath({ route }: { route: string }) {
         const k = serialLabel(sheet.acceptor.serial), n = serialLabel(sheet.orderer.serial), p = sheet.row.posted;
         const latest = p.expiry < sheet.acceptNotAfter ? p.expiry : sheet.acceptNotAfter;
         return (
-          <SignSheet action="Accept the death match with" serial={sheet.acceptor.serial} expected={sheet.expected} failed="The death match did not start" danger
+          <SignSheet action="Accept the death match with" serial={sheet.acceptor.serial} expected={sheet.expected} entry={sheet.row.entry} failed={`${sheet.row.entry.id}: The death match did not start`} danger
             lines={[
               ...opponentLines(n, k, sheet),
               ...declares(world, k, sheet.item),

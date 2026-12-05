@@ -12,9 +12,9 @@ import { block, fight, levelOf } from "../engine/fight.ts";
 import { p2tr } from "./address.ts";
 import { ran, type Pair } from "./duel.ts";
 import { HISTORY_READS, fateOf, historyOf, type History } from "./graves.ts";
-import { BASE, eggSheet, eggState } from "./kernel.ts";
+import { BASE, eggSheet, eggState, serialOf } from "./kernel.ts";
 import { unitsAt } from "./ledger.ts";
-import { instantiate, type Contract, type Deps } from "./world.ts";
+import { assetArg, functionHash, instantiate, type Contract, type Deps } from "./world.ts";
 
 const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
 const deps: Deps = {
@@ -90,8 +90,9 @@ const listed = (r: Row) => {
 };
 
 /** The indexer lists `rows` and serves their transactions; the result fills with the ids of the transactions read. */
-function serve(t: TestContext, rows: readonly Row[]): string[] {
+function serve(t: TestContext, rows: readonly Row[], extra: readonly Transaction[] = []): string[] {
   const txs = new Map(rows.flatMap((r) => (r.spentBy ? [r.tx, r.spentBy] : [r.tx])).map((tx) => [tx.id, tx]));
+  for (const tx of extra) txs.set(tx.id, tx);
   const read: string[] = [], asked = new Map<string, number>();
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const u = new URL(input), id = u.pathname.split("/virtualTx/")[1];
@@ -115,6 +116,37 @@ test("a hero whose last coin retire spent is retired, at that transaction's time
   serve(t, [{ tx: born, spentBy: retire }, { tx: retire, createdAt: DIED }]);
   const fate = await fateOf(world, S);
   assert.deepEqual(fate && { ...fate, last: fate.last.serial }, { kind: "retired", txid: retire.id, at: DIED, last: S });
+});
+
+test("a hero retired into a destination lane's immigrate is recorded as moved", async (t) => {
+  const lane = world.manifest.lanes[0]!, serial = serialOf(lane.id, 21n), retiring = world.hero(serial);
+  const destination = await instantiate({ ...world.manifest, genesis: "42".repeat(32), lanes: [{ ...lane, id: 4n }] }, deps);
+  const baseLane = destination.lane(4n), source = assetArg(world.assets.hero), born = keeps(serial), checkpoint = new Transaction();
+  const receiving = destination.client.contract(baseLane.program, {
+    ...baseLane.args, "srcHero.txid": source.txid, "srcHero.gidx": source.gidx, srcRetire: functionHash(retiring, "retire"),
+    srcFloor: serialOf(lane.id, 0n), srcCeil: serialOf(lane.id, lane.seqSupply - 1n),
+  });
+  checkpoint.addInput({ txid: hex.decode(born.id), index: 0 });
+  checkpoint.addOutput({ script: retiring.pkScript, amount: 330n });
+  const move = new Transaction();
+  move.addInput({ txid: new Uint8Array(32).fill(9), index: inputs++ });
+  move.addInput({ txid: hex.decode(checkpoint.id), index: 0 });
+  move.addOutput({ script: receiving.pkScript, amount: 330n });
+  move.addOutput({ script: destination.heroScript(serial), amount: 330n });
+  move.addOutput(Extension.create([
+    asset.Packet.create([
+      asset.AssetGroup.create(asset.AssetId.fromString(world.assets.hero), null, [asset.AssetInput.create(1, serial)], [], []),
+      asset.AssetGroup.create(asset.AssetId.fromString(destination.assets.hero), null, [], [asset.AssetOutput.create(1, serial)], []),
+    ]),
+    packet(Sheet.type, encode(Sheet, eggSheet(serial, owner, key))),
+    packet(State.type, encode(State, { ...eggState(serial, 1n), mode: Mode.IDLE })),
+    EmulatorPacket.create(([[receiving, "immigrate"], [retiring, "retire"]] as const).map(([contract, name], vin) => ({
+      vin, script: contract.vtxoScript.functionByName(name)!.arkadeScript!, witness: new Uint8Array(0),
+    }))),
+  ]).txOut());
+  serve(t, [{ tx: born, spentBy: move }, { tx: move, createdAt: DIED }], [checkpoint]);
+  const fate = await fateOf(world, serial);
+  assert.deepEqual(fate && { ...fate, last: fate.last.serial }, { kind: "moved", txid: move.id, at: DIED, last: serial });
 });
 
 test("a fate read before the indexer lists the ending transaction's outputs still has that transaction's time", async (t) => {

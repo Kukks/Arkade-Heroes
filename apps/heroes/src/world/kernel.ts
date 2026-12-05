@@ -25,7 +25,7 @@ export const ENERGY_RATE = 360n;
 export const ENERGY_CAP = 100n;
 export const XP_PER_ENERGY = 10n;
 export const BAG_KINDS = 6;
-export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, STASH: 6, UNSTASH: 7, ATTEST: 8, RETIRE: 9, BUY: 10, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14 } as const;
+export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, STASH: 6, UNSTASH: 7, ATTEST: 8, RETIRE: 9, BUY: 10, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14, KEEP: 0x15 } as const;
 
 const zero = (n: number) => new Uint8Array(n);
 const emptySession = () => ({
@@ -92,6 +92,13 @@ const sessionParams = (s: SessionTerms) => [
 interface ActionTarget {
   readonly worldId: Uint8Array;
   readonly serial: bigint;
+}
+
+export function keepDigest(s: ActionTarget & { epoch: bigint; notAfter: bigint }): Uint8Array {
+  return actionDigest({
+    worldId: s.worldId, action: Action.KEEP, serial: s.serial, counter: { size: 2, value: s.epoch },
+    params: [{ size: 5, value: s.notAfter }],
+  });
 }
 
 export function enterDigest(s: SessionTerms & ActionTarget & { seq: bigint; notAfter: bigint }): Uint8Array {
