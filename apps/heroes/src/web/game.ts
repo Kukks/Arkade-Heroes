@@ -6,7 +6,7 @@ import { Mode } from "@arkade/packet-state";
 import {
   cancelOffer, dueForRenewal, hatch, laneNearFloor, nextRound, offerFunding, offerNearFloor, renewHero, summon, transfer, transferDigest, type Spend,
 } from "../world/actions.ts";
-import type { ClosedLanes } from "../world/audit.ts";
+import { isStray, liveCheck, type ClosedLanes, type Live } from "../world/audit.ts";
 import type { Destination } from "../world/card.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coin, coinAt, coinsAt, heroesOf, laneCoin, type Coin, type Hero } from "../world/ledger.ts";
@@ -17,7 +17,7 @@ import type { Lane } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 import { OfferRegistration } from "./coordination.ts";
 import { concession } from "./duels.ts";
-import { plain } from "./plain.ts";
+import { plain, startupReason } from "./plain.ts";
 import type { Player } from "./wallet.ts";
 
 export interface Snapshot {
@@ -32,6 +32,8 @@ export interface Snapshot {
   readonly unlisted: readonly string[];
   /** Why a hero's hatch or renewal last failed, by serial. */
   readonly problems: ReadonlyMap<bigint, string>;
+  /** The audit's sentence once two refreshes running found a control unit out of place; nothing that pays the world goes out until a live check passes. */
+  readonly halted: string | null;
 }
 
 export const POLL_MS = 3_000;
@@ -53,10 +55,9 @@ const bySerial = (a: Hero, b: Hero) => (a.serial < b.serial ? -1 : 1);
 
 /** Everything the player has in flight is read back from the ledger on each tick and finished from there. */
 export class Game {
-  /** The first lane not closed, which the page summons on; none when every lane is closed. */
-  readonly lane: Lane | undefined;
-  readonly cost: bigint | undefined;
-  private snap: Snapshot = { heroes: [], offers: [], balance: null, recoverable: 0, loaded: false, refreshError: null, unlisted: [], problems: new Map() };
+  private live: Live;
+  private strays = 0;
+  private snap: Snapshot = { heroes: [], offers: [], balance: null, recoverable: 0, loaded: false, refreshError: null, unlisted: [], problems: new Map(), halted: null };
   private readonly listeners = new Set<() => void>();
   private readonly tries = new Map<string, number>();
   private readonly renewing = new Set<string>();
@@ -72,13 +73,20 @@ export class Game {
   private ticking: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(readonly world: World, readonly player: Player, readonly dest: Destination, private readonly server: Promise<boolean>, readonly closed: ClosedLanes = new Set()) {
-    const [first] = world.manifest.lanes;
-    if (!first) throw new Error("the world has no lane");
-    this.lane = world.manifest.lanes.find((l) => !closed.has(l.id));
-    this.cost = this.lane ? this.lane.price + CARRIER : undefined;
-    this.registration = new OfferRegistration(server, dest, (this.lane ?? first).id);
+  constructor(readonly world: World, readonly player: Player, readonly dest: Destination, private readonly server: Promise<boolean>,
+    live: Live = { closed: new Set(), closedForge: new Set(), seen: [] }) {
+    if (!world.manifest.lanes.length) throw new Error("the world has no lane");
+    this.live = live;
+    this.registration = new OfferRegistration(server, dest);
   }
+
+  /** The lanes the latest live check found closed. */
+  get closed(): ClosedLanes { return this.live.closed; }
+  /** The Forge coins (`txid:vout`) the latest live check found closed for forging. */
+  get closedForge(): ReadonlySet<string> { return this.live.closedForge; }
+  /** The first lane not closed, which the page summons on; none when every lane is closed or the page is halted. */
+  get lane(): Lane | undefined { return this.snap.halted ? undefined : this.world.manifest.lanes.find((l) => !this.live.closed.has(l.id)); }
+  get cost(): bigint | undefined { return this.lane && this.lane.price + CARRIER; }
 
   get snapshot() { return this.snap; }
   subscribe = (fn: () => void) => {
@@ -100,14 +108,23 @@ export class Game {
   }
 
   /** An offer the lane can take: exactly price + carrier, not too near expiry, not given up on. */
-  summonable = (c: Coin) => BigInt(c.value) === this.cost && !offerNearFloor(c, nowSeconds()) && !this.registration.tooNear(outpoint(c)) && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
+  summonable = (c: Coin) => BigInt(c.value) === this.cost && !offerNearFloor(c, nowSeconds()) && !this.registration.tooNear(outpoint(c))
+    && this.registration.closedLane(outpoint(c)) !== this.lane?.id && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
 
   offerAcknowledged = (offer: Coin) =>
     BigInt(offer.value) === this.cost && !offerNearFloor(offer, nowSeconds()) && this.registration.acknowledged(outpoint(offer));
 
-  /** What to tell the player about an offer no summon will take for its age; null otherwise. */
-  offerNotice = (offer: Coin): string | null =>
-    (BigInt(offer.value) === this.cost && (offerNearFloor(offer, nowSeconds()) || this.registration.tooNear(outpoint(offer))) ? STALE_OFFER : null);
+  /** What to tell the player about an offer no summon will take, for its lane or its age; null otherwise. */
+  offerNotice = (offer: Coin): string | null => {
+    const refused = this.registration.closedLane(outpoint(offer));
+    const shut = (l: Lane) => this.live.closed.has(l.id) || l.id === refused;
+    // A server summons an offer on any open lane of its price, so it is given up on only when every such lane is closed.
+    const its = this.world.manifest.lanes.filter((l) => l.price + CARRIER === BigInt(offer.value) || l.id === refused);
+    if (its.length && its.every(shut)) {
+      return this.world.manifest.lanes.every(shut) ? NO_LANE : `The ${its[0]!.price.toLocaleString("en-US")} sat lane is closed and no open lane takes this payment, so take your sats back.`;
+    }
+    return BigInt(offer.value) === this.cost && (offerNearFloor(offer, nowSeconds()) || this.registration.tooNear(outpoint(offer))) ? STALE_OFFER : null;
+  };
 
   /** A payment or a summon is under way, so the page offers no second payment. */
   inFlight = (s: Snapshot) => s.unlisted.length > 0 || s.heroes.some(isEgg) || s.offers.some((c) => this.summonable(c) || this.offerAcknowledged(c));
@@ -116,7 +133,8 @@ export class Game {
     new Map([...this.hatchProblems, ...this.sessionProblems, ...[...this.renewals].map(([serial, r]) => [serial, r.problem] as const)]);
 
   private async registerOffer(offer: Coin) {
-    if (!offer.isSpent && await this.registration.register(outpoint(offer))) this.set({});
+    const lane = this.lane;
+    if (lane && !offer.isSpent && await this.registration.register(outpoint(offer), lane.id)) this.set({});
   }
 
   private async inputsClaimed(inputs: readonly Pick<Coin, "txid" | "vout">[]) {
@@ -138,6 +156,7 @@ export class Game {
         this.readHeroes(),
         coinsAt(url, [offerScript]),
         this.player.wallet.getBalance(),
+        this.check(),
       ]);
       // The indexer can list neither a spent hero coin nor the coin it moved to for a moment: a hero one read lacks is shown for that read, and nothing acts on it.
       this.read = heroes.sort(bySerial);
@@ -157,6 +176,17 @@ export class Game {
     } catch (e) {
       this.set({ refreshError: plain("Could not refresh", e) });
       return false;
+    }
+  }
+
+  /** The live check: a unit it cannot locate, mid-spend or unread, changes nothing; one out of place on two checks running halts the page until a check passes. */
+  private async check() {
+    try {
+      this.live = await liveCheck(this.world, this.live.seen);
+      this.strays = 0;
+      if (this.snap.halted) this.set({ halted: null });
+    } catch (e) {
+      if (isStray(e) && ++this.strays >= 2 && !this.snap.halted) this.set({ halted: startupReason(e) });
     }
   }
 

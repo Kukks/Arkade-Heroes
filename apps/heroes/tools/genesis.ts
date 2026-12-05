@@ -38,7 +38,7 @@ const info = await deps.operator.getInfo();
 if (info.network !== "regtest") throw new Error(`refusing a ${info.network} operator: genesis funds itself from regtest notes`);
 
 const wallet = await fundedWallet(stack, 20_000 + stock.coins * Number(stock.sats));
-const walletScript = ArkAddress.decode(await wallet.getAddress()).pkScript;
+const walletScript = ArkAddress.decode(await wallet.getOwnAddress()).pkScript;
 const publisher = schnorr.utils.randomSecretKey();
 const manifest = await createWorld(deps, {
   operator: stack.arkdUrl,

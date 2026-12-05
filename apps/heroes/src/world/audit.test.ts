@@ -4,7 +4,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
 import { CSVMultisigTapscript, Extension, Transaction, asset } from "@arkade-os/sdk";
 import { p2tr } from "./address.ts";
-import { audit } from "./audit.ts";
+import { audit, isStray, liveCheck } from "./audit.ts";
 import { CATALOG, planManifest, type LanePlan } from "./genesis.ts";
 import { LANE_STRIDE } from "./kernel.ts";
 import { connect, forgeContract, openWorld, programsOf, type Deps, type World } from "./world.ts";
@@ -106,29 +106,43 @@ const unspendable: Row = { isUnrolled: true };
 const forgeRow = (f: Fixture, vout: number, more: object = {}) =>
   row(f.gear!.id, vout, f.world.manifest.gear!.script, { amount: "330", assets: [{ assetId: f.world.manifest.gear!.ctrl, amount: "1" }], ...more });
 
-/** Serves the transactions; its rows report vault v spent by binds[v] to lane v, whatever the transactions say, lane v's coin with `flags[v]`, `more` beside them, and `forges` as the GEAR_CTRL holders. */
-function serve(t: TestContext, f: Fixture, binds: readonly Bind[], o: { flags?: readonly Row[]; more?: readonly Row[]; forges?: readonly Row[] } = {}) {
+type Listed = Row & { readonly outpoint: { readonly txid: string; readonly vout: number }; readonly script: string; readonly assets?: readonly { readonly assetId: string }[] };
+const at = (r: Row) => `${(r as Listed).outpoint.txid}:${(r as Listed).outpoint.vout}`;
+/** `n` spent coins that once held one unit of `assetId` at `script`. */
+const history = (n: number, assetId: string, script: string, tag: string): Row[] =>
+  Array.from({ length: n }, (_, i) => row(i.toString(16).padStart(62, "0") + tag, 0, script, { isSpent: true, assets: [{ assetId, amount: "1" }] }));
+
+/**
+ * Serves the transactions; its rows report vault v spent by binds[v] to lane v, whatever the transactions say, lane v's coin with `flags[v]`, `more` beside them,
+ * `forges` as the GEAR_CTRL holders, and `spent` spent coins of each control asset. `rows` counts the rows it answers listings with.
+ */
+function serve(t: TestContext, f: Fixture, binds: readonly Bind[], o: { flags?: readonly Row[]; more?: readonly Row[]; forges?: readonly Row[]; spent?: number } = {}) {
   const forges = o.forges ?? (f.gear ? [forgeRow(f, 0), forgeRow(f, 1)] : []);
   const txs = new Map([f.tx, f.trophy, ...(f.gear ? [f.gear] : []), ...binds.flatMap((b) => [b.checkpoint, b.tx])].map((tx) => [tx.id, tx]));
   const lane = (v: number) => row(binds[v]!.tx.id, 0, f.world.manifest.lanes[v]!.script, { ...ctrl(f), ...o.flags?.[v] });
-  const asked: string[] = [];
+  const all = [
+    ...binds.map((b, v) => row(f.tx.id, v, f.vault, { isSpent: true, arkTxid: b.tx.id })), ...binds.map((_, v) => lane(v)), ...(o.more ?? []), ...forges,
+    ...history(o.spent ?? 0, f.world.assets.heroCtrl, f.world.manifest.lanes[0]!.script, "e1"),
+    ...(f.gear ? history(o.spent ?? 0, f.world.manifest.gear!.ctrl, f.world.manifest.gear!.script, "e2") : []),
+  ] as Listed[];
+  const asked = Object.assign([] as string[], { rows: 0 });
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const u = new URL(input);
-    asked.push(u.pathname);
+    asked.push(u.pathname + u.search);
     const id = u.pathname.split("/virtualTx/")[1];
     if (id !== undefined) {
       const tx = txs.get(id);
       return tx ? Response.json({ txs: [base64.encode(tx.toPSBT())] }) : new Response("not found", { status: 404 });
     }
-    if (f.gear && u.searchParams.get("assetIds") === f.world.manifest.gear!.ctrl) return Response.json({ vtxos: forges.filter(listedBy(u.searchParams)) });
-    const [txid, vout] = (u.searchParams.get("outpoints") ?? "").split(":");
-    if (txid === f.tx.id) return Response.json({ vtxos: [row(txid, Number(vout), f.vault, { isSpent: true, arkTxid: binds[Number(vout)]!.tx.id })] });
-    const v = binds.findIndex((b) => b.tx.id === txid);
-    const listed: Row[] = [...binds.map((_, i) => lane(i)), ...(o.more ?? [])];
-    return Response.json({ vtxos: v >= 0 ? [lane(v)] : listed.filter(listedBy(u.searchParams)) });
+    const q = u.searchParams, outpoints = q.getAll("outpoints"), assetId = q.get("assetIds");
+    const vtxos = outpoints.length ? all.filter((r) => outpoints.includes(at(r)))
+      : all.filter((r) => (r.assets ?? []).some((a) => a.assetId === assetId) && listedBy(q)(r));
+    asked.rows += vtxos.length;
+    return Response.json({ vtxos });
   });
   return asked;
 }
+const listings = (asked: readonly string[]) => asked.filter((a) => a.startsWith("/v1/indexer/vtxos"));
 
 const refused = async (t: TestContext, f: Fixture, binds: readonly Bind[], why: RegExp, world = f.world) => {
   serve(t, f, binds);
@@ -239,8 +253,9 @@ test("a world whose every lane is closed passes its audit", async (t) => {
 test("check 4 still fails a HERO_CTRL coin anywhere but a lane, whether or not it can be spent", async (t) => {
   const f = await genesis([plan(1000n)]);
   const at = hex.encode(p2tr(key));
+  // The stray holds the lane's one unit, so the lane's own coin is spent.
   for (const flags of [{}, unspendable]) {
-    serve(t, f, toLanes(f), { more: [row("cd".repeat(32), 0, at, { ...ctrl(f), ...flags })] });
+    serve(t, f, toLanes(f), { flags: [{ isSpent: true }], more: [row("cd".repeat(32), 0, at, { ...ctrl(f), ...flags })] });
     await assert.rejects(audit(f.world), new RegExp(`audit failed: 4 .*: ${"cd".repeat(32)}:0 at ${at}$`));
   }
 });
@@ -290,4 +305,102 @@ test("check 7 fails a GEAR_CTRL unit off the Forge, a Forge coin holding two, or
     serve(t, f, toLanes(f), { forges });
     await assert.rejects(audit(f.world), why);
   }
+});
+
+const laneAt = (binds: readonly Bind[], v: number) => `${binds[v]!.tx.id}:0`;
+const forgeAt = (f: Fixture, vout: number) => `${f.gear!.id}:${vout}`;
+const notLocated = (why: RegExp) => (e: unknown) => why.test(String(e)) && !isStray(e);
+
+test("the live check reads the control assets' live and swept coins only, never the 1,000 spent ones each has had, and neither does an audit with every unit live", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
+  const binds = toLanes(f);
+  const asked = serve(t, f, binds, { spent: 1_000 });
+  const live = await liveCheck(f.world);
+  assert.deepEqual([live.closed, live.closedForge, live.seen], [new Set(), new Set(), [laneAt(binds, 0), laneAt(binds, 1), forgeAt(f, 0), forgeAt(f, 1)]]);
+  assert.deepEqual([listings(asked).length, asked.rows], [2, 4]);
+  await audit(f.world);
+  assert.deepEqual([listings(asked).length, asked.rows], [6, 10]);
+});
+
+test("a lane whose coin can no longer be spent or renewed is closed once its unit is located there: from a hint at one row more, or, where the caller allows it, among every coin that ever held HERO_CTRL", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
+  const binds = toLanes(f);
+  const asked = serve(t, f, binds, { flags: [{}, unspendable], spent: 1_000 });
+  const hinted = await liveCheck(f.world, [laneAt(binds, 1)]);
+  assert.deepEqual([hinted.closed, hinted.seen], [new Set([1n]), [laneAt(binds, 0), laneAt(binds, 1), forgeAt(f, 0), forgeAt(f, 1)]]);
+  assert.deepEqual([listings(asked).length, asked.rows], [3, 4]);
+  await assert.rejects(liveCheck(f.world), notLocated(/audit failed: 4 .*: lane 1's unit is in no unspent coin listed$/));
+  assert.deepEqual([listings(asked).length, asked.rows], [5, 7]);
+  assert.deepEqual((await liveCheck(f.world, [], true)).closed, new Set([1n]));
+  assert.deepEqual([listings(asked).length, asked.rows], [8, 7 + 3 + 1_002]);
+});
+
+test("a lane whose unit is mid-spend, its coin spent and the next one not listed yet, fails check 4 as before, and not as out of place", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)]);
+  const binds = toLanes(f);
+  serve(t, f, binds, { flags: [{ isSpent: true }, {}], spent: 1_000 });
+  const why = notLocated(/^Error: audit failed: 4 .*: lane 0's unit is in no unspent coin listed$/);
+  await assert.rejects(liveCheck(f.world, [laneAt(binds, 0), laneAt(binds, 1)]), why);
+  await assert.rejects(audit(f.world), why);
+});
+
+test("a control unit out of place fails as out of place: off the lanes, a second at one lane, off the Forge, and so while another lane's unit is mid-spend", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
+  const binds = toLanes(f);
+  const elsewhere = hex.encode(p2tr(key));
+  const offForge = [forgeRow(f, 0), forgeRow(f, 1, { isSpent: true }), forgeRow(f, 2, { script: elsewhere })];
+  const cases: [{ flags?: Row[]; more?: Row[]; forges?: Row[] }, RegExp][] = [
+    [{ flags: [{ isSpent: true }, {}], more: [row("cd".repeat(32), 0, elsewhere, ctrl(f))] }, new RegExp(`audit failed: 4 .*: ${"cd".repeat(32)}:0 at ${elsewhere}$`)],
+    [{ flags: [{}, { isSpent: true }], more: [row("cd".repeat(32), 0, f.world.manifest.lanes[0]!.script, ctrl(f))] }, /audit failed: 4 .*: lane 0 holds 2 units in 2 coins$/],
+    [{ forges: offForge }, new RegExp(`audit failed: 7 .*: [0-9a-f]{64}:2 at ${elsewhere}$`)],
+    [{ flags: [{ isSpent: true }, {}], forges: offForge }, new RegExp(`audit failed: 7 .*: [0-9a-f]{64}:2 at ${elsewhere}$`)],
+  ];
+  for (const [o, why] of cases) {
+    serve(t, f, binds, o);
+    await assert.rejects(liveCheck(f.world, [laneAt(binds, 0), laneAt(binds, 1)]), (e) => why.test(String(e)) && isStray(e));
+  }
+});
+
+test("a Forge coin that can no longer be spent or renewed is closed for forging, named by its outpoint, and never fails check 7", async (t) => {
+  const f = await genesis([plan(1000n)], { gear: gearGroups() });
+  const binds = toLanes(f);
+  const asked = serve(t, f, binds, { forges: [forgeRow(f, 0), forgeRow(f, 1, unspendable)], spent: 1_000 });
+  const live = await liveCheck(f.world, [laneAt(binds, 0), forgeAt(f, 0), forgeAt(f, 1)]);
+  assert.deepEqual([live.closed, live.closedForge], [new Set(), new Set([forgeAt(f, 1)])]);
+  assert.equal(asked.rows, 3);
+  await assert.rejects(liveCheck(f.world), notLocated(/audit failed: 7 .*: 1 coins hold GEAR_CTRL, not 2$/));
+  assert.deepEqual(await audit(f.world), new Set());
+});
+
+test("strangers' coins paid to the lanes' and the Forge's addresses change neither the verdict nor the rows the live check reads", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
+  const binds = toLanes(f);
+  const m = f.world.manifest;
+  const strangers = [m.lanes[0]!.script, m.lanes[1]!.script, m.gear!.script]
+    .flatMap((script, i) => Array.from({ length: 100 }, (_, k) => row((i * 100 + k).toString(16).padStart(62, "0") + "f1", 0, script, { amount: "1000" })));
+  const seen: unknown[] = [];
+  for (const more of [[], strangers]) {
+    const asked = serve(t, f, binds, { flags: [{}, unspendable], more, spent: 1_000 });
+    seen.push({ live: await liveCheck(f.world, [laneAt(binds, 1)]), rows: asked.rows, asked: [...asked] });
+  }
+  assert.deepEqual(seen[1], seen[0]);
+});
+
+test("a hint naming a wrong coin changes no verdict, and at most a lane and Forge coin's worth of hints is read", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
+  const binds = toLanes(f);
+  const stranger = row("f1".repeat(32), 0, f.world.manifest.lanes[1]!.script, { amount: "1000" });
+  const wrong = [
+    at(stranger), at(history(1, f.world.assets.heroCtrl, "", "e1")[0]!), "ab".repeat(32) + ":7", laneAt(binds, 0), forgeAt(f, 0),
+    `${"cd".repeat(32)}:0&assetIds=${f.world.assets.heroCtrl}`, "not an outpoint",
+  ];
+  serve(t, f, binds, { more: [stranger], spent: 10 });
+  assert.deepEqual((await liveCheck(f.world, wrong)).closed, new Set());
+  const asked = serve(t, f, binds, { flags: [{}, unspendable], more: [stranger], spent: 10 });
+  const lost = notLocated(/lane 1's unit is in no unspent coin listed$/);
+  await assert.rejects(liveCheck(f.world, wrong), lost);
+  assert.deepEqual((await liveCheck(f.world, [...wrong, laneAt(binds, 1)])).closed, new Set([1n]));
+  const junk = Array.from({ length: 10 }, (_, i) => i.toString(16).padStart(64, "a") + ":0");
+  await assert.rejects(liveCheck(f.world, [...junk, laneAt(binds, 1)]), lost);
+  assert.equal(new URLSearchParams(asked.at(-1)!.split("?")[1]).getAll("outpoints").length, 4);
 });

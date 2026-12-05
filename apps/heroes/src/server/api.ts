@@ -6,6 +6,7 @@ import { Sheet, State, encode } from "@arkade/packet-state";
 import { offerFunding, offerNearFloor } from "../world/actions.ts";
 import { decodeDestination } from "../world/card.ts";
 import { CARRIER } from "../world/kernel.ts";
+import type { Live } from "../world/audit.ts";
 import { coinsAt, type Coin, type Hero } from "../world/ledger.ts";
 import { serializeManifest } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
@@ -18,6 +19,8 @@ export interface View {
   heroes(): ReadonlyMap<bigint, Hero>;
   stale(): boolean;
   warnings?(): string[];
+  /** The latest live check that passed. */
+  live?(): Live;
 }
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
@@ -48,6 +51,8 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
   });
 
   app.get("/world.json", (c) => c.body(serializeManifest(world.manifest), 200, { "content-type": "application/json" }));
+
+  app.get("/api/control", (c) => c.json({ coins: view.live?.().seen ?? [] }));
 
   app.get("/api/heroes", (c) => {
     const q = c.req.queries();
@@ -81,6 +86,8 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     if (typeof o.lane !== "string" || !DECIMAL.test(o.lane)) return bad(c, "lane: not a decimal integer string");
     const lane = BigInt(o.lane);
     if (!world.manifest.lanes.some((l) => l.id === lane)) return bad(c, "lane: no such lane in this world");
+    // Not 409, which the page takes as the paid coin being too near expiry.
+    if (view.live?.().closed.has(lane)) return c.json({ error: "lane: closed, it summons no more heroes" }, 410);
     let dest;
     try {
       dest = decodeDestination(world, o.destination);

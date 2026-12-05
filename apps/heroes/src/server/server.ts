@@ -10,7 +10,7 @@ import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Grace, every, pending } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
 import { hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
-import { audit } from "../world/audit.ts";
+import { auditFixed, isStray, liveCheck, type Live } from "../world/audit.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, heroCoins, laneCoin, readHero, type Coin, type Hero } from "../world/ledger.ts";
 import { parseManifest } from "../world/manifest.ts";
@@ -71,6 +71,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const offerGrace = new Grace(PAGE_GRACE_MS);
 
   let laneSpendsPending = true, audited = false, auditError = "not run yet", nextAudit = 0, complete = false, completeAt = 0, ready = false;
+  let live: Live = { closed: new Set(), closedForge: new Set(), seen: [] }, strays = 0;
   let byOutpoint = new Map<string, Hero>();
   let bySerial = new Map<bigint, Hero>();
   const relayLogged = new Map<bigint, number>();
@@ -216,14 +217,34 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (laneSpendsPending) laneSpendsPending = (await pending(url, { assetId: world.assets.heroCtrl })).length > 0;
     if (!laneSpendsPending && !audited && Date.now() >= nextAudit) {
       try {
-        const closed = await audit(world);
+        await auditFixed(world);
+        live = await liveCheck(world, live.seen, true);
         audited = true;
-        log({ step: "audit", passed: true, ...(closed.size > 0 && { closed: [...closed] }) });
+        strays = 0;
+        log({ step: "audit", passed: true, ...(live.closed.size > 0 && { closed: [...live.closed] }) });
       } catch (e) {
         auditError = msg(e);
         nextAudit = Date.now() + AUDIT_RETRY_MS;
         log({ step: "audit", refused: auditError });
       }
+    } else if (audited && !(await pending(url, { assetId: world.assets.heroCtrl })).length) await checkLive();
+  }
+
+  // A unit the check cannot locate, mid-spend or unread, changes nothing; one out of place on two ticks running fails the audit as at start.
+  async function checkLive() {
+    const shut = (l: Live) => JSON.stringify([[...l.closed].map(String), [...l.closedForge].sort()]);
+    try {
+      const next = await liveCheck(world, live.seen);
+      if (shut(next) !== shut(live)) log({ step: "live", closed: [...next.closed], closedForge: [...next.closedForge] });
+      live = next;
+      strays = 0;
+    } catch (e) {
+      if (!isStray(e)) return;
+      log({ step: "live", refused: msg(e) });
+      if (++strays < 2) return;
+      audited = false;
+      auditError = msg(e);
+      nextAudit = Date.now() + AUDIT_RETRY_MS;
     }
   }
 
@@ -296,7 +317,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (completeAt !== lastComplete) completeAt = Date.now();
   }
 
-  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings }, boards, graves);
+  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live }, boards, graves);
   if (web) {
     const files = serveStatic({ root: web });
     const dotSegment = /(?:^|[/\\])\./;

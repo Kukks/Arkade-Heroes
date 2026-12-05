@@ -27,6 +27,8 @@ test("the start-up card names the world's own failed check, and nothing the oper
   assert.equal(startupReason(new Error(lane)), lane);
   assert.equal(startupReason(new Error("audit failed: 2 every genesis HERO_CTRL output sits at GenesisVault(publisher): output 0")),
     "audit failed: 2 every genesis HERO_CTRL output sits at GenesisVault(publisher)");
+  assert.equal(startupReason(Object.assign(new Error(`audit failed: 7 every unspent GEAR_CTRL coin is a Forge coin holding one unit: aa:2 at ${BAIT}`), { stray: true })),
+    "audit failed: 7 every unspent GEAR_CTRL coin is a Forge coin holding one unit");
   for (const e of [
     new Error(`audit failed: 4 every unspent HERO_CTRL coin sits at a lane, one per lane: aa:0 at ${BAIT}`),
     new ArkError(13, `audit failed: 2 ${BAIT}`, "INTERNAL_ERROR"),

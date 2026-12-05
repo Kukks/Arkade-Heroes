@@ -8,7 +8,7 @@ import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { signCard, type Destination } from "../world/card.ts";
 import { kindId } from "../world/forge.ts";
 import type { PinStore, ResolvedHandle } from "../world/handles.ts";
-import { assetsOf, type Coin } from "../world/ledger.ts";
+import { assetsOf, coinsAt, type Coin } from "../world/ledger.ts";
 import type { PinnedSolver, SolverCard } from "../world/lightning.ts";
 import type { Signer } from "../world/tx.ts";
 import type { World } from "../world/world.ts";
@@ -46,13 +46,13 @@ export async function openPlayer(phrase: string, o: { operator: string; explorer
     storage: { walletRepository: new IndexedDBWalletRepository(), contractRepository: new IndexedDBContractRepository() },
     // The SDK's three-day default exceeds a coin's whole lifetime on some operators, which would renew every coin on arrival.
     settlement: { vtxoThreshold: o.renewWindow, boardingUtxoSweep: false },
-    // A hero's sheet and a hero code name this wallet's one address; a rotating address would strand payouts.
+    // Hero sheets and payouts name the wallet's own address, which must never move; a static wallet never rotates its key.
     walletMode: "static",
   });
   return {
     wallet,
     key: await wallet.identity.xOnlyPublicKey(),
-    program: ArkAddress.decode(await wallet.getAddress()).pkScript.slice(2),
+    program: ArkAddress.decode(await wallet.getOwnAddress()).pkScript.slice(2),
     sign: (m) => wallet.identity.signMessage(m, "schnorr"),
     phrase: normalPhrase(phrase),
   };
@@ -68,6 +68,20 @@ export const addressOf = (world: Pick<World, "manifest">, program: Uint8Array): 
 /** Lightning shows only when the build pins a solver, its URL and its signed card. */
 export const pinnedSolver = (env: Readonly<Record<string, string | undefined>>): PinnedSolver | undefined =>
   env.VITE_SOLVER && env.VITE_SOLVER_CARD ? { url: env.VITE_SOLVER, card: JSON.parse(env.VITE_SOLVER_CARD) as SolverCard } : undefined;
+
+export function pinnedWorld(env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const raw = env.VITE_WORLD;
+  if (!raw) return undefined;
+  const pin = raw.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error(`This page was built with VITE_WORLD set to ${JSON.stringify(raw)}, which is not a SHA-256 in hex.`);
+  return pin;
+}
+
+export async function worldRefusal(bytes: BufferSource, pin: string | undefined): Promise<string | undefined> {
+  if (pin === undefined) return undefined;
+  const served = hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  return served === pin ? undefined : `This page was built for the /world.json with SHA-256 ${pin}, but was served one with SHA-256 ${served}.`;
+}
 
 const pinAt = (handle: string) => `heroes.pin.${handle}`;
 /** Lookups read pins and never write them: a handle's first key is pinned only once the player confirms a send or a give to it. */
@@ -97,6 +111,10 @@ export function assetTotals(coins: readonly Pick<Coin, "assets">[]): Map<string,
   for (const c of coins) for (const [id, n] of Object.entries(assetsOf(c))) out.set(id, (out.get(id) ?? 0n) + n);
   return out;
 }
+
+/** Receives can land at any of the wallet's scripts, not only at its program, so the totals read them all. */
+export const walletAssets = async (world: Pick<World, "manifest">, wallet: Pick<Wallet, "getWalletScripts">): Promise<Map<string, bigint>> =>
+  assetTotals(await coinsAt(world.manifest.operator, await wallet.getWalletScripts(), true));
 
 export const assetLabel = (world: Pick<World, "manifest">, assetId: string) => {
   const { gear } = world.manifest;

@@ -6,7 +6,7 @@ import { base64, hex } from "@scure/base";
 import { CSVMultisigTapscript, DefaultVtxo, SingleKey, Transaction, asset, type ExtendedVirtualCoin } from "@arkade-os/sdk";
 import { p2tr } from "../../world/address.ts";
 import type { Destination } from "../../world/card.ts";
-import { MAX_BUYER_COINS, buildForge, forgeItem, kindId, type Forging } from "../../world/forge.ts";
+import { FORGE_COINS, MAX_BUYER_COINS, buildForge, forgeItem, kindId, type Forging } from "../../world/forge.ts";
 import { CATALOG, planManifest } from "../../world/genesis.ts";
 import type { Coin } from "../../world/ledger.ts";
 import { openWorld, type Deps, type World } from "../../world/world.ts";
@@ -81,41 +81,40 @@ const listed = (g: { script: string; ctrl: string }, o: Partial<Coin> = {}): Coi
   assets: [{ assetId: g.ctrl, amount: "1" }], commitmentTxids: [], ...o,
 });
 const frozen = (g: { script: string; ctrl: string }, o: Partial<Coin> = {}) => listed(g, { ...o, isUnrolled: true });
+const closedOf = (n: number) => new Set(Array.from({ length: n }, (_, i) => `${"fe".repeat(32)}:${i}`));
 
-test("the Forge is open while a Forge coin can be spent now, closed once every unspent GEAR_CTRL coin is frozen, and busy otherwise", async () => {
+test("the Forge is open while a Forge coin can be spent now, closed once the live check found every Forge coin closed, and busy otherwise", async () => {
   const g = (await ready).manifest.gear!;
   const fresh = listed(g), near = listed(g, { expiresAt: now + FORGE_FLOOR + 60 }), spent = listed(g, { isSpent: true }), cold = frozen(g);
-  assert.deepEqual(forgeState(g, [spent, near, fresh], now), { kind: "open", coins: [fresh] });
-  for (const c of [listed(g, { expiresAt: now + FORGE_FLOOR + 61 }), listed(g, { expiresAt: undefined })]) assert.equal(forgeState(g, [c], now).kind, "open");
-  const busy = [[near], [listed(g, { arkTxId: "aa".repeat(32) })], [spent], [], [listed(g, { assets: [{ assetId: g.ctrl, amount: "2" }] })], [cold, near],
-    [frozen(g, { isSpent: true })]];
-  for (const coins of busy) assert.equal(forgeState(g, coins, now).kind, "busy", JSON.stringify(coins));
-  for (const coins of [[cold], [cold, frozen(g, { vout: 1 }), spent]]) assert.equal(forgeState(g, coins, now).kind, "closed");
+  assert.deepEqual(forgeState(g, [spent, near, fresh], closedOf(FORGE_COINS - 1), now), { kind: "open", coins: [fresh] });
+  for (const c of [listed(g, { expiresAt: now + FORGE_FLOOR + 61 }), listed(g, { expiresAt: undefined })]) assert.equal(forgeState(g, [c], closedOf(0), now).kind, "open");
+  const busy = [[near], [listed(g, { arkTxId: "aa".repeat(32) })], [spent], [], [listed(g, { assets: [{ assetId: g.ctrl, amount: "2" }] })], [cold, near]];
+  for (const coins of busy) assert.equal(forgeState(g, coins, closedOf(FORGE_COINS - 1), now).kind, "busy", JSON.stringify(coins));
+  for (const coins of [[], [cold]]) assert.equal(forgeState(g, coins, closedOf(FORGE_COINS), now).kind, "closed");
 });
 
-test("the Forge is read from its spendable coins, from every listed coin only when none is open, and a failed read says so instead of showing an empty Forge", async (t) => {
+test("the Forge is read from its spendable coins alone, and a failed read says so instead of showing an empty Forge", async (t) => {
   const w = await ready, g = w.manifest.gear!;
   const row = (c: Coin) => ({
     outpoint: { txid: c.txid, vout: c.vout }, amount: String(c.value), script: c.script, isSpent: c.isSpent, isUnrolled: c.isUnrolled,
     arkTxid: c.arkTxId, expiresAt: String(c.expiresAt), assets: c.assets, commitmentTxids: [],
   });
   const asked: boolean[] = [];
-  let lists: { spendable: Coin[]; any: Coin[] } | undefined;
+  let lists: Coin[] | undefined;
   for (const quiet of ["warn", "info"] as const) t.mock.method(console, quiet, () => {});
   t.mock.method(globalThis, "fetch", async (input: string) => {
-    const spendable = String(input).includes("spendableOnly=true");
-    asked.push(spendable);
-    return lists ? new Response(JSON.stringify({ vtxos: (spendable ? lists.spendable : lists.any).map(row) })) : new Response("down", { status: 500 });
+    asked.push(String(input).includes("spendableOnly=true"));
+    return lists ? new Response(JSON.stringify({ vtxos: lists.map(row) })) : new Response("down", { status: 500 });
   });
-  lists = { spendable: [listed(g)], any: [] };
-  assert.equal((await readForge(w, now)).kind, "open");
-  lists = { spendable: [], any: [frozen(g), listed(g, { isSpent: true })] };
-  assert.equal((await readForge(w, now)).kind, "closed");
-  lists = { spendable: [listed(g, { arkTxId: "aa".repeat(32) })], any: [listed(g, { isSpent: true }), listed(g, { arkTxId: "aa".repeat(32) })] };
-  assert.equal((await readForge(w, now)).kind, "busy");
-  assert.deepEqual(asked, [true, true, false, true, false]);
+  lists = [listed(g)];
+  assert.equal((await readForge(w, now, closedOf(0))).kind, "open");
+  lists = [];
+  assert.equal((await readForge(w, now, closedOf(FORGE_COINS))).kind, "closed");
+  lists = [listed(g, { arkTxId: "aa".repeat(32) })];
+  assert.equal((await readForge(w, now, closedOf(FORGE_COINS - 1))).kind, "busy");
+  assert.deepEqual(asked, [true, true, true]);
   lists = undefined;
-  const failed = await readForge(w, now).then(() => assert.fail("a failed read resolved"), (e: unknown) => plain("Could not read the Forge", e));
+  const failed = await readForge(w, now, closedOf(0)).then(() => assert.fail("a failed read resolved"), (e: unknown) => plain("Could not read the Forge", e));
   assert.deepEqual(forgeNotice({ error: failed }), { tone: "bad", text: "Could not read the Forge (HTTP 500)." });
   assert.deepEqual(forgeNotice(null), { tone: "wait", text: "Reading the Forge…" });
   assert.deepEqual(forgeNotice({ value: { kind: "busy" } }), { tone: "wait", text: BUSY });
@@ -128,7 +127,7 @@ test("a world without gear has no Forge: the card says so and nothing reads one"
   const { gear: _, ...bare } = w.manifest;
   assert.equal(forgeWhat({ manifest: bare }), NO_FORGE);
   assert.notEqual(forgeWhat(w), NO_FORGE);
-  await assert.rejects(readForge({ ...w, manifest: bare }, now), new RegExp(NO_FORGE));
+  await assert.rejects(readForge({ ...w, manifest: bare }, now, closedOf(0)), new RegExp(NO_FORGE));
 });
 
 test("assetLabel names a catalog item by its kind, TROPHY as TROPHY, and any other asset by its id", async () => {

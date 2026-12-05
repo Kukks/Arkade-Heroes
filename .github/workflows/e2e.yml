@@ -40,6 +40,11 @@ jobs:
   operator:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # Two parts of about equal length, each against its own operator; `rest` is every file `heavy` does not name.
+        part: [heavy, rest]
     defaults:
       run:
         shell: bash
@@ -93,8 +98,15 @@ jobs:
             sleep 10
           done
           exit 1
-      - name: Run the operator end-to-end suite
-        run: pnpm --filter @heroes/app test:e2e
+      - name: Run the operator end-to-end suite (${{ matrix.part }})
+        working-directory: apps/heroes
+        run: |
+          heavy="breeding death-match kernel pool-life renewals wilds"
+          for f in $heavy; do test -f "test/e2e/$f.e2e.ts" || { echo "no test/e2e/$f.e2e.ts"; exit 1; }; done
+          if [ "${{ matrix.part }}" = heavy ]; then files=$(for f in $heavy; do echo "test/e2e/$f.e2e.ts"; done)
+          else files=$(ls test/e2e/*.e2e.ts | grep -vxF "$(for f in $heavy; do echo "test/e2e/$f.e2e.ts"; done)"); fi
+          echo "$files"
+          pnpm exec tsx --test --test-concurrency=1 $files
       - name: Collect container logs
         if: failure() || cancelled()
         run: |
@@ -103,7 +115,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure() || cancelled()
         with:
-          name: e2e-evidence-${{ github.run_id }}
+          name: e2e-evidence-${{ github.run_id }}-${{ matrix.part }}
           path: ${{ env.HEROES_E2E_EVIDENCE }}
       - name: Tear down the regtest operator
         if: always()

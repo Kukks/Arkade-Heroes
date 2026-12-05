@@ -120,9 +120,13 @@ export async function coinsAt(url: string, scripts: readonly string[], spendable
 export const coinAt = async (url: string, txid: string, vout: number): Promise<Coin | undefined> =>
   (await vtxos(url, `outpoints=${txid}:${vout}`)).find((c) => c.txid === txid && c.vout === vout);
 
-/** Coins holding an asset, wherever they sit: the spendable ones, or `any` the indexer lists, spent ones included. */
-export const holders = (url: string, assetId: string, only: "spendable" | "any" = "spendable"): Promise<Coin[]> =>
-  vtxos(url, only === "any" ? `assetIds=${assetId}` : `assetIds=${assetId}&spendableOnly=true`);
+/** Coins holding an asset, wherever they sit: the spendable ones, the `renewable` ones (spendable or swept), or `any` the indexer lists, spent ones included. */
+export const holders = (url: string, assetId: string, only: "spendable" | "renewable" | "any" = "spendable"): Promise<Coin[]> =>
+  vtxos(url, only === "any" ? `assetIds=${assetId}` : `assetIds=${assetId}&${only}Only=true`);
+
+/** The coins at these outpoints (`txid:vout`), in whatever state the indexer lists them now. */
+export const coinsOf = async (url: string, outpoints: readonly string[]): Promise<Coin[]> =>
+  outpoints.length ? vtxos(url, outpoints.map((o) => `outpoints=${o}`).join("&")) : [];
 
 /** A coin just created: the indexer lists it a moment after the operator accepts its transaction. */
 export async function coin(url: string, txid: string, vout: number): Promise<Coin> {

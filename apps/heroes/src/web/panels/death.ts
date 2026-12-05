@@ -18,6 +18,8 @@ import { plain } from "../plain.ts";
 import { sats } from "../state.ts";
 import { anyClaimed, purseOf } from "./purse.ts";
 
+export const DEATH_ABSORB = `each expressed trait of the loser that outranks the winner's carried trait at its locus has a ${(ABSORB_CHANCE * 100) / 256}% chance to become the winner's carried trait`;
+
 const sign64: Signer = async () => new Uint8Array(64);
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const store = () => globalThis.localStorage as Storage | undefined;

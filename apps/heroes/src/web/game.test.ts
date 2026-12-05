@@ -15,7 +15,7 @@ import { revealed, type Pair } from "../world/duel.ts";
 import { cleared, eggSheet, eggState, entered, serialOf, sessionId } from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import type { World } from "../world/world.ts";
-import { Game, type Snapshot } from "./game.ts";
+import { Game, NO_LANE, type Snapshot } from "./game.ts";
 import type { Player } from "./wallet.ts";
 
 const OP = "http://operator.test";
@@ -49,7 +49,7 @@ function game(wallet: object = {}, coordinated = false, w: World = world, closed
     wallet: { getBalance: async () => ({ available: 50_000, recoverable: 0 }), ...wallet },
     key: KEY, program: PROGRAM, sign: async () => new Uint8Array(64), phrase: "",
   } as unknown as Player;
-  return new Game(w, player, {} as never, Promise.resolve(coordinated), closed);
+  return new Game(w, player, {} as never, Promise.resolve(coordinated), closed && { closed, closedForge: new Set(), seen: [] });
 }
 
 function egg(serial: bigint, round: number, expiresAt = 4_000_000_000): Hero {
@@ -147,7 +147,7 @@ test("a closed lane is never offered: the game summons on the first open lane, a
   assert.deepEqual([none.lane, none.cost], [undefined, undefined]);
   await none.tick();
   assert.equal(none.snapshot.loaded, true);
-  assert.deepEqual(none.snapshot.offers.map((c) => [none.summonable(c), none.offerAcknowledged(c), none.offerNotice(c)]), [[false, false, null], [false, false, null]]);
+  assert.deepEqual(none.snapshot.offers.map((c) => [none.summonable(c), none.offerAcknowledged(c), none.offerNotice(c)]), [[false, false, NO_LANE], [false, false, NO_LANE]]);
   assert.equal(none.inFlight(none.snapshot), false);
   await assert.rejects(none.pay(), /every lane of this world is closed/);
 });
@@ -451,4 +451,124 @@ test("a session hero due for renewal is aborted rather than renewed, and the ren
   await g.tick();
   await sleep(10);
   assert.deepEqual([sent.length, renewed], [1, 1]);
+});
+
+const LANES = ["5120" + "a0".repeat(32), "5120" + "a1".repeat(32)] as const;
+const twoLanes = { ...world, manifest: { ...world.manifest, lanes: [
+  { ...world.manifest.lanes[0]!, script: LANES[0] }, { ...world.manifest.lanes[0]!, id: 1n, price: 20_000n, script: LANES[1] },
+] } } as World;
+type Row = { outpoint: { txid: string; vout: number }; isSpent?: boolean; isUnrolled?: boolean };
+const unit = (txid: string, script: string, more: object = {}): Row =>
+  ({ outpoint: { txid, vout: 0 }, amount: "330", script, isSpent: false, expiresAt: "4000000000", assets: [{ assetId: "ctrl", amount: "1" }], ...more } as Row);
+
+/** An indexer holding the latest row put for each coin; the offer address holds `offers`. */
+function ledger(t: TestContext, offers: object[] = [], other: (url: string) => Response | undefined = () => undefined) {
+  const rows = new Map<string, Row>();
+  serve(t, (url) => {
+    if (url.includes("assetIds=ctrl&renewableOnly=true")) return json({ vtxos: [...rows.values()].filter((r) => !r.isSpent && !r.isUnrolled) });
+    const asked = new URL(url, OP).searchParams.getAll("outpoints");
+    if (asked.length) return json({ vtxos: [...rows.values()].filter((r) => asked.includes(`${r.outpoint.txid}:${r.outpoint.vout}`)) });
+    if (url.includes(`scripts=${OFFER}`)) return json({ vtxos: offers });
+    return other(url);
+  });
+  return (...put: Row[]) => { for (const r of put) rows.set(r.outpoint.txid, r); };
+}
+
+test("a lane that closes between refreshes is no longer offered after the next one; a refresh that cannot locate a unit, mid-spend, changes nothing", async (t) => {
+  const [a, b, b2] = ["a0", "b0", "b2"].map((x) => x.repeat(32)) as [string, string, string];
+  const put = ledger(t);
+  const g = game({}, false, twoLanes);
+  put(unit(a, LANES[0]), unit(b, LANES[1]));
+  await g.refresh();
+  assert.deepEqual([g.lane?.id, g.cost, g.closed], [0n, 10_330n, new Set()]);
+  put(unit(b, LANES[1], { isSpent: true, arkTxid: "cc".repeat(32) }));
+  await g.refresh();
+  assert.deepEqual([g.lane?.id, g.closed, g.snapshot.halted], [0n, new Set(), null]);
+  put(unit(b2, LANES[1]));
+  await g.refresh();
+  put(unit(a, LANES[0], { isUnrolled: true }));
+  await g.refresh();
+  assert.deepEqual([g.lane?.id, g.cost, g.closed], [1n, 20_330n, new Set([0n])]);
+});
+
+test("with every lane closed a page with a server registers no offer, and shows NO_LANE for each", async (t) => {
+  const registrations: string[] = [];
+  serve(t, (url) => {
+    if (url.includes(`scripts=${OFFER}`)) return json({ vtxos: [listed(PAID)] });
+    if (url === "/api/offers") registrations.push(url);
+    return undefined;
+  });
+  const player = { wallet: { getBalance: async () => ({ available: 50_000, recoverable: 0 }) }, key: KEY, program: PROGRAM } as unknown as Player;
+  const g = new Game(world, player, { key: KEY, program: PROGRAM, card: new Uint8Array(64) }, Promise.resolve(true), { closed: new Set([0n]), closedForge: new Set(), seen: [] });
+  await g.tick();
+  await g.tick();
+  assert.deepEqual({ registrations: registrations.length, lane: g.lane, notice: g.offerNotice(g.snapshot.offers[0]!) }, { registrations: 0, lane: undefined, notice: NO_LANE });
+});
+
+test("an offer the server answers 410 for, its lane closed, is not summoned and reads NO_LANE, not the expiry notice, or names the lane when another is open", async (t) => {
+  const registrations: unknown[] = [];
+  serve(t, (url) => {
+    if (url.includes(`scripts=${OFFER}`)) return json({ vtxos: [listed(PAID)] });
+    if (url !== "/api/offers") return undefined;
+    registrations.push(url);
+    return json({ error: BAIT }, 410);
+  });
+  const player = { wallet: { getBalance: async () => ({ available: 50_000, recoverable: 0 }) }, key: KEY, program: PROGRAM } as unknown as Player;
+  const said: unknown[] = [];
+  for (const w of [world, twoLanes]) {
+    const g = new Game(w, player, { key: KEY, program: PROGRAM, card: new Uint8Array(64) }, Promise.resolve(true));
+    const sent = submitted(g);
+    await g.tick();
+    await g.tick();
+    const [paid] = g.snapshot.offers as [Coin];
+    said.push([g.summonable(paid), sent.length, g.offerNotice(paid)]);
+  }
+  assert.deepEqual(said, [[false, 0, NO_LANE], [false, 0, "The 10,000 sat lane is closed and no open lane takes this payment, so take your sats back."]]);
+  assert.equal(registrations.length, 2);
+});
+
+test("a control unit out of place on two refreshes running halts the page: no summon, breed or payment, the audit's sentence shown, the player's heroes still renewed; once, or with a pass between, stops nothing", async (t) => {
+  const [a, b, b2, b3, s1, s2] = ["a0", "b0", "b2", "b3", "51", "52"].map((x) => x.repeat(32)) as [string, string, string, string, string, string];
+  const put = ledger(t, [listed(PAID)]);
+  t.mock.method(Date, "now", () => START);
+  const g = game({ send: async () => assert.fail("paid while halted") }, false, twoLanes);
+  const sent = submitted(g);
+  roster(g, [due(6n)]);
+  let renewed = 0;
+  Object.assign(g, { batch: async () => { renewed++; return { intentId: "i", events: [], commitmentTxid: "ee".repeat(32) }; } });
+  const state = () => [g.snapshot.halted, g.lane?.id, g.cost];
+  put(unit(a, LANES[0]), unit(b, LANES[1]));
+  await g.refresh();
+  put(unit(b, LANES[1], { isSpent: true }), unit(s1, OFFER));
+  await g.refresh();
+  assert.deepEqual(state(), [null, 0n, 10_330n]);
+  put(unit(s1, OFFER, { isSpent: true }), unit(b2, LANES[1]));
+  await g.refresh();
+  put(unit(b2, LANES[1], { isSpent: true }), unit(s2, OFFER));
+  await g.refresh();
+  assert.deepEqual(state(), [null, 0n, 10_330n]);
+  await g.tick();
+  const halted = "audit failed: 4 every unspent HERO_CTRL coin sits at a lane, one per lane";
+  assert.deepEqual([...state(), sent.length, renewed], [halted, undefined, undefined, 0, 1]);
+  await assert.rejects(g.pay());
+  put(unit(s2, OFFER, { isSpent: true }), unit(b3, LANES[1]));
+  await g.refresh();
+  assert.deepEqual(state(), [null, 0n, 10_330n]);
+});
+
+test("an offer the server refused for a lane closed since is summonable on an open lane of its price once the page finds that lane closed too", async (t) => {
+  const [a, b] = ["a0", "b0"].map((x) => x.repeat(32)) as [string, string];
+  const onePrice = { ...twoLanes, manifest: { ...twoLanes.manifest, lanes: twoLanes.manifest.lanes.map((l) => ({ ...l, price: 10_000n })) } } as World;
+  const put = ledger(t, [listed(PAID)], (url) => (url === "/api/offers" ? json({ error: BAIT }, 410) : undefined));
+  const player = { wallet: { getBalance: async () => ({ available: 50_000, recoverable: 0 }) }, key: KEY, program: PROGRAM } as unknown as Player;
+  const g = new Game(onePrice, player, { key: KEY, program: PROGRAM, card: new Uint8Array(64) }, Promise.resolve(true));
+  put(unit(a, LANES[0]), unit(b, LANES[1]));
+  await g.tick();
+  await g.tick();
+  const paid = g.snapshot.offers[0]!;
+  const state = () => [g.lane?.id, g.summonable(paid), g.offerNotice(paid)];
+  const refused = state();
+  put(unit(a, LANES[0], { isUnrolled: true }));
+  await g.refresh();
+  assert.deepEqual([refused, state()], [[0n, false, null], [1n, true, null]]);
 });

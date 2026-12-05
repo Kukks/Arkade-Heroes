@@ -116,7 +116,8 @@ export async function fateOf(world: World, serial: bigint): Promise<Fate | undef
   if (found.length !== 1) throw new Error(`hero ${serial}: ${found.length} of its coins were spent with no coin after them`);
   const end = found[0]!, txid = end.arkTxId, url = world.manifest.operator;
   const [last, tx] = await Promise.all([readHero(world, end), virtualTx(url, txid)]);
-  if (outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === serial)) throw new Error(`${txid} keeps hero ${serial}`);
+  // The spender keeps the hero: its new coin is not listed yet.
+  if (outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === serial)) return undefined;
   const lead = leadOf(leads(world, serial), tx);
   if (lead !== "retire" && lead !== "deathMatch.bury") throw new Error(`${txid} spent hero ${serial}'s last coin and is neither a burial nor a retirement`);
   const at = (await coin(url, txid, 0).catch(() => undefined))?.createdAt;

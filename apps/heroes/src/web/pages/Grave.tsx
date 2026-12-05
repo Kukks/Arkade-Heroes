@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { hex } from "@scure/base";
 import { fateOf, type Fate } from "../../world/graves.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { fightPath } from "../fight-link.ts";
@@ -7,7 +8,6 @@ import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
 import { sats, useGame } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
-import { ownedBy } from "./challenges.ts";
 import "./Grave.css";
 
 export const timeOf = (at: number) => new Date(at * 1000).toLocaleString("en-GB");
@@ -17,9 +17,9 @@ export const GoneMark = () => <span className="gone-mark" aria-hidden="true">{"�
 export const APART = { lapsed: "Expired: its coin passed its expiry without a renewal.", frozen: "Its coin can no longer be spent." } as const;
 
 const heroLink = (serial: bigint) => <a className="mono" href={`#/hero/${serial}`}>{serialLabel(serial)}</a>;
-/** The death match pays the loser's owner exactly the floor its records hold, V − S, never its coin's value. */
-export const burialPaid = (last: Hero, viewer: Uint8Array) =>
-  `${sats(last.state.valueFloor as bigint)} and its bag went to ${ownedBy(last, viewer) ? "your" : "its owner's"} wallet`;
+/** The death match pays the loser's owner program exactly the floor its records hold, V − S, never its coin's value. */
+export const burialPaid = (last: Hero, program: Uint8Array) =>
+  `${sats(last.state.valueFloor as bigint)} and its bag went to ${hex.encode(last.sheet.ownerProgram as Uint8Array) === hex.encode(program) ? "your" : "its owner's"} wallet`;
 
 export function Grave({ serial }: { serial: bigint }) {
   const { world, player } = useGame();
@@ -66,7 +66,7 @@ export function Grave({ serial }: { serial: bigint }) {
           <h1>{gone ? <s>Hero {label}</s> : `Hero ${label}`}</h1>
           {fate.kind === "buried" ? (
             <>
-              <p className="cause">Lost a death match to {heroLink(fate.by)}; {burialPaid(last, player.key)}.</p>
+              <p className="cause">Lost a death match to {heroLink(fate.by)}; {burialPaid(last, player.program)}.</p>
               <p><a href={`#${fightPath(fate.fight)}`}>Replay the fight</a></p>
             </>
           ) : fate.kind === "retired" ? <p className="cause">Retired</p>

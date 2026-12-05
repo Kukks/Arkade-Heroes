@@ -129,6 +129,12 @@ test("an unspent last coin is lapsed past its expiry, frozen once the operator w
   assert.equal(await fateOf(world, S + 2n), undefined);
 });
 
+test("a hero whose last listed coin was spent by a transaction that keeps it has no fate", async (t) => {
+  const born = keeps(S + 3n), next = hunt(S + 3n, 1);
+  serve(t, [{ tx: born, spentBy: next }, { tx: next, late: true }]);
+  assert.equal(await fateOf(world, S + 3n), undefined);
+});
+
 test("a buried hero's survivor is the partner its records name and the burial keeps, whatever the server listed", async (t) => {
   const sheets = raw(fixture.heroes.map((h) => h.sheet));
   const serials = sheets.map((s) => decode(Sheet, s).serial as bigint);

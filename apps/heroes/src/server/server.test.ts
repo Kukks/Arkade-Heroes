@@ -128,6 +128,7 @@ async function operator(t: TestContext) {
   const fail = new Set<string>();
   const before = new Map<string, () => unknown>();
   const relay = { body: {} as unknown };
+  const ctrlPending: Vtxo[] = [];
   const requests: { kind: string; url: URL }[] = [];
   const submitted: { tx: Transaction; spent: string[] }[] = [];
   const intents: Transaction[] = [];
@@ -152,7 +153,10 @@ async function operator(t: TestContext) {
       const wire = (c: Vtxo) => ({ createdAt: "0", expiresAt: null, isPreconfirmed: true, isSwept: false, isUnrolled: false, commitmentTxids: [], ...c, isSpent: c.isSpent === true });
       if (outpoints.length) return reply("outpoint", () => ({ vtxos: coins.filter((c) => outpoints.includes(`${c.outpoint.txid}:${c.outpoint.vout}`)).map(wire) }));
       if (scripts.length) return reply("offers", () => ({ vtxos: coins.filter((c) => scripts.includes(c.script) && spendable(c)) }));
-      if (assetId && q.get("pendingOnly") === "true") return reply("pending", () => ({ vtxos: [] }));
+      if (assetId && q.get("pendingOnly") === "true") return reply("pending", () => ({ vtxos: assetId === world.assets.heroCtrl ? ctrlPending : [] }));
+      if (assetId && q.get("renewableOnly") === "true") {
+        return reply("live", () => ({ vtxos: coins.filter((c) => !c.isSpent && !c.isUnrolled && c.assets?.some((a) => a.assetId === assetId)).map(wire) }));
+      }
       const unfiltered = !["spendableOnly", "spentOnly", "recoverableOnly", "renewableOnly"].some((k) => q.has(k));
       if (assetId && (unfiltered || q.get("spendableOnly") === "true")) {
         return reply(assetId === world.assets.hero ? "heroes" : "lanes", () => ({ vtxos: coins.filter((c) => spendable(c) && c.assets?.some((a) => a.assetId === assetId)).map(wire) }));
@@ -204,7 +208,7 @@ async function operator(t: TestContext) {
     return { status: res.status, stale: res.headers.get("x-heroes-stale"), body: (await res.json()) as Record<string, unknown> };
   };
   return {
-    manifest, world, lanes, coins, fail, before, relay, requests, submitted, intents, unexpected, logs, add, stop, call,
+    manifest, world, lanes, coins, fail, before, relay, ctrlPending, requests, submitted, intents, unexpected, logs, add, stop, call,
     count: (kind: string) => requests.filter((r) => r.kind === kind).length,
     async start(tickMs = 20, publisherKey?: string) {
       server = await start({ manifest: manifestFile, db, port: 0, tickMs, publisherKey });
@@ -787,5 +791,87 @@ test("the renewal round passes over a pool coin within the life of a duel past i
   await wait("three more ticks", () => f.count("heroes") >= from + 3);
   await f.stop();
   assert.ok(![within, fresh].some((c) => renewed(f).includes(outpointOf(c))), JSON.stringify(renewed(f)));
+  assert.deepEqual(f.unexpected, []);
+});
+
+const auditBlockers = async (f: Awaited<ReturnType<typeof operator>>) => (((await f.call("/api/ready")).body.blockers ?? []) as string[]).filter((b) => b.startsWith("audit: "));
+const offLanes = (f: Awaited<ReturnType<typeof operator>>, seed: number, extra: Partial<Vtxo> = {}) =>
+  f.add(paying(Uint8Array.of(0x51), CARRIER, seed), { assets: [{ assetId: f.world.assets.heroCtrl, amount: "1" }], ...extra });
+const notPlaced = (c: Vtxo) => `audit: audit failed: 4 every unspent HERO_CTRL coin sits at a lane, one per lane: ${outpointOf(c)} at 51`;
+
+test("a lane found closed after start: its registration is refused with 410, it gets no summon or renewal, the change is logged once, and /api/control names each control coin", async (t) => {
+  const f = await operator(t);
+  await f.start(20, "02".repeat(32));
+  await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
+  const [closed, open] = f.lanes as [Vtxo, Vtxo];
+  const control = async () => ((await f.call("/api/control")).body.coins as string[]).sort();
+  const atStart = await control();
+  closed.isUnrolled = true;
+  for (const c of f.lanes) delete c.expiresAt;
+  await until("the lane closed", () => f.logs.some((l) => l.step === "live"), Infinity);
+  const d = await f.destination(60);
+  const [, dear] = f.manifest.lanes.map((l, i) => f.add(paying(d.script, l.price + CARRIER, 30 + i)));
+  const refused = await f.call("/api/offers", { destination: d.text, lane: "0" });
+  const accepted = await f.call("/api/offers", { destination: d.text, lane: "1" });
+  await until("a summon and a renewal", () => f.submitted.length > 0 && f.logs.some((l) => l.step === "renew"), Infinity);
+  const scans = f.count("offers");
+  await until("three more offer scans", () => f.count("offers") >= scans + 3, Infinity);
+  const atEnd = await control();
+  await f.stop();
+  const both = [outpointOf(closed), outpointOf(open)].sort();
+  assert.deepEqual([atStart, atEnd], [both, both]);
+  assert.deepEqual([refused.status, refused.body, accepted.status], [410, { error: "lane: closed, it summons no more heroes" }, 200]);
+  assert.deepEqual(f.logs.filter((l) => l.step === "live").map((l) => [l.closed, l.closedForge]), [[["0"], []]]);
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[outpointOf(open), outpointOf(dear!)]]);
+  assert.deepEqual(f.logs.filter((l) => l.step === "renew").map((l) => l.coin), [outpointOf(open)]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("a HERO_CTRL unit off the lanes on two live checks running makes /api/ready answer 503, as a failed start-up audit does; with a passing check between, it changes nothing", async (t) => {
+  const f = await operator(t);
+  await f.start();
+  await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
+  const [, open] = f.lanes as [Vtxo, Vtxo];
+  const stray = offLanes(f, 77, { isSpent: true });
+  const between: string[][] = [];
+  let checks = 0;
+  f.before.set("live", async () => {
+    if (++checks > 1 && checks < 7) between.push(await auditBlockers(f));
+    // Lane 1's unit sits off the lanes on checks 1, 3, 5 and 6, and back at its lane on 2 and 4.
+    const off = checks % 2 === 1 || checks > 4;
+    [stray.isSpent, open.isSpent] = [!off, off];
+  });
+  await until("four checks find it", () => f.logs.filter((l) => l.step === "live" && l.refused).length === 4, Infinity);
+  const failed = await f.call("/api/ready");
+  const blockers = await auditBlockers(f);
+  await f.stop();
+  assert.deepEqual(between, [[], [], [], [], []]);
+  assert.deepEqual([failed.status, blockers], [503, [notPlaced(stray)]]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("no live check runs while a lane spend is pending; once none is, the next two find a unit off the lanes and /api/ready answers 503", async (t) => {
+  const f = await operator(t);
+  await f.start();
+  await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
+  const [, open] = f.lanes as [Vtxo, Vtxo];
+  // Its transaction is one the operator serves, so finishing it asks nothing unexpected.
+  f.ctrlPending.push(f.coins.find((c) => c.arkTxid === open.outpoint.txid)!);
+  const scans = async (n: number) => {
+    const from = f.count("heroes");
+    await until(`${n} more scans`, () => f.count("heroes") >= from + n, Infinity);
+  };
+  await scans(1);
+  const checks = f.count("live");
+  open.isSpent = true;
+  const stray = offLanes(f, 78);
+  await scans(3);
+  const pendingSpend = [f.count("live") - checks, await auditBlockers(f)];
+  f.ctrlPending.splice(0);
+  await until("the audit failed", async () => (await auditBlockers(f)).length > 0, Infinity);
+  const blockers = await auditBlockers(f);
+  await f.stop();
+  assert.deepEqual(pendingSpend, [0, []]);
+  assert.deepEqual(blockers, [notPlaced(stray)]);
   assert.deepEqual(f.unexpected, []);
 });

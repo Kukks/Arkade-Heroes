@@ -14,7 +14,7 @@ import { useGame, useSnapshot } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import {
-  BUSY, CLOSED, NOT_IN_FIGHTS, NO_FORGE, blocked, chooseCoins, digestIdentity, forgeDigests, forgeLines, forgeNotice, forgeWhat, readForge, rowsOf, unitsOf, walletCoins,
+  BUSY, CLOSED, HALTED, NOT_IN_FIGHTS, NO_FORGE, blocked, chooseCoins, digestIdentity, forgeDigests, forgeLines, forgeNotice, forgeWhat, readForge, rowsOf, unitsOf, walletCoins,
   type ForgeState, type Read, type Row,
 } from "./forge.ts";
 import "./Forge.css";
@@ -51,7 +51,7 @@ function Catalog({ gear }: { gear: GearSection }) {
   // A won hunt changes the balance, so the TROPHY it paid shows up here without a reload.
   useEffect(() => {
     let live = true;
-    readForge(world, nowSeconds()).then(
+    readForge(world, nowSeconds(), game.closedForge).then(
       (value) => live && setForge({ value }),
       (e: unknown) => live && setForge({ error: plain("Could not read the Forge", e) }),
     );
@@ -60,7 +60,7 @@ function Catalog({ gear }: { gear: GearSection }) {
       (e: unknown) => live && setWallet({ error: plain("Could not read your wallet", e) }),
     );
     return () => { live = false; };
-  }, [world, player, reads, snap.balance]);
+  }, [world, player, reads, snap.balance, game.closedForge.size]);
 
   // Unmounting commits after the hero page is in the document, so its bag is there to scroll to; centred, it clears the sticky top bar.
   useEffect(() => () => { if (toBag.current) document.getElementById("bag-title")?.scrollIntoView({ block: "center" }); }, []);
@@ -68,12 +68,13 @@ function Catalog({ gear }: { gear: GearSection }) {
   const coins = wallet && "value" in wallet ? wallet.value : undefined;
   const rows = rowsOf(gear, trophy, coins);
   const notice = forgeNotice(forge);
-  const ready = forge !== null && "value" in forge && forge.value.kind === "open";
+  const ready = !snap.halted && forge !== null && "value" in forge && forge.value.kind === "open";
   const shown = (n: bigint | undefined) => (n !== undefined ? count(n) : wallet && "error" in wallet ? "?" : "…");
   const idle = snap.heroes.filter((h) => h.state.mode === Mode.IDLE);
 
   const onForge = (row: Row<ExtendedVirtualCoin>) => void open(async () => {
-    const state = await readForge(world, nowSeconds());
+    if (game.snapshot.halted) return HALTED;
+    const state = await readForge(world, nowSeconds(), game.closedForge);
     setForge({ value: state });
     if (state.kind !== "open") return state.kind === "busy" ? BUSY : CLOSED;
     const mine = await walletCoins(player);

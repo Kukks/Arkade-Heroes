@@ -4,7 +4,7 @@ import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import type { ExtendedVirtualCoin, Identity } from "@arkade-os/sdk";
 import { GEAR } from "../../engine/fight.ts";
-import { MAX_BUYER_COINS, buildForge, forgeSpec, isForgeCoin, itemsOf, kindId, type Forging } from "../../world/forge.ts";
+import { FORGE_COINS, MAX_BUYER_COINS, buildForge, forgeSpec, isForgeCoin, itemsOf, kindId, type Forging } from "../../world/forge.ts";
 import { holders, type Coin } from "../../world/ledger.ts";
 import type { GearSection } from "../../world/manifest.ts";
 import type { Signer } from "../../world/tx.ts";
@@ -17,6 +17,7 @@ export const NO_FORGE = "This world has no Forge.";
 export const NOT_IN_FIGHTS = "Items do not change fights yet. Hunts, duels and death matches are fought as if no hero carried one.";
 export const BUSY = "The Forge is busy. Try again shortly.";
 export const CLOSED = "The Forge is closed. Items you hold stay in your wallet.";
+export const HALTED = "No item can be forged until this world passes its audit again.";
 
 export const forgeWhat = (world: Pick<World, "manifest">) =>
   world.manifest.gear ? "Trade TROPHY from your hunts for an item, then stash it in a hero's bag." : NO_FORGE;
@@ -84,21 +85,17 @@ const frozen = (c: Coin) => c.isUnrolled;
 const usable = (gear: GearSection, c: Coin, now: number) =>
   isForgeCoin(gear, c) && !c.isSpent && !frozen(c) && c.arkTxId === "" && (c.expiresAt === undefined || c.expiresAt - now > FORGE_FLOOR + 60);
 
-/** Open while a Forge coin can be spent now; closed once every unspent GEAR_CTRL coin is frozen; busy otherwise, a forge in flight included. */
-export function forgeState(gear: GearSection, listed: readonly Coin[], now: number): ForgeState {
+/** Open while a Forge coin can be spent now; closed once the live check found every Forge coin closed (`closed` is `Game.closedForge`); busy otherwise. */
+export function forgeState(gear: GearSection, listed: readonly Coin[], closed: ReadonlySet<string>, now: number): ForgeState {
   const coins = listed.filter((c) => usable(gear, c, now));
   if (coins.length) return { kind: "open", coins };
-  const unspent = listed.filter((c) => !c.isSpent);
-  return { kind: unspent.length > 0 && unspent.every(frozen) ? "closed" : "busy" };
+  return { kind: closed.size >= FORGE_COINS ? "closed" : "busy" };
 }
 
-export async function readForge(world: World, now: number): Promise<ForgeState> {
+export async function readForge(world: World, now: number, closed: ReadonlySet<string>): Promise<ForgeState> {
   const { gear, operator } = world.manifest;
   if (!gear) throw new Error(NO_FORGE);
-  const spendable = forgeState(gear, await holders(operator, gear.ctrl), now);
-  // The spendable listing leaves frozen coins out, so only the full one tells busy from closed.
-  // ponytail: the full listing holds every Forge coin ever spent; an index of live GEAR_CTRL holders replaces it.
-  return spendable.kind === "open" ? spendable : forgeState(gear, await holders(operator, gear.ctrl, "any"), now);
+  return forgeState(gear, await holders(operator, gear.ctrl), closed, now);
 }
 
 export type Read<T> = { readonly value: T } | { readonly error: string } | null;

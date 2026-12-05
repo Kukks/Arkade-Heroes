@@ -14,15 +14,24 @@ const { burialPaid } = await import("./pages/Grave.tsx");
 const { DEATH_MATCH_WHAT } = await import("./pages/Play.tsx");
 const { listedUntil } = await import("./panels/DuelSession.tsx");
 
-test("a headstone says what the burial paid out of the loser's records, to your wallet or to its owner's", () => {
+test("a headstone says what the burial paid out of the loser's records, to your wallet when you hold the program it paid, or to its owner's", () => {
   const sheetOf = (i: number) => decode(Sheet, hex.decode(fixture.heroes[i]!.sheet));
   for (const [kind, b] of Object.entries(fixture.burials)) {
     const lost = 1 - b.winner;
     const last = { ...hero(1n), sheet: sheetOf(lost), state: decode(State, hex.decode(b.states[lost]!)) };
     const paid = `${(fixture.value - b.stake).toLocaleString("en-US")} sat and its bag went to`;
-    assert.equal(burialPaid(last, last.sheet.ownerKey as Uint8Array), `${paid} your wallet`, kind);
-    assert.equal(burialPaid(last, sheetOf(b.winner).ownerKey as Uint8Array), `${paid} its owner's wallet`, kind);
+    const program = last.sheet.ownerProgram as Uint8Array, other = sheetOf(b.winner).ownerProgram as Uint8Array;
+    assert.equal(burialPaid(last, program), `${paid} your wallet`, kind);
+    assert.equal(burialPaid(last, other), `${paid} its owner's wallet`, kind);
+    const split = { ...last, sheet: { ...last.sheet, ownerKey: sheetOf(b.winner).ownerKey! } };
+    assert.equal(burialPaid(split, program), `${paid} your wallet`, `${kind}: another key, your program`);
   }
+});
+
+test("the death-match tab gives the same absorb chance as the Play card", async () => {
+  const { DEATH_ABSORB } = await import("./panels/death.ts");
+  assert.ok(DEATH_MATCH_WHAT.endsWith(`The winner takes the stake, and ${DEATH_ABSORB}.`), DEATH_MATCH_WHAT);
+  assert.match(DEATH_ABSORB, new RegExp(`has a ${(ABSORB_CHANCE * 100) / 256}% chance`));
 });
 
 test("the Play card's death match gives the burial's absorb chance from the engine", () => {

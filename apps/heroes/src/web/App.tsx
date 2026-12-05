@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { Grace } from "@arkade/keeper";
-import { audit, type ClosedLanes } from "../world/audit.ts";
+import { auditFixed, liveCheck, type Live } from "../world/audit.ts";
 import { parseManifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
 import { openWorld, type World } from "../world/world.ts";
-import { worldServer } from "./coordination.ts";
+import { controlHints, worldServer } from "./coordination.ts";
 import { Game } from "./game.ts";
 import { Arena } from "./pages/Arena.tsx";
 import { ArenaDeath } from "./pages/ArenaDeath.tsx";
@@ -26,7 +26,7 @@ import { Welcome } from "./pages/Welcome.tsx";
 import { startupReason } from "./plain.ts";
 import { GameContext, go, sats, useSnapshot } from "./state.ts";
 import { SessionStrip } from "./ui/SessionStrip.tsx";
-import { destinationOf, normalPhrase, openPlayer, storePhrase, storedPhrase } from "./wallet.ts";
+import { destinationOf, normalPhrase, openPlayer, pinnedWorld, storePhrase, storedPhrase, worldRefusal } from "./wallet.ts";
 import "./app.css";
 
 const NAV = [["/", "Roster"], ["/play", "Play"], ["/wallet", "Wallet"]] as const;
@@ -35,8 +35,8 @@ const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight|forge)(\
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
 
-type Opened = { readonly world: World; readonly closed: ClosedLanes };
-type Boot = { phase: "loading" } | { phase: "failed"; what: string; why: string } | ({ phase: "ready" } & Opened);
+type Opened = { readonly world: World; readonly live: Live };
+type Boot = { phase: "loading" } | { phase: "failed"; what: string; why: string; final: boolean } | ({ phase: "ready" } & Opened);
 
 async function step<T>(what: string, fn: () => Promise<T> | T): Promise<T> {
   try {
@@ -46,33 +46,46 @@ async function step<T>(what: string, fn: () => Promise<T> | T): Promise<T> {
   }
 }
 
+const refuse = (why: string) => ({ what: "This page opens only the world it was built for.", why, final: true });
+
 async function boot(): Promise<Opened> {
-  const json = await step("Could not load the world file.", async () => {
+  let pin: string | undefined;
+  try {
+    pin = pinnedWorld(import.meta.env);
+  } catch (e) {
+    throw refuse((e as Error).message);
+  }
+  const bytes = await step("Could not load the world file.", async () => {
     const res = await fetch("/world.json");
     if (!res.ok) throw Object.assign(new Error(`the server answered ${res.status}`), { status: res.status });
-    return res.json() as Promise<unknown>;
+    return res.arrayBuffer();
   });
+  const refused = await worldRefusal(bytes, pin);
+  if (refused) throw refuse(refused);
+  const json = await step("Could not load the world file.", () => JSON.parse(new TextDecoder().decode(bytes)) as unknown);
   const manifest = await step("The world file is not valid.", () => parseManifest(json));
   const world = await step("The operator does not run this world.", () =>
     openWorld(manifest, { operator: new RestArkProvider(manifest.operator), indexer: new RestIndexerProvider(manifest.operator) }));
-  const closed = await step("This world failed its audit.", async () => {
+  const live = await step("This world failed its audit.", async () => {
+    const hints = controlHints();
     const finished = await finishPending(world, new Grace(0));
     // ponytail: the indexer lists a completed spend's outputs within about 100 ms; a slower one fails this audit once and "Try again" passes
     if (finished.length) await new Promise((r) => setTimeout(r, 500));
-    return audit(world);
+    await auditFixed(world);
+    return liveCheck(world, await hints, true);
   });
   void worldServer();
-  return { world, closed };
+  return { world, live };
 }
 
 const sessions = new Map<string, Promise<Game>>();
-function session({ world, closed }: Opened, phrase: string, explorer: string): Promise<Game> {
+function session({ world, live }: Opened, phrase: string, explorer: string): Promise<Game> {
   let s = sessions.get(phrase);
   if (!s) {
     s = (async () => {
       const { operator, network, renewWindow } = world.manifest;
       const player = await openPlayer(phrase, { operator, explorer, mainnet: network === MAINNET, renewWindow });
-      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), closed);
+      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), live);
       game.start();
       return game;
     })();
@@ -97,13 +110,20 @@ function RefreshError({ game }: { game: Game }) {
   return error && <p className="status-line" role="status"><span className="dot bad" />{error}. Showing what we last saw.</p>;
 }
 
-function Failure({ what, why, retry }: { what: string; why: string; retry: () => void }) {
+function Halted({ game }: { game: Game }) {
+  const halted = useSnapshot(game).halted;
+  return halted && <p className="status-line" role="alert"><span className="dot bad" />No hero can be summoned or bred, and no item forged, until this world passes its audit again; your heroes play on. What went wrong: {halted}</p>;
+}
+
+const idle = () => () => {};
+
+function Failure({ what, why, retry }: { what: string; why: string; retry: (() => void) | undefined }) {
   return (
     <section className="card err-card" role="alert">
       <h2>{what}</h2>
       <p className="muted">Nothing can be paid for until this is fixed. What went wrong:</p>
       <p className="mono why">{why}</p>
-      <div className="btn-row"><button type="button" className="btn primary" onClick={retry}>Try again</button></div>
+      {retry && <div className="btn-row"><button type="button" className="btn primary" onClick={retry}>Try again</button></div>}
     </section>
   );
 }
@@ -115,13 +135,15 @@ export function App() {
   const [phrase, setPhrase] = useState(storedPhrase);
   const [notice, setNotice] = useState<string | null>(null);
   const [game, setGame] = useState<Game | { error: string } | null>(null);
+  // Breed reads the lane without subscribing, so it re-renders from here when a lane closes or the page halts.
+  useSyncExternalStore(game instanceof Game ? game.subscribe : idle, () => (game instanceof Game ? game.lane?.id : undefined));
 
   useEffect(() => {
     let live = true;
     setBoot({ phase: "loading" });
     boot().then(
       (opened) => live && setBoot({ phase: "ready", ...opened }),
-      (e: { what?: string; why?: string }) => live && setBoot({ phase: "failed", what: e.what ?? "Could not start.", why: e.why ?? startupReason(e) }),
+      (e: { what?: string; why?: string; final?: boolean }) => live && setBoot({ phase: "failed", what: e.what ?? "Could not start.", why: e.why ?? startupReason(e), final: e.final === true }),
     );
     return () => { live = false; };
   }, [attempt]);
@@ -153,7 +175,7 @@ export function App() {
   if (route === "/gallery") page = <Gallery />;
   else if (/^\/fight(\?|$)/.test(route)) page = <Fight key={route} route={route} />;
   else if (boot_.phase === "loading") page = <p className="status-line"><span className="dot wait" />Opening the world…</p>;
-  else if (boot_.phase === "failed") page = <Failure what={boot_.what} why={boot_.why} retry={() => setAttempt((n) => n + 1)} />;
+  else if (boot_.phase === "failed") page = <Failure what={boot_.what} why={boot_.why} retry={boot_.final ? undefined : () => setAttempt((n) => n + 1)} />;
   else if (!phrase) page = <Welcome onEnter={enter} />;
   else if (game === null) page = <p className="status-line"><span className="dot wait" />Opening your wallet…</p>;
   else if ("error" in game) page = <Failure what="Could not open your wallet." why={game.error} retry={() => setAttempt((n) => n + 1)} />;
@@ -191,6 +213,7 @@ export function App() {
       <main className="content">
         {notice && <p className="status-line" role="status"><span className="dot info" />{notice}</p>}
         {game instanceof Game && <RefreshError game={game} />}
+        {game instanceof Game && <Halted game={game} />}
         {/* Always rendered, so a page shown before the wallet opens keeps its state when the game arrives. */}
         <GameContext.Provider value={game instanceof Game ? game : null}>{page}</GameContext.Provider>
       </main>

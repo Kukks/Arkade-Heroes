@@ -26,6 +26,7 @@ const CHECKS = [
   "2 every genesis HERO_CTRL output sits at GenesisVault(publisher)",
   "3 every vault is spent to a lane of the manifest",
   "4 every unspent HERO_CTRL coin sits at a lane, one per lane",
+  "7 every unspent GEAR_CTRL coin is a Forge coin holding one unit",
 ].map((c) => `audit failed: ${c}`);
 
 /** What the start-up card says went wrong: a check the page computed itself, or the console sentence. */

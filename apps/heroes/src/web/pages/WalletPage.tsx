@@ -1,13 +1,10 @@
 import { Suspense, lazy, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { hex } from "@scure/base";
 import { ArkAddress, ArkNote } from "@arkade-os/sdk";
-import { p2tr } from "../../world/address.ts";
 import { encodeDestination, type Destination } from "../../world/card.ts";
 import { handleMethod, publishHandle, resolveHandle } from "../../world/handles.ts";
-import { coinsAt } from "../../world/ledger.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
-import { addressOf, assetLabel, assetTotals, isHandle, keyTail, lookupError, pinCheck, pinKey, pinnedSolver, pins } from "../wallet.ts";
+import { addressOf, assetLabel, isHandle, keyTail, lookupError, pinCheck, pinKey, pinnedSolver, pins, walletAssets } from "../wallet.ts";
 import "../ui/SignSheet.css";
 
 const DIRECTORY: string | undefined = import.meta.env.VITE_LNURL;
@@ -120,8 +117,8 @@ function Assets() {
 
   useEffect(() => {
     let live = true;
-    void coinsAt(game.world.manifest.operator, [hex.encode(p2tr(game.player.program))], true).then(
-      (coins) => { if (live) setAssets(assetTotals(coins)); },
+    void walletAssets(game.world, game.player.wallet).then(
+      (totals) => { if (live) setAssets(totals); },
       (e: unknown) => { if (live) setAssets(plain("Could not read your assets", e)); });
     return () => { live = false; };
   }, [game, balance]);

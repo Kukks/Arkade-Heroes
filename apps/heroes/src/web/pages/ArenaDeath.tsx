@@ -3,7 +3,7 @@ import { BAG_KINDS, acceptDeathMatch, engageDeathMatch, orderDeathMatch } from "
 import type { Signer } from "../../world/tx.ts";
 import { ANY, when } from "../duels.ts";
 import { nowSeconds } from "../game.ts";
-import { dangerLines, deathEntryRefusal, deathPostRefusal, engageInBackground } from "../panels/death.ts";
+import { DEATH_ABSORB, dangerLines, deathEntryRefusal, deathPostRefusal, engageInBackground } from "../panels/death.ts";
 import { go } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
@@ -42,8 +42,8 @@ export function ArenaDeath({ route }: { route: string }) {
       <header className="page-head"><h1>Death match</h1></header>
       <ArenaTabs kind="deathMatch" />
       <p className="muted arena-intro">
-        Both heroes stake the same sats from their purses, and the loser's hero is burned for good. The winner's wallet takes the stake, and the winner may
-        carry some of the loser's traits. A hero enters only with at most {BAG_KINDS} kinds of assets in its bag besides HERO.
+        Both heroes stake the same sats from their purses, and the loser's hero is burned for good. The winner's wallet takes the stake, and {DEATH_ABSORB}.
+        A hero enters only with at most {BAG_KINDS} kinds of assets in its bag besides HERO.
       </p>
 
       <ArenaBoard arena={arena} post={deathPostRefusal} chip={PERMANENT}

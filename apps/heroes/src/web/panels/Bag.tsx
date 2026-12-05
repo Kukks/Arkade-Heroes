@@ -2,16 +2,15 @@ import { useEffect, useState } from "react";
 import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
 import { cancelFund, fundOutpoint, stash, stashFunding, unstash } from "../../world/actions.ts";
-import { p2tr } from "../../world/address.ts";
 import { BAG_KINDS, CARRIER, stashDigest, unstashDigest } from "../../world/kernel.ts";
-import { coin, coinsAt, held, type Coin, type Hero } from "../../world/ledger.ts";
+import { coin, held, type Coin, type Hero } from "../../world/ledger.ts";
 import type { Signer } from "../../world/tx.ts";
 import { assetArg, type World } from "../../world/world.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
-import { assetLabel, assetTotals } from "../wallet.ts";
+import { assetLabel, walletAssets } from "../wallet.ts";
 import { bagOf, count, liveHero, notAfter, stashRefusal, unstashRefusal, units, until, useAct } from "./hero.ts";
 import { amountOf, fundCoins, takeBackDigest } from "./purse.ts";
 import "./hero.css";
@@ -44,8 +43,8 @@ export function Bag({ hero }: { hero: Hero }) {
   // Each refresh hands in a new `hero`, so a payment the ledger lists late still shows up here.
   useEffect(() => {
     let live = true;
-    coinsAt(world.manifest.operator, [hex.encode(p2tr(player.program))], true).then(
-      (coins) => live && setWallet({ value: assetTotals(coins) }),
+    walletAssets(world, player.wallet).then(
+      (totals) => live && setWallet({ value: totals }),
       (e: unknown) => live && setWallet({ error: plain("Could not read your wallet's assets", e) }),
     );
     fundCoins(world, player.key).then(

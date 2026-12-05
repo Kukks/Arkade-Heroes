@@ -3,7 +3,7 @@ import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { Extension, arkade, asset, verifyTapscriptSignatures, type Transaction } from "@arkade-os/sdk";
 import { FORGE_COINS, isForgeCoin } from "./forge.ts";
 import { BASE, LANE_STRIDE } from "./kernel.ts";
-import { coinAt, holders, unitsAt, virtualTx } from "./ledger.ts";
+import { coinAt, coinsOf, held, holders, unitsAt, virtualTx, type Coin } from "./ledger.ts";
 import { GEAR_KINDS, type GearSection } from "./manifest.ts";
 import type { World } from "./world.ts";
 
@@ -20,6 +20,17 @@ const CHECKS = [
 function check(ok: boolean, n: 1 | 2 | 3 | 4 | 5 | 6 | 7, why: string): asserts ok {
   if (!ok) throw new Error(`audit failed: ${CHECKS[n - 1]}: ${why}`);
 }
+
+// A plain Error still, so the page shows its check's name.
+function placed(ok: boolean, n: 4 | 7, why: string): asserts ok {
+  if (!ok) throw Object.assign(new Error(`audit failed: ${CHECKS[n - 1]}: ${why}`), { stray: true });
+}
+
+/** True for a live check that found a control unit outside the lanes or the Forge, or more than one at one of them; false for one that could not locate a unit. */
+export const isStray = (e: unknown): boolean => e instanceof Error && (e as { stray?: unknown }).stray === true;
+
+const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
+const OUTPOINT = /^[0-9a-f]{64}:\d{1,10}$/;
 
 /** The input of `tx` that spends `txid:vout` through its checkpoint, or -1. */
 async function spending(url: string, tx: Transaction, txid: string, vout: number): Promise<number> {
@@ -45,11 +56,65 @@ function operatorSigned(world: World, tx: Transaction, i: number, what: string):
 /** Ids of the lanes whose control coin can no longer be spent or renewed: they summon no more heroes, and the rest of the world plays on. */
 export type ClosedLanes = ReadonlySet<bigint>;
 
+/** What a live check found: the closed lanes and Forge coins, and every coin it located a control unit in, to re-read next time. */
+export interface Live {
+  readonly closed: ClosedLanes;
+  /** Forge coins (`txid:vout`) that can no longer be spent or renewed: closed for forging, while the world passes. */
+  readonly closedForge: ReadonlySet<string>;
+  readonly seen: readonly string[];
+}
+
 /** Proves the publisher cannot mint heroes outside the lanes, nor gear outside the Forge: throws naming the first check that fails, else returns the closed lanes. */
 export async function audit(world: World): Promise<ClosedLanes> {
+  await auditFixed(world);
+  return (await liveCheck(world, [], true)).closed;
+}
+
+/**
+ * Checks 4 and 7 against the control coins as they are now. Each control unit is located: in the live and swept coins of its asset,
+ * else at one of `hints` (read here, never trusted), else, with `fallback`, among every coin that ever held it.
+ * A unit outside the lanes or the Forge, or more than one at one, throws an error `isStray` names; a unit not located throws another.
+ */
+export async function liveCheck(world: World, hints: readonly string[] = [], fallback = false): Promise<Live> {
   const { manifest: m, assets } = world;
   const url = m.operator;
-  const lanes = new Set(m.lanes.map((l) => l.script));
+  // Checks 1 and 6 fix each supply: no unit can sit anywhere this does not count.
+  const supply = new Map<string, number>([[assets.heroCtrl, m.lanes.length], ...(m.gear ? [[m.gear.ctrl, FORGE_COINS] as const] : [])]);
+  const rows = new Map<string, Coin>();
+  const read = (coins: readonly Coin[]) => { for (const c of coins) rows.set(outpoint(c), c); };
+  const missing = () => [...supply].filter(([id, n]) => [...rows.values()].reduce((s, c) => s + (c.isSpent ? 0n : held(c, id)), 0n) < BigInt(n)).map(([id]) => id);
+  for (const id of supply.keys()) read(await holders(url, id, "renewable"));
+  if (missing().length) read(await coinsOf(url, hints.filter((h) => OUTPOINT.test(h) && !rows.has(h)).slice(0, m.lanes.length + FORGE_COINS)));
+  if (fallback) for (const id of missing()) read(await holders(url, id, "any"));
+  const unspent = [...rows.values()].filter((c) => !c.isSpent);
+
+  const ctrl = unspent.filter((c) => held(c, assets.heroCtrl) > 0n);
+  const stray = ctrl.find((c) => !m.lanes.some((l) => l.script === c.script));
+  placed(stray === undefined, 4, `${stray?.txid}:${stray?.vout} at ${stray?.script}`);
+  const lanes = m.lanes.map((l) => ({ id: l.id, at: ctrl.filter((c) => c.script === l.script) }));
+  for (const { id, at } of lanes) {
+    placed(at.length <= 1 && at.every((c) => held(c, assets.heroCtrl) === 1n), 4, `lane ${id} holds ${at.reduce((s, c) => s + held(c, assets.heroCtrl), 0n)} units in ${at.length} coins`);
+  }
+  const gear = m.gear;
+  const forge = gear ? unspent.filter((c) => held(c, gear.ctrl) > 0n) : [];
+  const off = forge.find((c) => !isForgeCoin(gear!, c));
+  placed(off === undefined, 7, `${off?.txid}:${off?.vout} at ${off?.script}`);
+  placed(forge.length <= FORGE_COINS, 7, `${forge.length} coins hold GEAR_CTRL, not ${FORGE_COINS}`);
+
+  const lost = lanes.find(({ at }) => at.length === 0);
+  check(lost === undefined, 4, `lane ${lost?.id}'s unit is in no unspent coin listed`);
+  check(!gear || forge.length === FORGE_COINS, 7, `${forge.length} coins hold GEAR_CTRL, not ${FORGE_COINS}`);
+  return {
+    closed: new Set(lanes.filter(({ at }) => at[0]!.isUnrolled).map(({ id }) => id)),
+    closedForge: new Set(forge.filter((c) => c.isUnrolled).map(outpoint)),
+    seen: [...ctrl, ...forge].map(outpoint),
+  };
+}
+
+/** Checks 1, 2, 3, 5 and 6, which read what never changes once written: throws naming the first that fails. */
+export async function auditFixed(world: World): Promise<void> {
+  const { manifest: m, assets } = world;
+  const url = m.operator;
 
   const tx = await virtualTx(url, m.genesis);
   const packet = Extension.fromTx(tx).getPackets().find((p) => p.type() === asset.Packet.PACKET_TYPE);
@@ -94,20 +159,12 @@ export async function audit(world: World): Promise<ClosedLanes> {
     check(unitsAt(tx, assets.gen0, v) > 0n, 1, `vault ${v} holds no GEN0`);
   }
 
-  // Swept coins and coins that can no longer be spent or renewed still hold their units where they sit, and no filter lists both without the spent ones.
-  const now = (await holders(url, assets.heroCtrl, "any")).filter((c) => !c.isSpent);
-  const stray = now.find((c) => !lanes.has(c.script));
-  check(stray === undefined, 4, `${stray?.txid}:${stray?.vout} at ${stray?.script}`);
-  check(now.length === m.lanes.length && new Set(now.map((c) => c.script)).size === m.lanes.length, 4, `${now.length} coins for ${m.lanes.length} lanes`);
-  const closed: ClosedLanes = new Set(m.lanes.filter((l) => now.some((c) => c.script === l.script && c.isUnrolled)).map((l) => l.id));
-
   const trophy = asset.AssetId.fromString(m.wilds.trophy);
   const issued = Extension.fromTx(await virtualTx(url, hex.encode(trophy.txid))).getPackets().find((p) => p.type() === asset.Packet.PACKET_TYPE);
   const group = issued && asset.Packet.fromBytes(issued.serialize()).groups[trophy.groupIndex];
   check(group !== undefined, 5, `no asset group ${trophy.groupIndex}`);
   check(group.isIssuance() && group.controlAsset === null, 5, `issuance: ${group.isIssuance()}, control asset: ${group.controlAsset !== null}`);
   if (m.gear) await auditGear(url, m.gear);
-  return closed;
 }
 
 async function auditGear(url: string, gear: GearSection): Promise<void> {
@@ -128,9 +185,4 @@ async function auditGear(url: string, gear: GearSection): Promise<void> {
   });
   const further = rest.findIndex((g, i) => i >= GEAR_KINDS && g.isIssuance());
   check(further < 0, 6, `group ${further + 1} is a further issuance`);
-
-  const now = (await holders(url, gear.ctrl, "any")).filter((c) => !c.isSpent);
-  const stray = now.find((c) => !isForgeCoin(gear, c));
-  check(stray === undefined, 7, `${stray?.txid}:${stray?.vout} at ${stray?.script}`);
-  check(now.length === FORGE_COINS, 7, `${now.length} coins hold GEAR_CTRL, not ${FORGE_COINS}`);
 }

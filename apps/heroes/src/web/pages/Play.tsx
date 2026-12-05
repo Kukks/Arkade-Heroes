@@ -1,14 +1,14 @@
-import { ABSORB_CHANCE } from "../../engine/death-match.ts";
 import { CARRIER } from "../../world/kernel.ts";
 import { HUNT_ENERGY } from "../../world/wilds.ts";
 import { NO_BREED, NO_LANE, isEgg } from "../game.ts";
+import { DEATH_ABSORB } from "../panels/death.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
 import { forgeWhat } from "./forge.ts";
 import "./Play.css";
 
 type Stake = "free" | "energy only" | "costs sats" | "costs TROPHY" | "permanent";
 const STAKE_CLASS: Readonly<Record<Stake, string>> = { "free": "free", "energy only": "energy", "costs sats": "sats", "costs TROPHY": "trophy", "permanent": "permanent" };
-export const DEATH_MATCH_WHAT = `Both heroes stake sats, and the loser's hero is burned for good. The winner takes the stake, and each expressed trait of the loser that outranks the winner's carried trait at its locus has a ${(ABSORB_CHANCE * 100) / 256}% chance to become the winner's carried trait.`;
+export const DEATH_MATCH_WHAT = `Both heroes stake sats, and the loser's hero is burned for good. The winner takes the stake, and ${DEATH_ABSORB}.`;
 
 export function Play() {
   const game = useGame();

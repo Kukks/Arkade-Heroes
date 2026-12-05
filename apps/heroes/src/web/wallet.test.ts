@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress, Wallet } from "@arkade-os/sdk";
+import { p2tr } from "../world/address.ts";
 import { encodeDestination, signCard } from "../world/card.ts";
 import { handleMethod, resolveHandle } from "../world/handles.ts";
 import type { Manifest } from "../world/manifest.ts";
 import {
-  addressOf, assetLabel, assetTotals, isHandle, keyTail, newPhrase, normalPhrase, openPlayer, pinCheck, pinKey, pinnedSolver, pins, storePhrase, storedPhrase,
+  addressOf, assetLabel, assetTotals, isHandle, keyTail, newPhrase, normalPhrase, openPlayer, pinCheck, pinKey, pinnedSolver, pinnedWorld, pins, storePhrase, storedPhrase, walletAssets,
+  worldRefusal,
 } from "./wallet.ts";
 
 const store = new Map<string, string>();
@@ -17,12 +20,12 @@ const A = newPhrase(), B = newPhrase();
 const net = { operator: "http://operator.test", explorer: "http://explorer.test", mainnet: false, renewWindow: 43_200 };
 
 type Config = Parameters<typeof Wallet.create>[0];
+const addressAt = (program: number) => new ArkAddress(new Uint8Array(32).fill(2), new Uint8Array(32).fill(program), "tark").encode();
 function captureCreate(t: import("node:test").TestContext): { config?: Config } {
   const seen: { config?: Config } = {};
-  const address = new ArkAddress(new Uint8Array(32).fill(2), new Uint8Array(32).fill(3), "tark").encode();
   t.mock.method(Wallet, "create", async (config: Config) => {
     seen.config = config;
-    return { identity: config.identity, getAddress: async () => address };
+    return { identity: config.identity, getAddress: async () => addressAt(3), getOwnAddress: async () => addressAt(4) };
   });
   return seen;
 }
@@ -49,6 +52,11 @@ test("the wallet renews its own coins inside the world's renewal window and swee
   assert.equal(seen.config && "settlementConfig" in seen.config, false);
 });
 
+test("the player's program is the wallet's own address, not the address it receives at", async (t) => {
+  captureCreate(t);
+  assert.equal(hex.encode((await openPlayer(A, net)).program), "04".repeat(32));
+});
+
 test("addressOf pays the program on the manifest's signer, with the network's prefix", () => {
   const signer = "02" + "ab".repeat(32), program = new Uint8Array(32).fill(5);
   const at = (network: string) => addressOf({ manifest: { signer, network } as Manifest }, program);
@@ -65,6 +73,35 @@ test("Lightning is hidden unless the build pins both the solver's URL and its ca
   assert.equal(pinnedSolver({ VITE_SOLVER: "http://solver.test" }), undefined);
   assert.equal(pinnedSolver({ VITE_SOLVER_CARD: JSON.stringify(card) }), undefined);
   assert.deepEqual(pinnedSolver({ VITE_SOLVER: "http://solver.test", VITE_SOLVER_CARD: JSON.stringify(card) }), { url: "http://solver.test", card });
+});
+
+const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+test("a pinned page opens the /world.json whose SHA-256 is its pin, and refuses one changed byte naming both digests", async () => {
+  const bytes = new TextEncoder().encode('{\n  "network": "regtest"\n}\n');
+  const pin = pinnedWorld({ VITE_WORLD: sha256(bytes) });
+  assert.equal(await worldRefusal(bytes, pin), undefined);
+  const changed = bytes.slice();
+  changed[5] = bytes[5]! ^ 1;
+  assert.equal(await worldRefusal(changed, pin),
+    `This page was built for the /world.json with SHA-256 ${sha256(bytes)}, but was served one with SHA-256 ${sha256(changed)}.`);
+});
+
+test("without VITE_WORLD the page hashes nothing and opens what it is served", async (t) => {
+  const digest = t.mock.method(crypto.subtle, "digest");
+  assert.equal(pinnedWorld({}), undefined);
+  assert.equal(pinnedWorld({ VITE_WORLD: "" }), undefined);
+  assert.equal(await worldRefusal(new Uint8Array([1, 2, 3]), undefined), undefined);
+  assert.equal(digest.mock.callCount(), 0);
+});
+
+test("VITE_WORLD is read in lowercase without surrounding space; a value that is not 64 hex digits is refused", () => {
+  const pin = "ab".repeat(32);
+  assert.equal(pinnedWorld({ VITE_WORLD: pin.toUpperCase() }), pin);
+  assert.equal(pinnedWorld({ VITE_WORLD: ` ${pin}\n` }), pin);
+  for (const bad of [pin.slice(2), pin + "ab", "g" + pin.slice(1), `${pin}  world.json`, " "]) {
+    assert.throws(() => pinnedWorld({ VITE_WORLD: bad }), { message: `This page was built with VITE_WORLD set to ${JSON.stringify(bad)}, which is not a SHA-256 in hex.` });
+  }
 });
 
 test("a first key asks for a check, the same key proceeds, a changed key blocks; pins outlive the page", () => {
@@ -114,4 +151,16 @@ test("assets are summed per asset across the wallet's coins, and the world's tro
   const world = { manifest: { wilds: { trophy: "aa".repeat(34) } } as Manifest };
   assert.equal(assetLabel(world, "aa".repeat(34)), "TROPHY");
   assert.equal(assetLabel(world, "0123456789" + "bb".repeat(29)), "Asset 01234567…");
+});
+
+test("the wallet's assets add up the coins at every script the wallet answers", async (t) => {
+  const own = hex.encode(p2tr(new Uint8Array(32).fill(4))), twin = hex.encode(p2tr(new Uint8Array(32).fill(5)));
+  const units = new Map([[own, "3"], [twin, "4"]]);
+  t.mock.method(globalThis, "fetch", async (url: string) => Response.json({
+    vtxos: new URL(url).searchParams.getAll("scripts").map((script, vout) => ({
+      outpoint: { txid: "01".repeat(32), vout }, amount: "330", script, assets: [{ assetId: "t", amount: units.get(script) }],
+    })),
+  }));
+  const world = { manifest: { operator: "http://operator.test" } as Manifest };
+  assert.deepEqual(await walletAssets(world, { getWalletScripts: async () => [own, twin] }), new Map([["t", 7n]]));
 });
