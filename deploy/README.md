@@ -1,0 +1,53 @@
+# Deploy Arkade Heroes on Mutinynet
+
+Configure the host for `heroes.mutinynet.arkade.sh` to build the root `Dockerfile` using the repository root as the build context on every push to `main`. The build uses Node 24, the pnpm version in `package.json`, and the committed lockfile. The resulting image runs the coordination server and serves the built page, `/world.json`, and `/api` on the same origin. Route HTTPS traffic for the host to container port `5310`.
+
+Attach one persistent volume at `/data`. It holds `heroes.sqlite` and any SQLite sidecar files. The process runs as the `node` user, UID and GID `1000`. Give that user write access to the mounted directory. The image prepares `/data` for a new named volume.
+
+## Runtime configuration
+
+| Variable | Value or default | Secret |
+| --- | --- | --- |
+| `PORT` | `5310`. If you override it, route traffic to the new port. | No |
+| `HEROES_WEB` | `dist`, relative to the app directory. Leave the image default to serve the built page. | No |
+| `HEROES_MANIFEST` | `../../deploy/mutinynet/manifest.json`, relative to the app directory. Leave the image default for Mutinynet. | No |
+| `HEROES_DB` | `/data/heroes.sqlite`. Keep the database under `/data`. | No |
+| `HEROES_TICK_MS` | `2000`, the interval between coordination ticks in milliseconds. | No |
+| `HEROES_PUBLISHER_KEY_FILE` | Path to the publisher key supplied by the host as a read-only secret file readable by UID `1000`. | Secret file |
+| `HEROES_PUBLISHER_KEY` | Publisher's hex key supplied through a runtime secret variable instead of the file. If both are set, this value takes precedence. | Yes |
+
+Supply the publisher key at runtime. The server signs renewals of the world's lane, stock, pool and Forge coins with it. Give the funding wallet key to the genesis command only. The funding wallet also holds the lane treasury. Keep both keys out of the repository, build context and build arguments.
+
+The image checks `GET /api/ready` on `127.0.0.1:$PORT` every 10 seconds, with a 3-second timeout and a 30-second startup period. HTTP 200 means the server has opened the world and its readiness checks are passing. Route `/api/ready` to the same server if the host also checks readiness.
+
+## Build arguments
+
+None are needed on Mutinynet. The build sets `VITE_WORLD` to the SHA-256 of `deploy/mutinynet/manifest.json`, the file the image serves as `/world.json`, and the rest default to Mutinynet's services:
+
+| Argument | Default |
+| --- | --- |
+| `VITE_EXECUTOR` | `https://executor.mutinynet.arkade.sh` |
+| `VITE_LNURL` | `https://lnurl.mutinynet.arkade.sh` |
+| `VITE_EXPLORER` | `https://explorer.mutinynet.arkade.sh` |
+| `VITE_SOLVER` | Unset. For a pinned build, provide the solver URL together with `VITE_SOLVER_CARD`. |
+| `VITE_SOLVER_CARD` | Unset. For a pinned build, provide the solver's signed card as JSON together with `VITE_SOLVER`. |
+
+The Mutinynet build gets Lightning solvers from the network registry. The wallet uses `https://mempool.mutinynet.arkade.sh/api` for Bitcoin reads and links to the configured Arkade explorer.
+
+## Create the Mutinynet world
+
+Use the Mutinynet operator at `https://mutinynet.arkade.sh`. Its unilateral exit delay is 2,048 seconds, its batch session is 60 seconds, and it accepts up to `maxTxWeight` 40,000 and three `OP_RETURN` outputs. The intent fee is 0.2% when renewing a coin more than 518,656 seconds before it expires.
+
+From the repository root, give the genesis command a file containing a dedicated wallet's 32-byte key in hex. Use a wallet without assets. This example uses a key in the ignored `.world` directory. The command prints the required spendable balance (42,440 sats with the default stock) and its funding address. Fund that address on Mutinynet and wait for confirmation. The command boards the deposit, waits for spendable coins and creates the world. It writes `publisher.key` before submitting world transactions and `manifest.json` after creating the world. Use `--funding-timeout <seconds>` if the funding window needs to exceed the default of 3,600 seconds.
+
+```powershell
+pnpm --filter @heroes/app genesis -- `
+  --operator https://mutinynet.arkade.sh `
+  --esplora https://mempool.mutinynet.arkade.sh/api `
+  --wallet-key .world/mutinynet-wallet.key `
+  --out .world/mutinynet
+New-Item -ItemType Directory -Force deploy/mutinynet | Out-Null
+Copy-Item -LiteralPath .world/mutinynet/manifest.json -Destination deploy/mutinynet/manifest.json
+```
+
+Commit `deploy/mutinynet/manifest.json` as written. The next build pins the page to it, and the page checks the pin against `/world.json` before opening the world. Put `publisher.key` into the host's runtime secret store. Until the manifest is present, the image can build and its default command exits with a message naming the missing manifest.

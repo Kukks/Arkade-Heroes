@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Wallet } from "@arkade-os/sdk";
+import { waitForGenesisFunds } from "../../tools/genesis-funding.ts";
 import { CATALOG, STOCK, createWorld, fundStock, issueGear, stockSats, type StockPlan } from "./genesis.ts";
 import type { Deps, World } from "./world.ts";
 
@@ -27,4 +28,29 @@ test("a gear catalog of other than four kinds is refused before the operator or 
     await assert.rejects(issueGear(reached as Deps, reached as Wallet, new Uint8Array(32), "ab".repeat(32) + "0000", kinds),
       { name: "RangeError", message: `gear: the Forge sells 4 kinds, not ${kinds.length}` });
   }
+});
+
+test("genesis funding gives the address and stops when the spendable balance is too low", async () => {
+  const messages: string[] = [];
+  const wallet = {
+    getBoardingAddress: async () => "funding-address",
+    getSpendableVtxos: async () => [{ value: 200 }],
+    getBoardingUtxos: async () => [],
+    settle: async () => assert.fail("no deposit to settle"),
+  };
+  await assert.rejects(waitForGenesisFunds(wallet, 42_440n, 0, (message) => messages.push(message)),
+    /Genesis needs 42440 spendable sats, but the wallet holds 200\. Fund funding-address and retry\./);
+  assert.deepEqual(messages, ["Genesis needs 42440 spendable sats. The boarding address is funding-address."]);
+});
+
+test("genesis funding settles a confirmed deposit and checks the resulting spendable balance", async () => {
+  let settled = false;
+  const wallet = {
+    getBoardingAddress: async () => "funding-address",
+    getSpendableVtxos: async () => settled ? [{ value: 42_440 }] : [],
+    getBoardingUtxos: async () => [{ txid: "deposit", vout: 0, value: 42_440, status: { confirmed: true } }],
+    settle: async () => { settled = true; return "settlement"; },
+  };
+  await waitForGenesisFunds(wallet, 42_440n, 1_000, () => undefined);
+  assert.equal(settled, true);
 });

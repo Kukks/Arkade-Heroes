@@ -1,5 +1,6 @@
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { Mode } from "@arkade/packet-state";
+import { listing } from "./listing.ts";
 import { MIN_LENGTH, duelTerms } from "../src/world/duel.ts";
 import * as K from "../src/world/kernel.ts";
 import type { Hero } from "../src/world/ledger.ts";
@@ -11,7 +12,7 @@ import type { World } from "../src/world/world.ts";
 export const NOW = 1_850_000_000n;
 export const key = (n: number) => new Uint8Array(32).fill(n);
 export const owner = key(5);
-export const world = { worldId: key(1), duel: { pkScript: new Uint8Array(34).fill(2) }, deathMatch: { pkScript: new Uint8Array(34).fill(4) } } as unknown as World;
+export const world = listing({ worldId: key(1), duel: { pkScript: new Uint8Array(34).fill(2) }, deathMatch: { pkScript: new Uint8Array(34).fill(4) } });
 
 /** An idle first-generation hero, owned by `priv`'s key, with `state` written over its records. */
 export function hero(minted: bigint, state: Readonly<Record<string, bigint>> = {}, priv = owner): Hero {

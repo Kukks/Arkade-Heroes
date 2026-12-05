@@ -127,8 +127,8 @@ func TestBreed(t *testing.T) {
 		{"B26a", "dam's output one sat less", func(c *breedCase) { c.outs[0].Value-- }, "dam pays the breeding", "", ""},
 		{"B26b", "dam's output one sat more", func(c *breedCase) { c.outs[0].Value++ }, "dam pays the breeding", "", ""},
 		{"B26c", "dam's output at another script", func(c *breedCase) { c.outs[0].Script = otherScript }, "dam continues|source script", "", ""},
-		{"B27a", "egg at 329 sats", func(c *breedCase) { c.outs[2].Value = carrier - 1 }, "", "", "carrier only"},
-		{"B27b", "egg at 331 sats", func(c *breedCase) { c.outs[2].Value = carrier + 1 }, "", "", "carrier only"},
+		{"B27a", "egg at 329 sats", func(c *breedCase) { c.outs[2].Value = carrier - 1 }, "", "", "the value its mint gives it"},
+		{"B27b", "egg at 331 sats", func(c *breedCase) { c.outs[2].Value = carrier + 1 }, "", "", "the value its mint gives it"},
 		{"B28", "a GEN0 unit from the lane on the egg", func(c *breedCase) {
 			c.outs[2].Assets = w.heroCoin(c.egg, vmtest.Asset{ID: w.gen0, Amount: 1})
 			c.outs[3].Assets = w.assets(w.ctrl, int64(1), w.seq, int64(989), w.gen0, int64(39))

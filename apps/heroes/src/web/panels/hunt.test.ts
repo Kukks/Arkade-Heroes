@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
+import { listing } from "../../../test/listing.ts";
 import type { Coin, Hero } from "../../world/ledger.ts";
 import type { Stock } from "../../world/wilds.ts";
 import type { World } from "../../world/world.ts";
@@ -13,14 +14,14 @@ import { BUSY, LENGTH, NO_LOOT, afterSubmit, fightOf, follow, huntOf, outcomeOf,
 const f = JSON.parse(readFileSync(new URL("../../../test/vm/testdata/wilds.json", import.meta.url), "utf8"));
 const RENEW = 43_200;
 const inSession = decode(State, hex.decode(f.won.state));
-const world = {
+const world = listing({
   manifest: { renewWindow: RENEW },
   worldId: new Uint8Array(32),
   wilds: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), inSession.sessionModule as Uint8Array) },
   duel: { pkScript: new Uint8Array(34).fill(6) },
   hero: () => ({}),
   heroScript: () => new Uint8Array(34),
-} as unknown as World;
+});
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: f.start + 86_000, assets: [], commitmentTxids: [], ...over,
 });

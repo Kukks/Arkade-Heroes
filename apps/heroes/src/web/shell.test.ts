@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hex } from "@scure/base";
 import { Mode, type RecordData } from "@arkade/packet-state";
+import { listing } from "../../test/listing.ts";
 import { duelRound } from "../engine/duel.ts";
 import { p2tr } from "../world/address.ts";
 import type { Destination } from "../world/card.ts";
@@ -29,7 +30,7 @@ test("the signer signs the digest it was given and refuses any other before the 
 });
 
 const WILDS = new Uint8Array(32).fill(0xa1), DUEL = new Uint8Array(32).fill(0xd1), DEATH = new Uint8Array(32).fill(0xde), OTHER = new Uint8Array(32).fill(0x0f);
-const world = { manifest: { renewWindow: 43_200 }, wilds: { pkScript: p2tr(WILDS) }, duel: { pkScript: p2tr(DUEL) }, deathMatch: { pkScript: p2tr(DEATH) } } as unknown as World;
+const world = listing({ manifest: { renewWindow: 43_200 }, wilds: { pkScript: p2tr(WILDS) }, duel: { pkScript: p2tr(DUEL) }, deathMatch: { pkScript: p2tr(DEATH) } });
 
 test("moduleOf names the hunt, the duel and the death match by their programs, and nothing else", () => {
   assert.equal(moduleOf(world, WILDS), "hunt");

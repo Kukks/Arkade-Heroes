@@ -1,23 +1,24 @@
-import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
 import { duelRound } from "../engine/duel.ts";
 import { dueForRenewal } from "../world/actions.ts";
 import type { Hero } from "../world/ledger.ts";
 import { huntRound } from "../world/wilds.ts";
-import type { Contract, World } from "../world/world.ts";
+import { servedKind, type ModuleKind, type World } from "../world/world.ts";
 import { dueAt } from "./game.ts";
 
 export type Module = "hunt" | "duel" | "deathMatch";
 
-// One line per module the page knows, with the beacon round its sessions wait for.
-const MODULES: readonly { readonly module: Module; readonly contract: (w: World) => Contract; readonly round: (start: bigint) => number }[] = [
-  { module: "hunt", contract: (w) => w.wilds, round: huntRound },
-  { module: "duel", contract: (w) => w.duel, round: duelRound },
-  { module: "deathMatch", contract: (w) => w.deathMatch, round: duelRound },
-];
+// One line per module kind the page knows, with the beacon round its sessions wait for.
+const MODULES: Readonly<Record<ModuleKind, { readonly module: Module; readonly round: (start: bigint) => number }>> = {
+  wilds: { module: "hunt", round: huntRound },
+  duel: { module: "duel", round: duelRound },
+  deathMatch: { module: "deathMatch", round: duelRound },
+};
 
-const entryOf = (world: World, program: Uint8Array) =>
-  MODULES.find((m) => hex.encode(m.contract(world).pkScript.subarray(2)) === hex.encode(program));
+const entryOf = (world: World, program: Uint8Array) => {
+  const kind = servedKind(world, program);
+  return kind && MODULES[kind];
+};
 
 /** The module a session's program (a hero's `sessionModule`) belongs to. */
 export const moduleOf = (world: World, program: Uint8Array): Module | undefined => entryOf(world, program)?.module;

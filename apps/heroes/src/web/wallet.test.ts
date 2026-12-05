@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
-import { ArkAddress, RestExecutorProvider, Wallet } from "@arkade-os/sdk";
+import { ArkAddress, EsploraProvider, RestExecutorProvider, Wallet } from "@arkade-os/sdk";
 import { p2tr } from "../world/address.ts";
 import { encodeDestination, signCard } from "../world/card.ts";
 import { handleMethod, resolveHandle } from "../world/handles.ts";
 import type { Manifest } from "../world/manifest.ts";
 import {
-  addressOf, assetLabel, assetTotals, awayWindow, isHandle, keyTail, newPhrase, normalPhrase, openPlayer, pinCheck, pinKey, pinnedExecutor, pinnedSolver, pinnedWorld, pins,
+  addressOf, assetLabel, assetTotals, awayWindow, isHandle, keyTail, lightningEnabled, newPhrase, normalPhrase, openPlayer, pinCheck, pinKey, pinnedExecutor, pinnedSolver, pinnedWorld, pins,
   renewalLine, renewWhileAway, storePhrase, storedPhrase, walletAssets, worldRefusal,
 } from "./wallet.ts";
 
@@ -122,12 +122,38 @@ test("addressOf pays the program on the manifest's signer, with the network's pr
   assert.match(at("bitcoin"), /^ark1/);
 });
 
-test("Lightning is hidden unless the build pins both the solver's URL and its card", () => {
+test("a Lightning pin needs both the solver's URL and its card", () => {
   const card = { name: "s", discovery_pubkey: "00", transports: {}, markets: [] };
   assert.equal(pinnedSolver({}), undefined);
   assert.equal(pinnedSolver({ VITE_SOLVER: "http://solver.test" }), undefined);
   assert.equal(pinnedSolver({ VITE_SOLVER_CARD: JSON.stringify(card) }), undefined);
   assert.deepEqual(pinnedSolver({ VITE_SOLVER: "http://solver.test", VITE_SOLVER_CARD: JSON.stringify(card) }), { url: "http://solver.test", card });
+});
+
+test("Lightning shows on regtest with a pin and on mutinynet with registry discovery", () => {
+  const solver = { url: "http://solver.test", card: { name: "s", discovery_pubkey: "00", transports: {}, markets: [] } };
+  assert.equal(lightningEnabled("regtest", solver), true);
+  assert.equal(lightningEnabled("regtest", undefined), false);
+  assert.equal(lightningEnabled("mutinynet", undefined), true);
+});
+
+test("the wallet uses the Mutinynet Bitcoin API for the Arkade Explorer setting and keeps explicit Bitcoin API URLs", async (t) => {
+  const seen = captureCreate(t);
+  const requested: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requested.push(url);
+    return Response.json([]);
+  });
+  for (const explorer of ["https://explorer.mutinynet.arkade.sh/", net.explorer]) {
+    await openPlayer(A, { ...net, explorer });
+    const provider = seen.config?.onchainProvider;
+    assert.ok(provider instanceof EsploraProvider);
+    await provider.getCoins("funding-address");
+  }
+  assert.deepEqual(requested, [
+    "https://mempool.mutinynet.arkade.sh/api/address/funding-address/utxo",
+    `${net.explorer}/address/funding-address/utxo`,
+  ]);
 });
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");

@@ -6,7 +6,7 @@ import { Mode } from "@arkade/packet-state";
 import {
   cancelOffer, dueForRenewal, hatch, laneNearFloor, nextRound, offerFunding, offerNearFloor, renewHero, summon, transfer, transferDigest, type Spend,
 } from "../world/actions.ts";
-import { isStray, liveCheck, type ClosedLanes, type Live } from "../world/audit.ts";
+import { UNCHECKED, isStray, runningCheck, type ClosedLanes, type Live } from "../world/audit.ts";
 import type { Destination } from "../world/card.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coin, coinAt, coinsAt, heroesOf, laneCoin, type Coin, type Hero } from "../world/ledger.ts";
@@ -18,6 +18,7 @@ import type { World } from "../world/world.ts";
 import { OfferRegistration } from "./coordination.ts";
 import { concession } from "./duels.ts";
 import { finishForges } from "./forges.ts";
+import { MarketLedger } from "./market.ts";
 import { plain, startupReason } from "./plain.ts";
 import type { Player } from "./wallet.ts";
 
@@ -41,6 +42,7 @@ export const POLL_MS = 3_000;
 const STALE_OFFER = "This payment is too close to expiring to summon with. Take your sats back, then pay again.";
 export const NO_LANE = "Every lane of this world is closed, so no hero can be summoned. Your heroes play on.";
 export const NO_BREED = "Every lane of this world is closed, so no egg can be bred. Your heroes play on.";
+export const LANE_BUSY = "No lane of this world can take a payment just now. Try again shortly.";
 const MAX_TRIES = 4;
 const BEACON_DELAY = 2;
 const RETRY_MS = 30_000, RETRY_MAX_MS = 600_000;
@@ -56,6 +58,7 @@ const bySerial = (a: Hero, b: Hero) => (a.serial < b.serial ? -1 : 1);
 
 /** Everything the player has in flight is read back from the ledger on each tick and finished from there. */
 export class Game {
+  readonly market: MarketLedger;
   private live: Live;
   private strays = 0;
   private snap: Snapshot = { heroes: [], offers: [], balance: null, recoverable: 0, loaded: false, refreshError: null, unlisted: [], problems: new Map(), halted: null };
@@ -71,23 +74,46 @@ export class Game {
   private kept = new Set<bigint>();
   private readonly grace = new Grace();
   private readonly registration: OfferRegistration;
+  private readonly nextCheck: (hints: readonly string[]) => Promise<Live>;
   private ticking: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
+  /** `unaudited` opens the world for the player's own sats alone: its audit failed, so nothing that pays the world goes out until a reload passes it. */
   constructor(readonly world: World, readonly player: Player, readonly dest: Destination, private readonly server: Promise<boolean>,
-    live: Live = { closed: new Set(), closedForge: new Set(), seen: [] }) {
+    live: Live = UNCHECKED, private readonly unaudited = false) {
     if (!world.manifest.lanes.length) throw new Error("the world has no lane");
     this.live = live;
     this.registration = new OfferRegistration(server, dest);
+    this.market = new MarketLedger(world, player, dest);
+    this.nextCheck = runningCheck(world);
   }
 
   /** The lanes the latest live check found closed. */
   get closed(): ClosedLanes { return this.live.closed; }
+  /** The lanes the latest live check found busy: no summon goes to them, and they take payments again shortly. */
+  get busy(): ClosedLanes { return this.live.busy; }
   /** The Forge coins (`txid:vout`) the latest live check found closed for forging. */
   get closedForge(): ReadonlySet<string> { return this.live.closedForge; }
-  /** The first lane not closed, which the page summons on; none when every lane is closed or the page is halted. */
-  get lane(): Lane | undefined { return this.snap.halted ? undefined : this.world.manifest.lanes.find((l) => !this.live.closed.has(l.id)); }
+  /** The first lane neither closed nor busy, which the page summons on; none when no lane is free, the page is halted or the world is unaudited. */
+  get lane(): Lane | undefined { return this.free(); }
   get cost(): bigint | undefined { return this.lane && this.lane.price + CARRIER; }
+
+  /** The first lane of `value`, or of any price when none is given, that a summon can go to now. */
+  private free(value?: bigint): Lane | undefined {
+    if (this.snap.halted || this.unaudited) return undefined;
+    return this.world.manifest.lanes.find((l) =>
+      (value === undefined || l.price + CARRIER === value) && !this.live.closed.has(l.id) && !this.live.busy.has(l.id));
+  }
+
+  /** A lane of this price is not closed, so a summon takes a payment of it once that lane is free. */
+  private takes = (value: bigint) =>
+    !this.snap.halted && !this.unaudited && this.world.manifest.lanes.some((l) => l.price + CARRIER === value && !this.live.closed.has(l.id));
+
+  /** The lane a 410 named, while the page's own check has it closed too; undefined otherwise, when the page keeps the offer. */
+  private refusedLane = (offer: string): bigint | undefined => {
+    const lane = this.registration.closedLane(offer);
+    return lane !== undefined && this.live.closed.has(lane) ? lane : undefined;
+  };
 
   get snapshot() { return this.snap; }
   subscribe = (fn: () => void) => {
@@ -108,23 +134,23 @@ export class Game {
     this.timer = undefined;
   }
 
-  /** An offer the lane can take: exactly price + carrier, not too near expiry, not given up on. */
-  summonable = (c: Coin) => BigInt(c.value) === this.cost && !offerNearFloor(c, nowSeconds()) && !this.registration.tooNear(outpoint(c))
-    && this.registration.closedLane(outpoint(c)) !== this.lane?.id && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
+  /** An offer a lane can take: exactly a lane's price + carrier, not too near expiry, not given up on. A 410 closes no lane here; the page's own check does. */
+  summonable = (c: Coin) => this.takes(BigInt(c.value)) && !offerNearFloor(c, nowSeconds()) && !this.registration.tooNear(outpoint(c))
+    && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
 
   offerAcknowledged = (offer: Coin) =>
-    BigInt(offer.value) === this.cost && !offerNearFloor(offer, nowSeconds()) && this.registration.acknowledged(outpoint(offer));
+    this.takes(BigInt(offer.value)) && !offerNearFloor(offer, nowSeconds()) && this.registration.acknowledged(outpoint(offer));
 
   /** What to tell the player about an offer no summon will take, for its lane or its age; null otherwise. */
   offerNotice = (offer: Coin): string | null => {
-    const refused = this.registration.closedLane(outpoint(offer));
+    const refused = this.refusedLane(outpoint(offer));
     const shut = (l: Lane) => this.live.closed.has(l.id) || l.id === refused;
     // A server summons an offer on any open lane of its price, so it is given up on only when every such lane is closed.
     const its = this.world.manifest.lanes.filter((l) => l.price + CARRIER === BigInt(offer.value) || l.id === refused);
     if (its.length && its.every(shut)) {
       return this.world.manifest.lanes.every(shut) ? NO_LANE : `The ${its[0]!.price.toLocaleString("en-US")} sat lane is closed and no open lane takes this payment, so take your sats back.`;
     }
-    return BigInt(offer.value) === this.cost && (offerNearFloor(offer, nowSeconds()) || this.registration.tooNear(outpoint(offer))) ? STALE_OFFER : null;
+    return this.takes(BigInt(offer.value)) && (offerNearFloor(offer, nowSeconds()) || this.registration.tooNear(outpoint(offer))) ? STALE_OFFER : null;
   };
 
   /** A payment or a summon is under way, so the page offers no second payment. */
@@ -180,10 +206,11 @@ export class Game {
     }
   }
 
-  /** The live check: a unit it cannot locate, mid-spend or unread, changes nothing; one out of place on two checks running halts the page until a check passes. */
+  /** The live check: a unit it cannot locate, mid-spend or unread, changes nothing until three checks running cannot; one out of place on two checks running halts the page until a check passes. */
   private async check() {
+    if (this.unaudited) return;
     try {
-      this.live = await liveCheck(this.world, this.live.seen);
+      this.live = await this.nextCheck(this.live.seen);
       this.strays = 0;
       if (this.snap.halted) this.set({ halted: null });
     } catch (e) {
@@ -192,9 +219,13 @@ export class Game {
   }
 
   private async advance() {
+    // An unaudited world reads the ledger for the player's balance and payments in flight, and sends nothing of its own.
+    if (this.unaudited) return void (await this.refresh());
     await finishPending(this.world, this.grace).catch(() => undefined);
     await finishForges(this.world).catch(() => undefined);
-    if (!(await this.refresh())) return;
+    const refreshed = await this.refresh();
+    void this.market.advance(this.read);
+    if (!refreshed) return;
     for (const offer of this.snap.offers) void this.registerOffer(offer);
     const coordinated = await this.server;
     let moved = false;
@@ -202,7 +233,7 @@ export class Game {
       let inputs: readonly Pick<Coin, "txid" | "vout">[] = [offer];
       try {
         const s = await this.summonSpend(offer);
-        if (!s) break;
+        if (!s) continue;
         inputs = s.legs.map(({ coin }) => coin);
         if (!coordinated || !(await this.inputsClaimed(inputs))) await this.submit(s);
         moved = true;
@@ -288,10 +319,11 @@ export class Game {
     return moved;
   }
 
-  /** Undefined while the lane coin is too near expiry to mint: no summon, and no try counted against the offer. */
+  /** Undefined while no free lane of this offer's price takes it, or its lane coin is too near expiry to mint: no summon, and no try counted against the offer. */
   private async summonSpend(offer: Coin): Promise<Spend | undefined> {
-    if (!this.lane) return undefined;
-    const lane = await laneCoin(this.world, this.lane.id);
+    const free = this.free(BigInt(offer.value));
+    if (!free) return undefined;
+    const lane = await laneCoin(this.world, free.id);
     if (laneNearFloor(lane, nowSeconds())) return undefined;
     const latest = await fetchLatest();
     const round = nextRound(timeOfRound(latest.round, EVMNET));
@@ -305,7 +337,7 @@ export class Game {
 
   /** Pays the offer and returns after a tick that began after the payment; until the indexer lists it, the payment stays in `unlisted`. */
   async pay() {
-    if (!this.lane) throw new Error("every lane of this world is closed");
+    if (!this.lane) throw new Error(this.live.busy.size ? "no lane of this world can take a payment just now" : "every lane of this world is closed");
     const f = offerFunding(this.world, this.player, this.lane.id);
     const txid = await this.player.wallet.send({ address: f.address, amount: Number(f.amount) });
     this.set({ unlisted: [...this.snap.unlisted, txid] });

@@ -4,12 +4,13 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hex } from "@scure/base";
 import { Mode, Roll, encode } from "@arkade/packet-state";
-import { bandOf, rating, resolveDuel } from "../engine/duel.ts";
+import { listing } from "../../test/listing.ts";
+import { FIRST_DUEL_ROUND_CAP, bandOf, rating, resolveDuel } from "../engine/duel.ts";
 import { RenewFirst } from "./actions.ts";
 import { block, encodeBlock, equip, levelOf } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import { p2tr } from "./address.ts";
-import { BOUND, MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, bandOfTerms, concede, duelTerms, forfeit, inBand, orderDuel, ran, reveal, revealed, run, usableDuelCoin, wielded, type DuelOrder, type Pair } from "./duel.ts";
+import { BOUND, MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, bandOfTerms, concede, duelTerms, fightRoundCap, forfeit, inBand, orderDuel, ran, reveal, revealed, run, usableDuelCoin, wielded, type DuelOrder, type Pair } from "./duel.ts";
 import { kindId } from "./forge.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
@@ -17,9 +18,10 @@ import { parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
 import { MAX_HUNT } from "./wilds.ts";
 import type { World } from "./world.ts";
 
-const world = {
+const world = listing({
   worldId: new Uint8Array(32).fill(1), duel: { pkScript: new Uint8Array(34).fill(2) }, deathMatch: { pkScript: new Uint8Array(34).fill(4) }, manifest: { renewWindow: 43_200 },
-} as unknown as World;
+});
+const roundCap = fightRoundCap(world, world.duel.pkScript.slice(2));
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, assets: [], commitmentTxids: [], ...over,
 });
@@ -45,14 +47,14 @@ test("running a revealed duel reaches the engine's winner in one step per RUN_RO
     const acceptor = hero(2n, g + 100, 0n, 1);
     const sig = sha256(Uint8Array.of(g, 7));
     const want = resolveDuel({ genome: challenger.sheet.genome as Uint8Array, xp: challenger.state.xp as bigint, terms: duelTerms(0, 0xffff_ffff), sessionId: sid },
-      { genome: acceptor.sheet.genome as Uint8Array, xp: acceptor.state.xp as bigint }, sig);
+      { genome: acceptor.sheet.genome as Uint8Array, xp: acceptor.state.xp as bigint }, sig, roundCap);
     for (const pair of [[challenger, acceptor], [acceptor, challenger]] as Pair[]) {
       let rolls = revealed(pair, sig).map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
       assert.deepEqual(rolls.map((r) => [r[8], r[9], r[40]]), pair.map((h) => [1, h === challenger ? 0 : 1, 0]));
       let steps = 0;
       for (;;) {
         steps++;
-        const o = ran(pair, rolls);
+        const o = ran(pair, rolls, roundCap);
         if (o.over) {
           assert.equal(o.winner, want.winner, `genome ${g}`);
           break;
@@ -270,20 +272,20 @@ test("a reveal and a continuing run carry in packet BOUND the heroes' life, at m
   const full = Number(1_850_003_600n + K.MAX_SESSION) + 43_200;
   const u32 = (v: number) => Uint8Array.of(v, v >>> 8, v >>> 16, v >>> 24);
   const rollsAt = (sig: Uint8Array) => revealed(pair, sig).map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
-  const sig = [...Array(20).keys()].map((i) => sha256(Uint8Array.of(i))).find((s) => !ran(pair, rollsAt(s)).over)!;
+  const sig = [...Array(20).keys()].map((i) => sha256(Uint8Array.of(i))).find((s) => !ran(pair, rollsAt(s), roundCap).over)!;
   const entry: [Uint8Array, Uint8Array] = [encode(Roll, K.entryRoll(pair[0].serial, 0, duelTerms(0, 0xffff_ffff))), encode(Roll, K.entryRoll(pair[1].serial, 1, new Uint8Array(32)))];
   for (const e of [full + 1, full - 1]) assert.deepEqual(reveal(stub, coin({ expiresAt: e }), pair, sig, entry).spec.packets?.[BOUND], u32(Math.min(e, full)));
   assert.throws(() => reveal(stub, coin({ expiresAt: undefined }), pair, sig, entry), /the pool coin's expiry is unknown/);
   const sooner = pair.map((h) => ({ ...h, coin: { ...h.coin, expiresAt: full - 600 } })) as unknown as Pair;
-  for (const e of [full, full - 900]) assert.deepEqual(run(stub, coin({ expiresAt: e }), sooner, rollsAt(sig)).spec.packets?.[BOUND], u32(Math.min(e, full - 600)));
+  for (const e of [full, full - 900]) assert.deepEqual(run(stub, coin({ expiresAt: e }), sooner, rollsAt(sig), roundCap).spec.packets?.[BOUND], u32(Math.min(e, full - 600)));
 });
 
 test("the manifest requires a duel pool window covering the renewal window and the longest duel", () => {
   const m: Manifest = { network: "regtest", operator: "o", signer: "02" + "e3".repeat(32), genesis: "41".repeat(32), publisher: "aa".repeat(32), renewWindow: 43_200, lanes: [],
-    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 43_200 + 2 * MAX_HUNT }, duel: { poolWindow: 43_200 + MAX_DUEL }, deathMatch: { poolWindow: 43_200 + MAX_DUEL } };
+    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 43_200 + 2 * MAX_HUNT }, duel: { poolWindow: 43_200 + MAX_DUEL, roundCap: FIRST_DUEL_ROUND_CAP }, deathMatch: { poolWindow: 43_200 + MAX_DUEL } };
   const json = JSON.parse(serializeManifest(m));
   assert.deepEqual(parseManifest(json), m);
-  assert.throws(() => parseManifest({ ...json, duel: { poolWindow: 43_199 + MAX_DUEL } }), /manifest.duel.poolWindow/);
+  assert.throws(() => parseManifest({ ...json, duel: { ...json.duel, poolWindow: 43_199 + MAX_DUEL } }), /manifest.duel.poolWindow/);
   assert.throws(() => parseManifest({ ...json, duel: {} }), /manifest.duel: missing field poolWindow/);
   const { duel: _, ...rest } = json;
   assert.throws(() => parseManifest(rest), /missing field duel/);

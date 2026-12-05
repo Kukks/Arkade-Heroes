@@ -96,11 +96,16 @@ const row = (txid: string, vout: number, script: string, more: object = {}) =>
   ({ outpoint: { txid, vout }, amount: "2000", script, isSpent: false, expiresAt: "1900000000", assets: [], ...more });
 const ctrl = (f: Fixture) => ({ assets: [{ assetId: f.world.assets.heroCtrl, amount: "1" }] });
 
-interface Row { readonly isSpent?: boolean; readonly isSwept?: boolean; readonly isUnrolled?: boolean }
-// As the operator filters a listing: spendable lists only the coins it can spend now, renewable adds the swept ones.
+interface Row { readonly isSpent?: boolean; readonly isSwept?: boolean; readonly isUnrolled?: boolean; readonly pending?: boolean }
+// As the operator filters a listing: spendable lists only the coins it can spend now, renewable adds the swept ones, pending the ones a submitted transaction spends.
 const listedBy = (q: URLSearchParams) => (r: Row) =>
-  q.has("spendableOnly") ? !(r.isSpent || r.isSwept || r.isUnrolled) : q.has("renewableOnly") ? !(r.isSpent || r.isUnrolled) : true;
+  q.has("pendingOnly") ? r.pending === true
+    : q.has("spendableOnly") ? !(r.isSpent || r.isSwept || r.isUnrolled)
+    : q.has("renewableOnly") ? !(r.isSpent || r.isUnrolled)
+    : true;
 const unspendable: Row = { isUnrolled: true };
+/** As the listing shows a coin a submitted transaction spends: spent, carrying that transaction's id, and answered by a pending query. */
+const submitted: Row & { readonly arkTxid: string } = { isSpent: true, arkTxid: "ab".repeat(32), pending: true };
 
 /** Gear genesis output `vout` listed as a Forge coin holding one GEAR_CTRL unit, unless `more` says otherwise. */
 const forgeRow = (f: Fixture, vout: number, more: object = {}) =>
@@ -328,11 +333,12 @@ test("a lane whose coin can no longer be spent or renewed is closed once its uni
   const asked = serve(t, f, binds, { flags: [{}, unspendable], spent: 1_000 });
   const hinted = await liveCheck(f.world, [laneAt(binds, 1)]);
   assert.deepEqual([hinted.closed, hinted.seen], [new Set([1n]), [laneAt(binds, 0), laneAt(binds, 1), forgeAt(f, 0), forgeAt(f, 1)]]);
-  assert.deepEqual([listings(asked).length, asked.rows], [3, 4]);
+  // A missing unit adds the pending listing, which answers with no row here.
+  assert.deepEqual([listings(asked).length, asked.rows], [4, 4]);
   await assert.rejects(liveCheck(f.world), notLocated(/audit failed: 4 .*: lane 1's unit is in no unspent coin listed$/));
-  assert.deepEqual([listings(asked).length, asked.rows], [5, 7]);
+  assert.deepEqual([listings(asked).length, asked.rows], [7, 7]);
   assert.deepEqual((await liveCheck(f.world, [], true)).closed, new Set([1n]));
-  assert.deepEqual([listings(asked).length, asked.rows], [8, 7 + 3 + 1_002]);
+  assert.deepEqual([listings(asked).length, asked.rows], [11, 7 + 3 + 1_002]);
 });
 
 test("a lane whose unit is mid-spend, its coin spent and the next one not listed yet, fails check 4 as before, and not as out of place", async (t) => {
@@ -369,6 +375,58 @@ test("a Forge coin that can no longer be spent or renewed is closed for forging,
   assert.deepEqual([live.closed, live.closedForge], [new Set(), new Set([forgeAt(f, 1)])]);
   assert.equal(asked.rows, 3);
   await assert.rejects(liveCheck(f.world), notLocated(/audit failed: 7 .*: 1 coins hold GEAR_CTRL, not 2$/));
+  assert.deepEqual(await audit(f.world), new Set());
+});
+
+test("a lane whose control coin a submitted transaction spends reads busy, the audit passes, and that lane is neither closed nor a stray", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
+  const binds = toLanes(f);
+  serve(t, f, binds, { flags: [{}, submitted], spent: 1_000 });
+  const live = await liveCheck(f.world);
+  assert.deepEqual([live.busy, live.closed, live.busyForge, live.closedForge], [new Set([1n]), new Set(), new Set(), new Set()]);
+  assert.deepEqual(live.seen, [laneAt(binds, 0), laneAt(binds, 1), forgeAt(f, 0), forgeAt(f, 1)]);
+  assert.deepEqual(await audit(f.world), new Set());
+});
+
+test("a Forge coin a submitted transaction spends reads busy for forging, and check 7 passes", async (t) => {
+  const f = await genesis([plan(1000n)], { gear: gearGroups() });
+  serve(t, f, toLanes(f), { forges: [forgeRow(f, 0), forgeRow(f, 1, submitted)], spent: 1_000 });
+  const live = await liveCheck(f.world);
+  assert.deepEqual([live.busyForge, live.closedForge, live.busy], [new Set([forgeAt(f, 1)]), new Set(), new Set()]);
+  assert.deepEqual(await audit(f.world), new Set());
+});
+
+test("a control unit in a coin a submitted transaction spends is still a stray when that coin is at no lane", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)]);
+  const elsewhere = hex.encode(p2tr(key));
+  const stray = row("cd".repeat(32), 0, elsewhere, { ...ctrl(f), ...submitted });
+  serve(t, f, toLanes(f), { flags: [{ isSpent: true }, {}], more: [stray] });
+  const why = new RegExp(`audit failed: 4 .*: ${"cd".repeat(32)}:0 at ${elsewhere}$`);
+  await assert.rejects(liveCheck(f.world), (e) => why.test(String(e)) && isStray(e));
+});
+
+test("a lane coin the listing shows swept reads busy, and so does a swept Forge coin, while the audit passes", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)], { gear: gearGroups() });
+  serve(t, f, toLanes(f), { flags: [{}, { isSwept: true }], forges: [forgeRow(f, 0), forgeRow(f, 1, { isSwept: true })] });
+  const live = await liveCheck(f.world);
+  assert.deepEqual([live.busy, live.busyForge, live.closed, live.closedForge], [new Set([1n]), new Set([forgeAt(f, 1)]), new Set(), new Set()]);
+  assert.deepEqual(await audit(f.world), new Set());
+});
+
+test("a lane whose closed control coin the listing also shows spent closes that lane, and the world passes", async (t) => {
+  const f = await genesis([plan(1000n), plan(1000n)]);
+  const binds = toLanes(f);
+  serve(t, f, binds, { flags: [{}, { ...unspendable, isSpent: true }], spent: 1_000 });
+  assert.deepEqual(await audit(f.world), new Set([1n]));
+  const live = await liveCheck(f.world, [laneAt(binds, 1)]);
+  assert.deepEqual([live.closed, live.busy], [new Set([1n]), new Set()]);
+});
+
+test("a Forge coin the listing shows closed and spent is closed for forging, and check 7 passes", async (t) => {
+  const f = await genesis([plan(1000n)], { gear: gearGroups() });
+  serve(t, f, toLanes(f), { forges: [forgeRow(f, 0), forgeRow(f, 1, { ...unspendable, isSpent: true })], spent: 1_000 });
+  const live = await liveCheck(f.world, [forgeAt(f, 1)]);
+  assert.deepEqual([live.closedForge, live.busyForge], [new Set([forgeAt(f, 1)]), new Set()]);
   assert.deepEqual(await audit(f.world), new Set());
 });
 

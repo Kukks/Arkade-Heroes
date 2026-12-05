@@ -4,11 +4,12 @@ import { encodeDestination, type Destination } from "../../world/card.ts";
 import { handleMethod, publishHandle, resolveHandle } from "../../world/handles.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
-import { addressOf, assetLabel, isHandle, keyTail, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
+import { addressOf, arkadeExplorer, assetLabel, isHandle, keyTail, lightningEnabled, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
 import "../ui/SignSheet.css";
 
 const DIRECTORY: string | undefined = import.meta.env.VITE_LNURL;
 const SOLVER = pinnedSolver(import.meta.env);
+const EXPLORER = arkadeExplorer(import.meta.env.VITE_EXPLORER);
 const Lightning = lazy(() => import("../panels/Lightning.tsx"));
 
 export function Copy({ text, label }: { text: string; label: string }) {
@@ -266,6 +267,7 @@ export function WalletPage() {
           <h2 className="hud">Your Arkade address</h2>
           <div className="addr-box"><span className="addr mono" data-testid="address">{address || "…"}</span>{address && <Copy text={address} label="Copy address" />}</div>
           <p className="muted" data-testid="renewal">{renewalLine(renewal)}</p>
+          {EXPLORER && <a className="btn sm ghost" href={EXPLORER} target="_blank" rel="noopener">Open Arkade Explorer</a>}
         </section>
 
         <section className="card">
@@ -306,7 +308,7 @@ export function WalletPage() {
           </form>
         </section>
 
-        {SOLVER && <Suspense fallback={null}><Lightning solver={SOLVER} /></Suspense>}
+        {lightningEnabled(game.world.manifest.network, SOLVER) && <Suspense fallback={null}><Lightning solver={SOLVER} /></Suspense>}
 
         <section className="card">
           <h2 className="hud">Recovery phrase</h2>

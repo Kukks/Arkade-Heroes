@@ -1,9 +1,15 @@
 pragma arkade ^0.2.0;
 
 // Stands in for a new world's immigrate: its function hash is what a migrating retire names.
+// With `mine` set it pins the three records a destination writes for that serial; empty, it writes none.
 contract Immigrate() {
   @allow(unsigned-spend-path, "keyless stand-in for retire tests")
-  function immigrate() {
+  function immigrate(bytes mine) {
     require(tx.inputs.length >= 2, "beside a retiring hero");
+    if (size(mine) == 8) {
+      require(size(tx.packet(72)) == 122 && left(tx.packet(72), 8) == mine, "the sheet it writes");
+      require(size(tx.packet(73)) == 111 && left(tx.packet(73), 8) == mine, "the state it writes");
+      require(size(tx.packet(74)) == 96 && left(tx.packet(74), 8) == mine, "the roll it writes");
+    }
   }
 }

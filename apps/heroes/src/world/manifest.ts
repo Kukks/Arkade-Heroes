@@ -1,4 +1,5 @@
-import { MAX_DUEL } from "./duel.ts";
+import { MAX_REPLAY_ROUNDS } from "../engine/duel.ts";
+import { MAX_DUEL, RUN_ROUNDS } from "./duel.ts";
 import { MAX_HUNT } from "./wilds.ts";
 
 export interface Lane {
@@ -28,6 +29,29 @@ export interface GearSection {
   readonly script: string;
 }
 
+/** Constructor fields every module takes from the world itself, never from an entry's `args`. */
+export const WORLD_WIDE = ["heroAsset", "worldId", "beacon", "beaconGenesis", "beaconPeriod", "renewWindow", "publisher", "gear"] as const;
+
+export type ModuleStatus = "open" | "closing" | "closed";
+
+export interface ModulePool {
+  readonly coins: number;
+  readonly sats: bigint;
+  readonly trophy?: bigint;
+}
+
+/** One module version, with no pool plan when synthesized from its section. */
+export interface ModuleEntry {
+  readonly id: string;
+  readonly kind: string;
+  readonly artifact: string;
+  readonly codeHash: string;
+  readonly args: Readonly<Record<string, unknown>>;
+  readonly script: string;
+  readonly pool?: ModulePool;
+  readonly status: ModuleStatus;
+}
+
 export interface Manifest {
   readonly network: string;
   readonly operator: string;
@@ -37,9 +61,11 @@ export interface Manifest {
   readonly renewWindow: number;
   readonly lanes: readonly Lane[];
   readonly wilds: WildsSection;
-  readonly duel: { readonly poolWindow: number };
+  readonly duel: { readonly poolWindow: number; readonly roundCap: number };
   readonly deathMatch: { readonly poolWindow: number };
   readonly gear?: GearSection;
+  /** Append-only; a kind's `.1` takes its args from that kind's section, and is made from it when not listed. */
+  readonly modules?: readonly ModuleEntry[];
 }
 
 function fields(v: unknown, keys: readonly string[], where: string, optional: readonly string[] = []): Record<string, unknown> {
@@ -83,9 +109,9 @@ export function validateRenewWindow(v: unknown): number {
   return v;
 }
 
-export function validateStockWindow(v: unknown, renewWindow: number): number {
+export function validateStockWindow(v: unknown, renewWindow: number, where = "manifest.wilds.stockWindow"): number {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < renewWindow + 2 * MAX_HUNT) {
-    throw new Error(`manifest.wilds.stockWindow: expected an integer of at least renewWindow + ${2 * MAX_HUNT}`);
+    throw new Error(`${where}: expected an integer of at least renewWindow + ${2 * MAX_HUNT}`);
   }
   return v;
 }
@@ -96,6 +122,69 @@ export function validatePoolWindow(v: unknown, renewWindow: number, where = "man
     throw new Error(`${where}: expected an integer of at least renewWindow + ${MAX_DUEL}`);
   }
   return v;
+}
+
+/** A cap must end on a run and fit in a fight link. */
+export function validateRoundCap(v: unknown, where: string): number {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < RUN_ROUNDS || v % RUN_ROUNDS !== 0 || v > MAX_REPLAY_ROUNDS) {
+    throw new Error(`${where}: expected a positive multiple of ${RUN_ROUNDS} of at most ${MAX_REPLAY_ROUNDS}`);
+  }
+  return v;
+}
+
+/** A JSON value with every object's keys sorted, so a module's args serialize the same whatever order they were read in. */
+export const canonical = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canonical) : typeof v === "object" && v !== null ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical((v as Record<string, unknown>)[k])])) : v;
+
+const KIND_ARGS: Readonly<Record<string, (a: Readonly<Record<string, unknown>>, renewWindow: number, at: string) => void>> = {
+  wilds: (a, w, at) => {
+    hexField(a.trophy, `${at}.trophy`, 34);
+    validateStockWindow(a.stockWindow, w, `${at}.stockWindow`);
+  },
+  duel: (a, w, at) => {
+    validatePoolWindow(a.poolWindow, w, `${at}.poolWindow`);
+    validateRoundCap(a.roundCap, `${at}.roundCap`);
+  },
+  deathMatch: (a, w, at) => void validatePoolWindow(a.poolWindow, w, `${at}.poolWindow`),
+};
+
+const STATUSES: readonly string[] = ["open", "closing", "closed"] satisfies ModuleStatus[];
+
+function moduleEntry(v: unknown, at: string, renewWindow: number): ModuleEntry {
+  const e = fields(v, ["id", "kind", "artifact", "codeHash", "args", "script", "pool", "status"], at);
+  const kind = str(e.kind, `${at}.kind`);
+  if (!/^[a-z][A-Za-z0-9]*$/.test(kind)) throw new Error(`${at}.kind: not a name of letters and digits`);
+  const id = str(e.id, `${at}.id`);
+  if (!new RegExp(`^${kind}\\.[1-9][0-9]*$`).test(id)) throw new Error(`${at}.id: not ${kind}.<n>`);
+  const artifact = str(e.artifact, `${at}.artifact`);
+  if (!/^[a-z][a-z0-9_]*$/.test(artifact)) throw new Error(`${at}.artifact: not an artifact name`);
+  const codeHash = str(e.codeHash, `${at}.codeHash`);
+  if (!/^sha256:[0-9a-f]{64}$/.test(codeHash)) throw new Error(`${at}.codeHash: not sha256: and 32 bytes of lowercase hex`);
+  if (typeof e.args !== "object" || e.args === null || Array.isArray(e.args)) throw new Error(`${at}.args: not an object`);
+  const args = canonical(e.args) as Record<string, unknown>;
+  for (const k of Object.keys(args)) if ((WORLD_WIDE as readonly string[]).includes(k)) throw new Error(`${at}.args.${k}: a world-wide field, which every module takes from the world`);
+  if (Object.hasOwn(KIND_ARGS, kind)) KIND_ARGS[kind]!(args, renewWindow, `${at}.args`);
+  const script = hexField(e.script, `${at}.script`, 34);
+  if (!script.startsWith("5120")) throw new Error(`${at}.script: not a taproot output script`);
+  const p = fields(e.pool, ["coins", "sats"], `${at}.pool`, ["trophy"]);
+  if (typeof p.coins !== "number" || !Number.isSafeInteger(p.coins) || p.coins < 0) throw new Error(`${at}.pool.coins: not a count of coins`);
+  const pool = { coins: p.coins, sats: int(p.sats, `${at}.pool.sats`), ...(p.trophy !== undefined && { trophy: int(p.trophy, `${at}.pool.trophy`) }) };
+  const status = str(e.status, `${at}.status`);
+  if (!STATUSES.includes(status)) throw new Error(`${at}.status: not open, closing or closed`);
+  return { id, kind, artifact, codeHash, args, script, pool, status: status as ModuleStatus };
+}
+
+function moduleList(v: unknown, manifest: Manifest): ModuleEntry[] {
+  if (!Array.isArray(v)) throw new Error("manifest.modules: not an array");
+  const list = v.map((e: unknown, i: number) => moduleEntry(e, `manifest.modules[${i}]`, manifest.renewWindow));
+  list.forEach((e, i) => {
+    const at = `manifest.modules[${i}]`, shared = list.findIndex((o) => o.script === e.script);
+    if (list.findIndex((o) => o.id === e.id) < i) throw new Error(`${at}.id: ${e.id} is listed twice`);
+    if (shared < i) throw new Error(`${at}.script: also the script of ${list[shared]!.id}`);
+    const section = e.id === `${e.kind}.1` && (e.kind === "wilds" || e.kind === "duel" || e.kind === "deathMatch") ? manifest[e.kind] : undefined;
+    if (section && JSON.stringify(canonical(section)) !== JSON.stringify(e.args)) throw new Error(`${at}.args: not the manifest.${e.kind} section ${e.id} is made from`);
+  });
+  return list;
 }
 
 function wildsSection(v: unknown, renewWindow: number): WildsSection {
@@ -126,12 +215,12 @@ function gearSection(v: unknown): GearSection {
 }
 
 export function parseManifest(json: unknown): Manifest {
-  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel", "deathMatch"], "manifest", ["gear"]);
+  const m = fields(json, ["network", "operator", "signer", "genesis", "publisher", "renewWindow", "lanes", "wilds", "duel", "deathMatch"], "manifest", ["gear", "modules"]);
   if (!Array.isArray(m.lanes)) throw new Error("manifest.lanes: not an array");
   const renewWindow = validateRenewWindow(m.renewWindow);
-  const duel = fields(m.duel, ["poolWindow"], "manifest.duel");
+  const duel = fields(m.duel, ["poolWindow", "roundCap"], "manifest.duel");
   const deathMatch = fields(m.deathMatch, ["poolWindow"], "manifest.deathMatch");
-  return {
+  const manifest: Manifest = {
     network: str(m.network, "manifest.network"),
     operator: str(m.operator, "manifest.operator"),
     signer: hexField(m.signer, "manifest.signer", 33),
@@ -151,10 +240,11 @@ export function parseManifest(json: unknown): Manifest {
       };
     }),
     wilds: wildsSection(m.wilds, renewWindow),
-    duel: { poolWindow: validatePoolWindow(duel.poolWindow, renewWindow) },
+    duel: { poolWindow: validatePoolWindow(duel.poolWindow, renewWindow), roundCap: validateRoundCap(duel.roundCap, "manifest.duel.roundCap") },
     deathMatch: { poolWindow: validatePoolWindow(deathMatch.poolWindow, renewWindow, "manifest.deathMatch.poolWindow") },
     ...(m.gear !== undefined && { gear: gearSection(m.gear) }),
   };
+  return m.modules === undefined ? manifest : { ...manifest, modules: moduleList(m.modules, manifest) };
 }
 
 export function serializeManifest(m: Manifest): string {

@@ -10,6 +10,8 @@ export interface Coin {
   readonly value: number;
   readonly script: string;
   readonly isSpent: boolean;
+  /** The operator swept this coin: it can still be renewed, but not spent. */
+  readonly isSwept?: boolean;
   readonly isUnrolled: boolean;
   readonly arkTxId: string;
   readonly expiresAt: number | undefined;
@@ -28,7 +30,7 @@ export interface Hero {
   readonly roll?: RecordData;
 }
 
-const MAX_SCRIPTS = 1000;
+export const MAX_SCRIPTS = 1000;
 const PAGE = 500;
 const MAX_PAGES = 1000;
 const DEADLINE_MS = 10_000;
@@ -80,7 +82,7 @@ function toCoin(v: unknown): Coin | undefined {
     return undefined;
   }
   return {
-    txid, vout: Number(at.vout), value: Number(o.amount), script, isSpent: o.isSpent === true, isUnrolled: o.isUnrolled === true,
+    txid, vout: Number(at.vout), value: Number(o.amount), script, isSpent: o.isSpent === true, isSwept: o.isSwept === true, isUnrolled: o.isUnrolled === true,
     arkTxId, expiresAt: expiry(o.expiresAt), createdAt: expiry(o.createdAt),
     assets: list(o.assets, "assets").map((a) => {
       const x = obj(a, "asset");
@@ -109,10 +111,12 @@ export const assetsOf = (c: Pick<Coin, "assets">): Record<string, bigint> =>
   Object.fromEntries(c.assets.map((a) => [a.assetId, BigInt(a.amount)]));
 export const held = (c: Pick<Coin, "assets">, assetId: string): bigint => assetsOf(c)[assetId] ?? 0n;
 
-export async function coinsAt(url: string, scripts: readonly string[], spendableOnly = false): Promise<Coin[]> {
+/** Coins at these scripts: every row the indexer lists, only the spendable ones, or the `"renewable"` ones, which are the spendable and the swept. */
+export async function coinsAt(url: string, scripts: readonly string[], spendableOnly: boolean | "renewable" = false): Promise<Coin[]> {
+  const only = spendableOnly === "renewable" ? "&renewableOnly=true" : spendableOnly ? "&spendableOnly=true" : "";
   const out: Coin[] = [];
   for (let i = 0; i < scripts.length; i += MAX_SCRIPTS) {
-    out.push(...(await vtxos(url, scripts.slice(i, i + MAX_SCRIPTS).map((s) => `scripts=${s}`).join("&") + (spendableOnly ? "&spendableOnly=true" : ""))));
+    out.push(...(await vtxos(url, scripts.slice(i, i + MAX_SCRIPTS).map((s) => `scripts=${s}`).join("&") + only)));
   }
   return out;
 }

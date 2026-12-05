@@ -10,7 +10,7 @@ import type { Lane } from "../../world/manifest.ts";
 import type { World } from "../../world/world.ts";
 import { listStuds, postStud } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
-import { NO_BREED, isEgg, nowSeconds, roundOf } from "../game.ts";
+import { LANE_BUSY, NO_BREED, isEgg, nowSeconds, roundOf } from "../game.ts";
 import { nextAction } from "../modules.ts";
 import { amountOf, anyClaimed, purseOf } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
@@ -58,11 +58,12 @@ const Line = ({ s }: { s: Status }) =>
   <p className="status-line" role={s.tone === "bad" ? "alert" : "status"}><span className={`dot ${s.tone}`} />{s.text}</p>;
 
 export function Breed(_: { route: string }) {
-  const lane = useGame().lane;
+  const game = useGame();
+  const lane = game.lane;
   return lane ? <Breeding lane={lane} /> : (
     <div className="breed">
       <header className="page-head"><h1>Breed</h1></header>
-      <p className="muted">{NO_BREED}</p>
+      <p className="muted">{game.world.manifest.lanes.every((l) => game.closed.has(l.id)) ? NO_BREED : LANE_BUSY}</p>
     </div>
   );
 }

@@ -2,7 +2,8 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
-import { ROUND_CAP, duelRound, duelSeed } from "../../engine/duel.ts";
+import { DEATH_MATCH_ROUND_CAP } from "../../engine/death-match.ts";
+import { duelRound, duelSeed } from "../../engine/duel.ts";
 import { block, equip, fight } from "../../engine/fight.ts";
 import { tierOf, variantOf } from "../../engine/genome.ts";
 import { challengerOf, type Pair } from "../../world/duel.ts";
@@ -16,7 +17,7 @@ import { plain } from "../plain.ts";
 import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { LOCI_LABELS, serialLabel, tierName } from "../ui/HeroCard.tsx";
 import { deathLive, endedOf, engagementOf, forgetEngagement, onEngagement, rememberDeathMatch, type Ended, type Took } from "./death.ts";
-import { Status, listedUntil, useBeacon } from "./DuelSession.tsx";
+import { Items, Status, listedUntil, useBeacon } from "./DuelSession.tsx";
 import "../pages/Arena.css";
 import "../pages/ArenaDeath.css";
 
@@ -69,7 +70,7 @@ function InDeathMatch({ hero }: { hero: Hero }) {
   const n = serialLabel(hero.serial), k = serialLabel(ready.find((h) => h.serial !== hero.serial)!.serial);
   const stake = BigInt(hero.coin.value) - (hero.state.valueFloor as bigint);
   const sig = beacon && "sig" in beacon ? beacon.sig : undefined;
-  const outcome = sig && decided(game.world, ready, sig);
+  const outcome = sig && decided(game.world, ready, sig, DEATH_MATCH_ROUND_CAP);
   const runs = Number(ready[0].roll!.stage) - 1;
   return (
     <Panel title={`In a death match: ${n} against ${k}`}>
@@ -77,6 +78,7 @@ function InDeathMatch({ hero }: { hero: Hero }) {
         <div><span>Stake</span><b className="mono">{stake > 0n ? `${sats(stake)} each` : "Nothing staked"}</b></div>
         <div><span>Ends by</span><b className="mono">{when(hero.state.sessionExpiry as bigint)}</b></div>
         <div><span>Can die</span><b className="dies">Yes, both heroes</b></div>
+        <Items pair={ready} />
       </div>
       {state.kind === "waiting" && <Status tone="wait">Waiting for drand round {state.round}, due in {state.at - now} s.</Status>}
       {state.kind === "deadline" && <Status tone="info">The death match reached its deadline without a result. Both heroes are being freed: nobody dies, and nothing changes hands.</Status>}
@@ -88,7 +90,7 @@ function InDeathMatch({ hero }: { hero: Hero }) {
       ) : (
         <>
           <Status tone="info">
-            Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins and {serialLabel(ready[outcome.loser].serial)} dies. <a href={replayOf(game.world, ready, sig!)}>Watch the fight</a>
+            Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins and {serialLabel(ready[outcome.loser].serial)} dies. <a href={replayOf(game.world, ready, sig!, DEATH_MATCH_ROUND_CAP)}>Watch the fight</a>
           </Status>
           {state.kind === "drawn" && <Status tone="wait">The fight runs on the ledger: reveal, run, then the burial. Your page takes each step.</Status>}
         </>
@@ -114,7 +116,7 @@ async function proofOf(b: Buried): Promise<Check[]> {
   }
   const seed = duelSeed(hex.decode(sig), b.sessionId);
   const [x, y] = [b.fight.a, b.fight.b as Fighter];
-  const lost = fight(seed, equip(block(x.genome, x.level), b.items[0]), equip(block(y.genome, y.level), b.items[1]), ROUND_CAP).winner === 0 ? 1 : 0;
+  const lost = fight(seed, equip(block(x.genome, x.level), b.items[0]), equip(block(y.genome, y.level), b.items[1]), b.fight.rounds).winner === 0 ? 1 : 0;
   return [
     { label: `Signature of round ${b.round} from drand`, value: sig, ok: null },
     { label: "Checks against the drand public key", value: EVMNET.publicKey, ok: verifyBeacon(EVMNET.publicKey, BigInt(b.round), sig) },

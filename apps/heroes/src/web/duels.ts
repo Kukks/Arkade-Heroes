@@ -1,11 +1,12 @@
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, timeOfRound, verifyBeacon } from "@arkade/beacon";
 import { Mode, Roll, encode, type RecordData } from "@arkade/packet-state";
-import { ROUND_CAP, duelRound, duelSeed, rating } from "../engine/duel.ts";
-import { GEAR, block, encodeBlock, equip, fight, levelOf } from "../engine/fight.ts";
+import { duelRound, duelSeed, rating } from "../engine/duel.ts";
+import { block, equip, fight, levelOf } from "../engine/fight.ts";
 import { dueForRenewal, latestDeadline, type Spend } from "../world/actions.ts";
-import { acceptDuel, challengerOf, concede, concessionDigest, engageDuel, inBand, orderDuel, ran, revealed, usableDuelCoin, wielded, type DuelOrder, type Pair } from "../world/duel.ts";
+import { acceptDuel, challengerOf, concede, concessionDigest, engageDuel, fightRoundCap, inBand, orderDuel, ran, revealed, usableDuelCoin, wielded, type DuelOrder, type Pair } from "../world/duel.ts";
 import { kindId } from "../world/forge.ts";
+import { itemIn } from "../world/graves.ts";
 import { CARRIER, entered } from "../world/kernel.ts";
 import { coinAt, readHero, unitsAt, virtualTx, type Hero } from "../world/ledger.ts";
 import { checkOrder, type PostedOrder } from "../world/orders.ts";
@@ -25,6 +26,7 @@ export const GRACE = 5;
 export const ANY = { low: 0, high: 0xffff_ffff } as const;
 export const RENEW_FIRST = "Renew this hero first.";
 export const REFUSED = "This challenge changed before it started. Nothing was spent.";
+export const ITEM_GONE = "This hero no longer holds that item. Choose another, or none.";
 
 const bytes = (v: unknown) => v as Uint8Array;
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -32,7 +34,8 @@ const store = () => globalThis.localStorage as Storage | undefined;
 
 export const when = (unix: bigint | number) => new Date(Number(unix) * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 export const blockOf = (h: Hero) => block(bytes(h.sheet.genome), levelOf(h.state.xp as bigint));
-export const ratingOf = (h: Hero) => rating(blockOf(h));
+export const ratingOf = (h: Hero, item = 0) => rating(equip(blockOf(h), item));
+export const itemName = (world: World, kind: number) => world.manifest.gear?.kinds[kind - 1]?.name ?? `Item ${kind}`;
 
 /** A challenger's terms as a rating range: low and high, little-endian, ahead of its item byte and 23 zero bytes. */
 export function rangeOf(terms: Uint8Array): { low: number; high: number } {
@@ -46,21 +49,31 @@ const raw = (records: readonly RecordData[]) => records.map((r) => encode(Roll, 
 const rollsIn = (pair: Pair) => raw(pair.map((h) => h.roll!));
 const sideOf = (h: Hero): HeroSide => ({ genome: bytes(h.sheet.genome), level: levelOf(h.state.xp as bigint) });
 
-/** The item whose equipped block `record` holds over `side`'s bare one; 0 for none. */
-export const itemIn = (side: HeroSide, record: Uint8Array): number =>
-  Array.from({ length: GEAR.length + 1 }, (_, k) => k).find((k) => hex.encode(encodeBlock(equip(block(side.genome, side.level), k))) === hex.encode(record.subarray(10, 35))) ?? 0;
-
 /** Each side's item as the module applies it: declared and held before the reveal, read from the equipped blocks after it. */
 export function itemsOf(world: World, pair: Pair): [number, number] {
   const rolls = rollsIn(pair);
   return rolls[0][8] === 0 ? wielded(world, pair, rolls) : [itemIn(sideOf(pair[0]), rolls[0]), itemIn(sideOf(pair[1]), rolls[1])];
 }
 
+export interface Declared { readonly kind: number; readonly held: boolean }
+
+/** Each side's declared item in slot order, and whether it counts: while its coin holds one before the reveal, as the module applied it after. */
+export function declaredOf(world: World, pair: Pair): [Declared, Declared] {
+  const rolls = rollsIn(pair), c = challengerOf(pair), applied = itemsOf(world, pair);
+  const at = (i: 0 | 1): Declared => {
+    const kind = rolls[0][8] === 0 ? rolls[i][i === c ? 18 : 10]! : applied[i];
+    return { kind, held: applied[i] === kind };
+  };
+  return [at(0), at(1)];
+}
+
+export const itemLine = (world: World, d: Declared) => (d.held ? `${itemName(world, d.kind)}, held` : `${itemName(world, d.kind)} declared, no longer held: fights with none`);
+
 /** The fight link for a pair once `sig` is drawn, side A the challenger, each side with its item. */
-export function replayOf(world: World, pair: Pair, sig: Uint8Array): string {
+export function replayOf(world: World, pair: Pair, sig: Uint8Array, roundCap: number): string {
   const c = challengerOf(pair), items = itemsOf(world, pair);
   const side = (i: 0 | 1) => ({ ...sideOf(pair[i]), item: items[i] });
-  return `#${fightPath({ seed: duelSeed(sig, bytes(pair[0].state.sessionId)), a: side(c), b: side((1 - c) as 0 | 1), rounds: ROUND_CAP })}`;
+  return `#${fightPath({ seed: duelSeed(sig, bytes(pair[0].state.sessionId)), a: side(c), b: side((1 - c) as 0 | 1), rounds: roundCap })}`;
 }
 
 const autoKey = (sid: Uint8Array) => `heroes.autoConcede.${hex.encode(sid)}`;
@@ -80,7 +93,7 @@ export const kindOf = (world: World, o: PostedOrder): "duel" | "deathMatch" | un
 };
 
 /** The loser's index in slot order as the module settles a pair once `sig` is drawn: from the records past the reveal, else from the items each side holds. */
-export function decided(world: World, pair: Pair, sig: Uint8Array): { loser: 0 | 1 } {
+export function decided(world: World, pair: Pair, sig: Uint8Array, roundCap: number): { loser: 0 | 1 } {
   const c = challengerOf(pair);
   let rolls = rollsIn(pair);
   if (rolls[0][8] === 0) {
@@ -88,15 +101,15 @@ export function decided(world: World, pair: Pair, sig: Uint8Array): { loser: 0 |
     if (!inBand(rolls[c].subarray(10, 42), pair[1 - c]!, kinds[1 - c])) return { loser: (1 - c) as 0 | 1 };
     rolls = raw(revealed(pair, sig, kinds));
   }
-  let o = ran(pair, rolls);
-  while (!o.over) o = ran(pair, raw(o.next));
+  let o = ran(pair, rolls, roundCap);
+  while (!o.over) o = ran(pair, raw(o.next), roundCap);
   return { loser: (o.winner === 0 ? 1 - c : c) as 0 | 1 };
 }
 
-/** The acceptor's share of local fights won against the challenger fighting with item `item`. */
-export function acceptorChance(orderer: Hero, acceptor: Hero, item = 0): number {
-  const a = equip(blockOf(orderer), item), b = blockOf(acceptor);
-  return winChance((seed) => fight(seed, a, b, ROUND_CAP).winner === 1);
+/** The acceptor's share of local fights won, fighting with item `mine` against the challenger fighting with item `item`. */
+export function acceptorChance(orderer: Hero, acceptor: Hero, roundCap: number, item = 0, mine = 0): number {
+  const a = equip(blockOf(orderer), item), b = equip(blockOf(acceptor), mine);
+  return winChance((seed) => fight(seed, a, b, roundCap).winner === 1);
 }
 
 /**
@@ -110,11 +123,13 @@ export async function concession(world: World, seen: Seen, step: Step, now: numb
   const pair = seen.heroes as unknown as Pair;
   const sig = hex.decode((await fetchRound(step.round)).signature);
   if (!verifyBeacon(EVMNET.publicKey, BigInt(step.round), sig)) throw new Error(`round ${step.round} does not verify`);
-  const { loser } = decided(world, pair, sig);
+  const { loser } = decided(world, pair, sig, fightRoundCap(world, bytes(pair[0].state.sessionModule)));
   const sid = bytes(pair[0].state.sessionId);
   if (mine(pair[loser]) && auto(sid)) {
     // nextStep asks for the beacon only once a pool coin can lead the step.
-    const pool = usableDuelCoin(world, seen.pool, pair[0].state.sessionExpiry as bigint)!;
+    const script = hex.encode(world.duel.pkScript);
+    const pool = usableDuelCoin(world, seen.pool.filter((c) => c.script === script), pair[0].state.sessionExpiry as bigint);
+    if (!pool) return undefined;
     const digest = concessionDigest({ worldId: world.worldId, program: world.duel.pkScript.slice(2), sessionId: sid, serial: pair[loser].serial });
     return [concede(world, pool, pair, loser === 0 ? 1 : 2, await sign(digest))];
   }
@@ -166,12 +181,13 @@ export function openUntil(world: World, hero: Hero, length: number, now: bigint,
 }
 
 /** Why `hero` cannot post these terms now, from the world layer's own checks and errors; undefined when nothing stops it. */
-export async function postRefusal(world: World, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint }, now: bigint): Promise<string | undefined> {
+export async function postRefusal(world: World, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, now: bigint): Promise<string | undefined> {
   if (dueForRenewal(world, hero.coin, Number(now))) return RENEW_FIRST;
   try {
     return entryCheck(hero, (await orderDuel(world, hero, o, sign64)).terms, now);
   } catch (e) {
     const m = said(e);
+    if (/holds no item of kind/.test(m)) return ITEM_GONE;
     if (/a stake is/.test(m)) return `A stake is 0, or at least ${sats(CARRIER)}.`;
     if (/a duel lasts/.test(m)) return "A duel lasts 1 to 6 hours.";
     if (/well-formed/.test(m)) return "The lowest rating is above the highest.";
@@ -237,13 +253,14 @@ export function settledOf(world: World, pair: Pair, mine: Hero, sig?: Uint8Array
   const stake = BigInt(pair[0].coin.value) - (pair[0].state.valueFloor as bigint);
   const i = pair[0].serial === mine.serial ? 0 : 1;
   const byValue = stake > 0n ? ((BigInt(mine.coin.value) < BigInt(pair[i].coin.value) ? i : 1 - i) as 0 | 1) : undefined;
+  const roundCap = fightRoundCap(world, bytes(pair[0].state.sessionModule));
   if (stage > 0) {
-    const o = ran(pair, rolls.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array]);
+    const o = ran(pair, raw(rolls), roundCap);
     const loser = o.over ? ((o.winner === 0 ? 1 - c : c) as 0 | 1) : byValue;
     return { how: "fought", pair, stake, loser, runs: stage };
   }
   if (!inBand(termsOf(rolls[c]), pair[1 - c]!, wielded(world, pair, raw(rolls))[1 - c])) return { how: "forfeited", pair, stake, loser: (1 - c) as 0 | 1, runs: 0 };
-  return { how: "conceded", pair, stake, loser: byValue ?? (sig && decided(world, pair, sig).loser), runs: 0 };
+  return { how: "conceded", pair, stake, loser: byValue ?? (sig && decided(world, pair, sig, roundCap).loser), runs: 0 };
 }
 
 async function heroesIn(world: World, txid: string): Promise<Hero[]> {

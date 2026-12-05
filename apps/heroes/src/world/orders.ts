@@ -4,7 +4,7 @@ import { Fields as F, Mode, decode, encode, schema, type RecordData, type Schema
 import { MAX_DUEL, MIN_LENGTH, duelTerms, type DuelOrder } from "./duel.ts";
 import { CARRIER, orderDigest } from "./kernel.ts";
 import type { Hero } from "./ledger.ts";
-import type { World } from "./world.ts";
+import { served, type World } from "./world.ts";
 
 /** An order as boards and links carry it: every field `orderDigest` covers, energy aside, which a posted order never spends. */
 export interface PostedOrder {
@@ -42,10 +42,9 @@ const Wire = schema(0, "order", [
 ]);
 
 // Read inside functions only: duel.ts will import this file, and a top-level read would run before duel.ts has evaluated.
-const modules = (world: World) => [
-  { program: world.duel.pkScript.slice(2), death: 0n, minLength: BigInt(MIN_LENGTH), maxLength: BigInt(MAX_DUEL) },
-  { program: world.deathMatch.pkScript.slice(2), death: 1n, minLength: BigInt(MIN_LENGTH), maxLength: BigInt(MAX_DUEL) },
-];
+const modules = (world: World) => served(world).flatMap((m) => m.kind === "wilds" ? [] : [
+  { program: m.contract.pkScript.slice(2), death: m.kind === "deathMatch" ? 1n : 0n, minLength: BigInt(MIN_LENGTH), maxLength: BigInt(MAX_DUEL) },
+]);
 
 export const encodeOrder = (o: PostedOrder): string => toWire(Wire, { ...o, low: BigInt(o.low), high: BigInt(o.high), item: BigInt(o.item) });
 

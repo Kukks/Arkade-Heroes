@@ -214,6 +214,99 @@ test("at the row limit a new destination is refused with 503, no watch is remove
   assert.equal(offers.all().length, 10_000);
 });
 
+test("an offer without its coin stays watched after one complete read and is dropped after two", async (t) => {
+  const { offers, register } = registrar(t);
+  const d = await destination(1);
+  assert.equal((await register(d.text, "0")).status, 200);
+
+  offers.sweep([]);
+  assert.deepEqual(offers.all().map((r) => r.script), [d.script]);
+  offers.sweep([]);
+  assert.deepEqual(offers.all(), []);
+});
+
+test("a coin seen after one missed read keeps the offer and restarts the miss count", async (t) => {
+  const { offers, register } = registrar(t);
+  const d = await destination(1);
+  assert.equal((await register(d.text, "0")).status, 200);
+
+  offers.sweep([]);
+  offers.sweep([d.script]);
+  assert.deepEqual(offers.all().map((r) => r.script), [d.script]);
+  offers.sweep([]);
+  assert.deepEqual(offers.all().map((r) => r.script), [d.script]);
+  offers.sweep([]);
+  assert.deepEqual(offers.all(), []);
+});
+
+test("a failed offer read leaves the watch and its previous miss in place", async (t) => {
+  const { offers, register } = registrar(t);
+  const d = await destination(1);
+  assert.equal((await register(d.text, "0")).status, 200);
+
+  offers.sweep([]);
+  offers.sweep(undefined);
+  assert.deepEqual(offers.all().map((r) => r.script), [d.script]);
+  offers.sweep([]);
+  assert.deepEqual(offers.all(), []);
+});
+
+test("an offer watch reopened after one miss needs two fresh misses", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "heroes-offers-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "offers.db");
+  const script = "ab".repeat(32);
+  const first = openOffers(path);
+  try {
+    assert.equal(first.add({ script, key: "", program: "", card: "", lane: 0n }), undefined);
+    first.sweep([]);
+    assert.deepEqual(first.all().map((r) => r.script), [script]);
+  } finally {
+    first.close();
+  }
+
+  const reopened = openOffers(path);
+  try {
+    reopened.sweep([]);
+    assert.deepEqual(reopened.all().map((r) => r.script), [script]);
+    reopened.sweep([]);
+    assert.deepEqual(reopened.all(), []);
+  } finally {
+    reopened.close();
+  }
+});
+
+test("an offer registered again during a read needs two misses from reads begun after that registration", async (t) => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const { offers, register } = registrar(t);
+  const d = await destination(1);
+  assert.equal((await register(d.text, "0")).status, 200);
+  offers.sweep([]);
+  const snapshot = offers.snapshot([d.script]);
+  assert.equal((await register(d.text, "0")).status, 200);
+
+  offers.sweep([], snapshot);
+  offers.sweep([]);
+  assert.deepEqual(offers.all().map((r) => r.script), [d.script]);
+  offers.sweep([]);
+  assert.deepEqual(offers.all(), []);
+});
+
+test("at the row limit two complete reads without an offer coin free a place for a new registration", async (t) => {
+  const { offers, register, path } = registrar(t, true);
+  const gone = await destination(1), next = await destination(2);
+  assert.equal((await register(gone.text, "0")).status, 200);
+  fill(path, 9_999);
+  const seen = offers.all().map((r) => r.script).filter((script) => script !== gone.script);
+
+  offers.sweep(seen);
+  assert.equal((await register(next.text, "0")).status, 503);
+  offers.sweep(seen);
+  assert.equal((await register(next.text, "0")).status, 200);
+  assert.deepEqual(new Set(offers.all().map((r) => r.script)), new Set([...seen, next.script]));
+});
+
 test("a registration waits out another writer's lock and decides on the rows that writer committed", async (t) => {
   const { offers, register, path } = registrar(t, true);
   fill(path, 9_999);

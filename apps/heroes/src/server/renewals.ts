@@ -7,8 +7,8 @@ import { renewForge } from "../world/forge.ts";
 import { LANE_FLOOR } from "../world/kernel.ts";
 import { coinAt, held, virtualTx, type Coin } from "../world/ledger.ts";
 import type { Signer } from "../world/tx.ts";
-import { renewStock } from "../world/wilds.ts";
-import type { World } from "../world/world.ts";
+import { renewStock, stockTrophy } from "../world/wilds.ts";
+import { derivedModules, type Derived, type ModuleKind, type World } from "../world/world.ts";
 
 /** MintLane.renew's `requireRenewal()` opens at the language's default window. */
 export const LANE_WINDOW = 86_400;
@@ -21,40 +21,37 @@ export const OTHERS_PER_ROUND = 4;
 /** Reads after which a round starts no further coin; one coin takes at most three, and once they all answer it is not read again. */
 export const READS_PER_ROUND = 60;
 
-const BUILDERS = {
-  lane: renewLane,
-  forge: renewForge,
-  stock: renewStock,
-  pool: (world: World, coin: Coin, sign: Signer) => renewPool(world.duel, coin, sign),
-  deathMatch: (world: World, coin: Coin, sign: Signer) => renewPool(world.deathMatch, coin, sign),
-} as const;
-export type Kind = keyof typeof BUILDERS;
+type ModuleRenewal = "stock" | "pool" | "deathMatch";
+type Target =
+  | { readonly kind: "lane" }
+  | { readonly kind: "forge" }
+  | { readonly kind: ModuleRenewal; readonly entry: Derived };
+export type Kind = Target["kind"];
+export type Due = Target & { readonly coin: Coin };
 
-export interface Due {
-  readonly kind: Kind;
-  readonly coin: Coin;
-}
+/** The renewal kind of each module's coins, and the argument holding their window. */
+const RENEWS: Readonly<Record<ModuleKind, readonly [ModuleRenewal, string]>> = { wilds: ["stock", "stockWindow"], duel: ["pool", "poolWindow"], deathMatch: ["deathMatch", "poolWindow"] };
 
 /** Due at `now`, in renewal order: lanes and Forge coins with their control unit, stock with TROPHY, the world's `own` coins, then OTHERS_PER_ROUND others, each soonest to expire first; a long-lived coin of a batch in `renewed` waits. */
 export function dueRenewals(world: World, coins: readonly Coin[], now: number, renewed: ReadonlySet<string> = new Set(), own: (c: Coin) => boolean = () => false): Due[] {
-  const { lanes, wilds, duel, gear, renewWindow } = world.manifest;
+  const { lanes, gear, renewWindow } = world.manifest;
   // A lane's contract window spans a coin's whole life on a one-day operator, so it waits for the world's window, as heroes do; Forge.renew has the same window.
   const lane = Math.min(LANE_WINDOW, renewWindow);
-  const windows = new Map<string, readonly [Kind, number]>([
-    ...lanes.map((l): [string, readonly [Kind, number]] => [l.script, ["lane", lane]]),
-    ...(gear ? [[gear.script, ["forge", lane]] as const] : []),
-    [hex.encode(world.wilds.pkScript), ["stock", wilds.stockWindow]],
-    [hex.encode(world.duel.pkScript), ["pool", duel.poolWindow]],
-    [hex.encode(world.deathMatch.pkScript), ["deathMatch", world.manifest.deathMatch.poolWindow]],
-  ]);
-  const rank = (d: Due) => (d.kind === "lane" || d.kind === "forge" ? 0 : d.kind === "stock" && held(d.coin, wilds.trophy) > 0n ? 1 : own(d.coin) ? 2 : 3);
+  const windows = new Map<string, { target: Target; window: number }>();
+  for (const l of lanes) windows.set(l.script, { target: { kind: "lane" }, window: lane });
+  if (gear) windows.set(gear.script, { target: { kind: "forge" }, window: lane });
+  for (const entry of derivedModules(world)) {
+    const [kind, field] = RENEWS[entry.kind];
+    windows.set(entry.script, { target: { kind, entry }, window: entry.args[field] as number });
+  }
+  const rank = (d: Due) => (d.kind === "lane" || d.kind === "forge" ? 0 : d.kind === "stock" && held(d.coin, stockTrophy(d.entry)) > 0n ? 1 : own(d.coin) ? 2 : 3);
   const due = coins.flatMap((coin): Due[] => {
     const w = windows.get(coin.script);
-    if (!w || coin.isSpent || !dueForRenewal({ manifest: { renewWindow: w[1] } }, coin, now)) return [];
-    if (w[0] === "lane" && held(coin, world.assets.heroCtrl) !== 1n) return [];
-    if (w[0] === "forge" && held(coin, gear!.ctrl) !== 1n) return [];
+    if (!w || coin.isSpent || !dueForRenewal({ manifest: { renewWindow: w.window } }, coin, now)) return [];
+    if (w.target.kind === "lane" && held(coin, world.assets.heroCtrl) !== 1n) return [];
+    if (w.target.kind === "forge" && held(coin, gear!.ctrl) !== 1n) return [];
     const lasts = coin.expiresAt !== undefined && coin.expiresAt - now > RENEWED_SKIP + SKIP_MARGIN;
-    return lasts && coin.commitmentTxids.some((id) => renewed.has(id)) ? [] : [{ kind: w[0], coin }];
+    return lasts && coin.commitmentTxids.some((id) => renewed.has(id)) ? [] : [{ ...w.target, coin }];
   }).toSorted((a, b) => rank(a) - rank(b) || (a.coin.expiresAt ?? 0) - (b.coin.expiresAt ?? 0));
   const others = due.findIndex((d) => rank(d) === 3);
   return others < 0 ? due : due.slice(0, others + OTHERS_PER_ROUND);
@@ -70,7 +67,7 @@ export function openOwn(db: DatabaseSync, world: World) {
   const bind = db.prepare("UPDATE own_renewals SET coin = ? WHERE commitment = ?");
   const drop = db.prepare("DELETE FROM own_renewals WHERE commitment = ?");
   const url = world.manifest.operator;
-  const modules = new Set([world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript)));
+  const modules = new Map(derivedModules(world).map((m) => [m.script, m]));
   const steps = new Map<string, boolean>();
   let renewedInto = new Set<string>();
   const has = (c: Coin) => renewedInto.has(at(c)) || (c.vout === 0 && modules.has(c.script) && steps.get(c.txid) === true);
@@ -101,8 +98,10 @@ export function openOwn(db: DatabaseSync, world: World) {
       renewedInto = into;
       const txids = new Set(coins.map((c) => c.txid));
       for (const id of steps.keys()) if (!txids.has(id)) steps.delete(id);
-      const unknown = coins.filter((c) => c.vout === 0 && modules.has(c.script) && held(c, world.manifest.wilds.trophy) === 0n && !steps.has(c.txid) && !has(c))
-        .toSorted((a, b) => (a.expiresAt ?? 0) - (b.expiresAt ?? 0));
+      const unknown = coins.filter((c) => {
+        const entry = modules.get(c.script);
+        return c.vout === 0 && entry && (entry.kind !== "wilds" || held(c, stockTrophy(entry)) === 0n) && !steps.has(c.txid) && !has(c);
+      }).toSorted((a, b) => (a.expiresAt ?? 0) - (b.expiresAt ?? 0));
       let reads = 0;
       for (const c of unknown) {
         if (reads >= READS_PER_ROUND) break;
@@ -129,7 +128,14 @@ export function openOwn(db: DatabaseSync, world: World) {
 
 export type Own = ReturnType<typeof openOwn>;
 
-export const renewal = (world: World, d: Due, sign: Signer): Renewal => BUILDERS[d.kind](world, d.coin, sign);
+export function renewal(world: World, d: Due, sign: Signer): Renewal {
+  if (d.kind === "lane") return renewLane(world, d.coin, sign);
+  if (d.kind === "forge") {
+    if (!world.forge) throw new Error("this world has no Forge");
+    return renewForge(world.forge, d.coin, sign);
+  }
+  return (d.kind === "stock" ? renewStock : renewPool)(d.entry.contract, d.coin, sign);
+}
 
 /** Signs with the publisher's secret key, given as hex; no error repeats the text it was given. */
 export function publisherSigner(text: string, publisher: string): Signer {

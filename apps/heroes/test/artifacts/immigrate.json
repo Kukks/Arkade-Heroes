@@ -6,11 +6,83 @@
     {
       "name": "immigrate",
       "arkade": {
-        "inputs": [],
+        "inputs": [
+          {
+            "name": "mine",
+            "type": "bytes"
+          }
+        ],
         "asm": [
           "OP_INSPECTNUMINPUTS",
           "2",
-          "OP_GREATERTHANOREQUAL"
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_DUP",
+          "OP_SIZE",
+          "OP_NIP",
+          "8",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "72",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "OP_SIZE",
+          "OP_NIP",
+          "122",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "72",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "8",
+          "OP_LEFT",
+          "OP_OVER",
+          "OP_EQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "73",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "OP_SIZE",
+          "OP_NIP",
+          "111",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "73",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "8",
+          "OP_LEFT",
+          "OP_OVER",
+          "OP_EQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "74",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "OP_SIZE",
+          "OP_NIP",
+          "96",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "74",
+          "OP_INSPECTPACKET",
+          "OP_VERIFY",
+          "8",
+          "OP_LEFT",
+          "OP_OVER",
+          "OP_EQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "OP_ENDIF",
+          "OP_1",
+          "OP_NIP"
         ]
       },
       "leaves": [
@@ -32,11 +104,11 @@
       ]
     }
   ],
-  "codeHash": "sha256:bfa1cc628a79bd5bf87f6259d3c6bbd46be7f542287f61f6f8b4e3bddd0c1e47",
+  "codeHash": "sha256:893121b396d025e2eca5b40f4d1e62299e37b0a999cd40a5c0c57563d1926a38",
   "source": {
     "entry": "immigrate.ark",
     "files": {
-      "immigrate.ark": "pragma arkade ^0.2.0;\n\n// Stands in for a new world's immigrate: its function hash is what a migrating retire names.\ncontract Immigrate() {\n  @allow(unsigned-spend-path, \"keyless stand-in for retire tests\")\n  function immigrate() {\n    require(tx.inputs.length >= 2, \"beside a retiring hero\");\n  }\n}\n"
+      "immigrate.ark": "pragma arkade ^0.2.0;\n\n// Stands in for a new world's immigrate: its function hash is what a migrating retire names.\n// With `mine` set it pins the three records a destination writes for that serial; empty, it writes none.\ncontract Immigrate() {\n  @allow(unsigned-spend-path, \"keyless stand-in for retire tests\")\n  function immigrate(bytes mine) {\n    require(tx.inputs.length >= 2, \"beside a retiring hero\");\n    if (size(mine) == 8) {\n      require(size(tx.packet(72)) == 122 && left(tx.packet(72), 8) == mine, \"the sheet it writes\");\n      require(size(tx.packet(73)) == 111 && left(tx.packet(73), 8) == mine, \"the state it writes\");\n      require(size(tx.packet(74)) == 96 && left(tx.packet(74), 8) == mine, \"the roll it writes\");\n    }\n  }\n}\n"
     }
   },
   "compiler": {
@@ -46,5 +118,5 @@
       "optimize": true
     }
   },
-  "fingerprint": "sha256:a90d4962f83e3d10e2cb8a64e24d787a3cb720d4b977e5b5bb3febf090920c0b"
+  "fingerprint": "sha256:95edcef6b85fc829bfe17aedf205a861d3fb2b4559cd403bbb96a3c8d792fd45"
 }

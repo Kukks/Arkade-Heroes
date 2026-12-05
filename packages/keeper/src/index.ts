@@ -5,6 +5,7 @@ export interface Pending {
   readonly txid: string;
   readonly vout: number;
   readonly arkTxid: string;
+  readonly script?: string;
 }
 
 export type Query = { readonly assetId: string } | { readonly scripts: readonly string[] };
@@ -26,17 +27,18 @@ async function getJson(url: string, timeoutMs = 10_000): Promise<Record<string, 
 }
 
 /** Coins spent by transactions the operator accepted and has not completed, each with that transaction's id. Each request fails after `timeoutMs`, 10 000 by default. */
-export async function pending(indexerUrl: string, query: Query, opts: { readonly timeoutMs?: number } = {}): Promise<Pending[]> {
+export async function pending(indexerUrl: string, query: Query, opts: { readonly timeoutMs?: number; readonly includeScript?: boolean } = {}): Promise<Pending[]> {
   if ("scripts" in query && query.scripts.length === 0) return [];
   const q = "assetId" in query ? `assetIds=${encodeURIComponent(query.assetId)}` : query.scripts.map((s) => `scripts=${encodeURIComponent(s)}`).join("&");
   const out: Pending[] = [];
   for (let i = 1, pages = 1; ; pages++) {
     const r = await getJson(`${indexerUrl}/v1/indexer/vtxos?${q}&pendingOnly=true&page.size=${PAGE}&page.index=${i}`, opts.timeoutMs);
-    for (const v of (r.vtxos ?? []) as { outpoint?: { txid?: unknown; vout?: unknown }; arkTxid?: unknown }[]) {
+    for (const v of (r.vtxos ?? []) as { outpoint?: { txid?: unknown; vout?: unknown }; arkTxid?: unknown; script?: unknown }[]) {
       const txid = v.outpoint?.txid, vout = v.outpoint?.vout;
       if (typeof v.arkTxid !== "string" || v.arkTxid === "") continue;
       if (typeof txid !== "string" || !/^[0-9a-f]{64}$/i.test(txid) || typeof vout !== "number" || !Number.isInteger(vout) || vout < 0) continue;
-      out.push({ txid, vout, arkTxid: v.arkTxid });
+      const script = opts.includeScript && typeof v.script === "string" && /^(?:[0-9a-f]{2})+$/i.test(v.script) ? v.script.toLowerCase() : undefined;
+      out.push({ txid, vout, arkTxid: v.arkTxid, ...(script && { script }) });
     }
     const page = (r.page ?? {}) as { current?: unknown; next?: unknown; total?: unknown };
     if (!(Number(page.current) < Number(page.total))) return out;

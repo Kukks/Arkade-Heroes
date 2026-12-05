@@ -58,7 +58,10 @@ test("pay refuses what is not an invoice, and an answer that is not a swap", asy
 function quotingClient(legs: { give: bigint; take: bigint; fee: bigint }) {
   const { client, emit } = fakeClient();
   const asked: QuoteInput[] = [], accepted: Quote[] = [];
-  const quote = { id: "q", give: { amount: legs.give }, take: { amount: legs.take }, fee: { amount: legs.fee } } as unknown as Quote;
+  const quote = {
+    id: "q", give: { amount: legs.give }, take: { amount: legs.take }, fee: { amount: legs.fee },
+    market: { kind: "card", solver: "Example solver" },
+  } as unknown as Quote;
   Object.assign(client, {
     quote: async (input: QuoteInput) => (asked.push(input), quote),
     accept: async (q: Quote) => (accepted.push(q), { id: "p", fee: { amount: legs.fee } } as unknown as Swap),
@@ -66,7 +69,7 @@ function quotingClient(legs: { give: bigint; take: bigint; fee: bigint }) {
   return { client, emit, asked, accepted, quote };
 }
 
-test("a quote shows what the invoice gets, the fee and what leaves the wallet, and moves nothing until accepted", async () => {
+test("a quote names its solver and shows what the invoice gets, the fee and what leaves the wallet before acceptance", async () => {
   const c = quotingClient({ give: 5_051n, take: 5_000n, fee: 51n });
   const q = await quoteLightning(c.client, " lnbcrt50u1fake ");
   assert.deepEqual([q.amount, q.fee, q.total], [5_000n, 51n, 5_051n]);
@@ -76,6 +79,7 @@ test("a quote shows what the invoice gets, the fee and what leaves the wallet, a
   assert.deepEqual(c.accepted, [c.quote]);
   c.emit("p", "paid");
   assert.equal((await paying.settled).id, "p");
+  assert.equal(q.solver, "Example solver");
 });
 
 test("a quote whose total is not the amount plus the fee is refused, and so is what is not an invoice", async () => {

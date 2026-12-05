@@ -1,6 +1,7 @@
 import { hex } from "@scure/base";
 import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { Extension, arkade, asset, verifyTapscriptSignatures, type Transaction } from "@arkade-os/sdk";
+import { pending } from "@arkade/keeper";
 import { FORGE_COINS, isForgeCoin } from "./forge.ts";
 import { BASE, LANE_STRIDE } from "./kernel.ts";
 import { coinAt, coinsOf, held, holders, unitsAt, virtualTx, type Coin } from "./ledger.ts";
@@ -56,13 +57,20 @@ function operatorSigned(world: World, tx: Transaction, i: number, what: string):
 /** Ids of the lanes whose control coin can no longer be spent or renewed: they summon no more heroes, and the rest of the world plays on. */
 export type ClosedLanes = ReadonlySet<bigint>;
 
-/** What a live check found: the closed lanes and Forge coins, and every coin it located a control unit in, to re-read next time. */
+/** What a live check found: the closed and busy lanes and Forge coins, and every coin it located a control unit in, to re-read next time. */
 export interface Live {
   readonly closed: ClosedLanes;
   /** Forge coins (`txid:vout`) that can no longer be spent or renewed: closed for forging, while the world passes. */
   readonly closedForge: ReadonlySet<string>;
+  /** Lanes whose control coin cannot be spent for now, because a submitted transaction spends it or the operator swept it: never closed, never a stray. */
+  readonly busy: ClosedLanes;
+  /** Forge coins (`txid:vout`) in that state. */
+  readonly busyForge: ReadonlySet<string>;
   readonly seen: readonly string[];
 }
+
+/** What a page or a coordination server holds before its first live check: no lane or Forge coin closed or busy, and nothing seen. */
+export const UNCHECKED: Live = { closed: new Set(), closedForge: new Set(), busy: new Set(), busyForge: new Set(), seen: [] };
 
 /** Proves the publisher cannot mint heroes outside the lanes, nor gear outside the Forge: throws naming the first check that fails, else returns the closed lanes. */
 export async function audit(world: World): Promise<ClosedLanes> {
@@ -72,7 +80,7 @@ export async function audit(world: World): Promise<ClosedLanes> {
 
 /**
  * Checks 4 and 7 against the control coins as they are now. Each control unit is located: in the live and swept coins of its asset,
- * else at one of `hints` (read here, never trusted), else, with `fallback`, among every coin that ever held it.
+ * else in a coin a submitted transaction spends, else at one of `hints` (read here, never trusted), else, with `fallback`, among every coin that ever held it.
  * A unit outside the lanes or the Forge, or more than one at one, throws an error `isStray` names; a unit not located throws another.
  */
 export async function liveCheck(world: World, hints: readonly string[] = [], fallback = false): Promise<Live> {
@@ -81,12 +89,21 @@ export async function liveCheck(world: World, hints: readonly string[] = [], fal
   // Checks 1 and 6 fix each supply: no unit can sit anywhere this does not count.
   const supply = new Map<string, number>([[assets.heroCtrl, m.lanes.length], ...(m.gear ? [[m.gear.ctrl, FORGE_COINS] as const] : [])]);
   const rows = new Map<string, Coin>();
+  const inFlight = new Set<string>();
   const read = (coins: readonly Coin[]) => { for (const c of coins) rows.set(outpoint(c), c); };
-  const missing = () => [...supply].filter(([id, n]) => [...rows.values()].reduce((s, c) => s + (c.isSpent ? 0n : held(c, id)), 0n) < BigInt(n)).map(([id]) => id);
+  // A coin a submitted transaction spends holds its unit at its own script still, and so does one spent after it was closed.
+  const counts = (c: Coin) => !c.isSpent || inFlight.has(outpoint(c)) || (c.isUnrolled && c.arkTxId === "");
+  const missing = () => [...supply].filter(([id, n]) => [...rows.values()].reduce((s, c) => s + (counts(c) ? held(c, id) : 0n), 0n) < BigInt(n)).map(([id]) => id);
   for (const id of supply.keys()) read(await holders(url, id, "renewable"));
+  for (const id of missing()) {
+    const spent = await coinsOf(url, (await pending(url, { assetId: id })).map((p) => `${p.txid}:${p.vout}`));
+    for (const c of spent) inFlight.add(outpoint(c));
+    read(spent);
+  }
   if (missing().length) read(await coinsOf(url, hints.filter((h) => OUTPOINT.test(h) && !rows.has(h)).slice(0, m.lanes.length + FORGE_COINS)));
   if (fallback) for (const id of missing()) read(await holders(url, id, "any"));
-  const unspent = [...rows.values()].filter((c) => !c.isSpent);
+  const unspent = [...rows.values()].filter(counts);
+  const state = (c: Coin) => (inFlight.has(outpoint(c)) || c.isSwept === true ? "busy" : c.isUnrolled ? "closed" : "open");
 
   const ctrl = unspent.filter((c) => held(c, assets.heroCtrl) > 0n);
   const stray = ctrl.find((c) => !m.lanes.some((l) => l.script === c.script));
@@ -105,9 +122,29 @@ export async function liveCheck(world: World, hints: readonly string[] = [], fal
   check(lost === undefined, 4, `lane ${lost?.id}'s unit is in no unspent coin listed`);
   check(!gear || forge.length === FORGE_COINS, 7, `${forge.length} coins hold GEAR_CTRL, not ${FORGE_COINS}`);
   return {
-    closed: new Set(lanes.filter(({ at }) => at[0]!.isUnrolled).map(({ id }) => id)),
-    closedForge: new Set(forge.filter((c) => c.isUnrolled).map(outpoint)),
+    closed: new Set(lanes.filter(({ at }) => state(at[0]!) === "closed").map(({ id }) => id)),
+    closedForge: new Set(forge.filter((c) => state(c) === "closed").map(outpoint)),
+    busy: new Set(lanes.filter(({ at }) => state(at[0]!) === "busy").map(({ id }) => id)),
+    busyForge: new Set(forge.filter((c) => state(c) === "busy").map(outpoint)),
     seen: [...ctrl, ...forge].map(outpoint),
+  };
+}
+
+/** How many checks running may fail to locate a unit before the next one reads every coin that ever held it. */
+const UNLOCATED_TRIES = 3;
+
+/** A page's or a server's running checks: each reads as `liveCheck` does, and one that follows this many failures to locate a unit reads every coin that ever held it. */
+export function runningCheck(world: World): (hints: readonly string[]) => Promise<Live> {
+  let unlocated = 0;
+  return async (hints) => {
+    try {
+      const live = await liveCheck(world, hints, unlocated + 1 >= UNLOCATED_TRIES);
+      unlocated = 0;
+      return live;
+    } catch (e) {
+      if (!isStray(e)) unlocated++;
+      throw e;
+    }
   };
 }
 

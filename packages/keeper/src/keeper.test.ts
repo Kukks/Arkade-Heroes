@@ -76,7 +76,7 @@ test("pending with no scripts returns no rows without asking the indexer", async
   assert.equal(asked.length, 0);
 });
 
-test("pending escapes each query value, so the indexer reads it as given", async (t) => {
+test("pending encodes each query value, so the indexer reads it as given", async (t) => {
   const asked: string[] = [];
   t.mock.method(globalThis, "fetch", async (u: string) => (asked.push(u), new Response(JSON.stringify({ vtxos: [] }))));
   const scripts = ["a&b=c", "x y#z", "1+2/?"];

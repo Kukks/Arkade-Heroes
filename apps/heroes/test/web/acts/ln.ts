@@ -33,6 +33,7 @@ const act: Act = async (kit) => {
   const sheet = page.getByRole("dialog", { name: "Pay 3,000 sat over Lightning" });
   const terms = sheet.getByText(/^3,000 sat \+ fee ([\d,]+) sat = ([\d,]+) sat leaves your wallet\.$/);
   await terms.waitFor(LONG);
+  await sheet.getByText(`Quote from ${ln.solver.card.name}.`, { exact: true }).waitFor(LONG);
   const [, payFee, total] = /fee ([\d,]+) sat = ([\d,]+) sat/.exec((await terms.textContent())!)!;
   assert.equal(num(total!), 3_000 + num(payFee!));
   await kit.shot(page, "ln-pay-sheet", false);
@@ -49,6 +50,7 @@ const act: Act = async (kit) => {
   await page.getByRole("button", { name: "Create invoice" }).click();
   const waiting = page.getByText(/^Waiting for the payment\. The payer pays ([\d,]+) sat: 2,000 sat for you and a fee of ([\d,]+) sat\.$/);
   await waiting.waitFor(LONG);
+  await text(page, `Invoice from ${ln.solver.card.name}.`);
   const [, pays, fee] = /pays ([\d,]+) sat: .* fee of ([\d,]+) sat/.exec((await waiting.textContent())!)!;
   assert.equal(num(pays!), 2_000 + num(fee!));
   const invoice = (await page.getByTestId("invoice").textContent())!;

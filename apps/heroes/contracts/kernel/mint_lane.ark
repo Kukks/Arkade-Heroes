@@ -5,7 +5,9 @@ import "../../../../packages/signed-actions/contracts/auth.ark";
 // A lane holds one HERO_CTRL unit and its SEQ and GEN0 counters. `heroKey`, `heroSiblings`,
 // `heroLeafPre` and `heroLeafSuf` are the Hero script's taproot internal key, the tag leaf's
 // merkle path, and that leaf's bytes either side of its 32-byte serial. `offerPre`, `offerMid`
-// and `offerSuf` are Offer.summon's script either side of the funder's key and program.
+// and `offerSuf` are Offer.summon's script either side of the funder's key and program. `srcHero`,
+// `srcRetire`, `srcFloor` and `srcCeil` name the one source world this lane takes a hero from: an
+// empty range is no source at all.
 contract MintLane(
   AssetId heroAsset, AssetId heroCtrl, AssetId seqAsset, AssetId gen0Asset,
   bytes32 worldId, int laneId, int seqSupply,
@@ -13,7 +15,8 @@ contract MintLane(
   int beaconGenesis, int beaconPeriod,
   bytes32 heroKey, bytes heroSiblings, bytes heroLeafPre, bytes heroLeafSuf,
   bytes32 breedHash, int breedPrice,
-  bytes offerPre, bytes offerMid, bytes offerSuf
+  bytes offerPre, bytes offerMid, bytes offerSuf,
+  AssetId srcHero, bytes32 srcRetire, int srcFloor, int srcCeil
 ) {
   const int BASE = 4294967296;
   const int CARRIER = 330;
@@ -21,6 +24,7 @@ contract MintLane(
   const int LEAD_MAX = 60;
   const int BREEDS = 7;
   const int LANE_FLOOR = 3600;
+  const int PURSE_CAP = 1000000;
 
   private function window(int round) {
     int due = beaconGenesis + (round - 1) * beaconPeriod;
@@ -33,14 +37,14 @@ contract MintLane(
     return BASE + laneId * 4294967296 + seqSupply - seqNow;
   }
 
-  private function egg(int o, int serial, bytes qPar) {
+  private function egg(int o, int serial, bytes qPar, int value) {
     let egg = tx.outputs[o].script;
     require(egg.version == 1, "taproot");
     bytes32 root = merkleRoot("TapLeaf", "TapBranch", heroSiblings, heroLeafPre + int2bytes(serial, 32) + heroLeafSuf);
     bytes32 tweak = merkleRoot("TapTweak", "TapBranch", "", heroKey + root);
     require(size(qPar) == 1, "parity hint is one byte");
     require(tweakVerify(heroKey, tweak, qPar + egg.program), "the address of this serial");
-    require(tx.outputs[o].value == CARRIER, "carrier only");
+    require(tx.outputs[o].value == value, "the value its mint gives it");
     require(tx.outputs[o].assets.length == 1 && tx.outputs[o].assets.lookup(heroAsset) == serial, "its serial and nothing else");
   }
 
@@ -74,7 +78,7 @@ contract MintLane(
     int serial = serialOf(seqNow);
     bytes mine = int2bytes(serial, 8);
 
-    egg(0, serial, qPar);
+    egg(0, serial, qPar, CARRIER);
 
     require(tx.assetGroups.length == 4, "the lane's four assets only");
     let minted = tx.assetGroups.lookup(heroAsset);
@@ -108,7 +112,7 @@ contract MintLane(
     int gen0Now = tx.inputs[2].assets.tryLookup(gen0Asset).amount;
     int serial = serialOf(seqNow);
 
-    egg(2, serial, qPar);
+    egg(2, serial, qPar, CARRIER);
 
     require(tx.assetGroups.lookup(heroAsset).delta == serial, "minted by the serial");
     counters();
@@ -129,6 +133,59 @@ contract MintLane(
 
     continues(2, 3, seqNow, gen0Now);
     pays(4, breedPrice);
+  }
+
+  // A hero of the source world this lane names: its units burn there, the same serial is minted here.
+  // The owner's consent is the signature its own `retire` checks; the sheet's key comes across with it,
+  // and the card is that key over this world's payout program.
+  @allow(unsigned-spend-path, "the retiring hero beside it consents by its owner's signature")
+  function immigrate(int slot, bytes qPar, bytes32 program, bytes card) {
+    require(tx.inputs.length == 2 && this.activeInputIndex == 0, "lane leads one retiring hero");
+    require(!tx.proof.has("type"), "not in a proof");
+    require(!checkTime(this.expiry - LANE_FLOOR), "lane too near expiry");
+
+    require(tx.inputs[1].arkadeScriptHash == srcRetire, "the source's retire");
+    int serial = tx.inputs[1].assets.lookup(srcHero);
+    require(serial >= srcFloor && serial <= srcCeil, "a serial the source mints");
+    require(tx.inputs[1].assets.length == 1, "bag empty");
+    bytes mine = int2bytes(serial, 8);
+
+    require(slot >= 0 && slot * 122 + 122 <= size(tx.inputs[1].packet(72)), "slot in range");
+    bytes sheet = substr(tx.inputs[1].packet(72), slot * 122, 122);
+    bytes state = substr(tx.inputs[1].packet(73), slot * 111, 111);
+    require(left(sheet, 8) == mine && left(state, 8) == mine, "the hero's own records");
+    require(substr(state, 31, 1) == 0x00, "hero idle");
+
+    int value = tx.inputs[1].value;
+    require(value <= CARRIER + PURSE_CAP, "within the purse cap");
+    egg(1, serial, qPar, value);
+
+    let minted = tx.assetGroups.lookup(heroAsset);
+    require(minted.sumInputs == 0 && minted.sumOutputs == serial, "minted whole");
+    require(tx.assetGroups.lookup(srcHero).delta == 0 - serial, "the source's units burned");
+    require(tx.assetGroups.lookup(heroCtrl).delta == 0, "control kept");
+    int n = tx.assetGroups.length;
+    require(n <= 16, "at most 16 asset groups");
+    int moved = 0;
+    for (k) in 0..16 {
+      if (k < n) {
+        if (tx.assetGroups[k].delta != 0) {
+          moved = moved + 1;
+        }
+      }
+    }
+    require(moved == 2, "nothing else made or destroyed");
+
+    require(tx.outputs[0].script == tx.input.current.script && tx.outputs[0].value == tx.inputs[0].value, "lane continues");
+    require(tx.outputs[0].assets.lookup(heroCtrl) == 1, "control stays");
+    require(tx.outputs[0].assets.tryLookup(seqAsset).amount == tx.inputs[0].assets.tryLookup(seqAsset).amount, "counter stays");
+    require(tx.outputs[0].assets.tryLookup(gen0Asset).amount == tx.inputs[0].assets.tryLookup(gen0Asset).amount, "first-generation supply stays");
+    require(tx.outputs[0].assets.length == tx.inputs[0].assets.length, "the lane keeps its assets");
+
+    require(checkSigFromStack(signature(card), substr(sheet, 8, 32), Auth.cardDigest(worldId + program)), "owner's payout card");
+    require(tx.packet(72) == left(sheet, 40) + program + right(sheet, 50), "sheet");
+    require(tx.packet(73) == left(state, 27) + int2bytes(0, 84), "state");
+    require(!tx.packet.has(74), "no roll");
   }
 
   function renew(signature sig) {

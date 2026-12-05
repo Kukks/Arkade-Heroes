@@ -88,7 +88,7 @@ async function drive(deathMatch: boolean, pair: D.Pair) {
     stages.push({ heroes, rolls, pool });
     const fn = deathMatch ? DM.nextStep(heroes, rolls, D.wielded(world, heroes, rolls)).fn : rolls[0][8] === 0 ? "reveal" : "run";
     const s = fn === "reveal" ? (deathMatch ? DM.reveal : D.reveal)(world, pool, heroes, sig, rolls)
-      : fn === "run" ? (deathMatch ? DM.run : D.run)(world, pool, heroes, rolls)
+      : fn === "run" ? (deathMatch ? DM.run(world, pool, heroes, rolls) : D.run(world, pool, heroes, rolls, world.manifest.duel.roundCap))
       : fn === "bury" ? DM.bury(world, pool, heroes, rolls) : assert.fail(`the records call for ${fn}`);
     const sent = await spend(world, s.legs, s.spec);
     steps.push({ fn, sent });
@@ -227,8 +227,8 @@ test("held items change duels and death matches through the operator, and an ite
   const [d0, d1] = [duel.stages[0]!, duel.stages[1]!];
   const dLast = duel.stages.at(-1)!;
   const [m0, m1, mLast] = [match.stages[0]!, match.stages[1]!, match.stages.at(-1)!];
-  assert.equal(D.ran(d1.heroes, lasting(d1.rolls)).over, false);
-  assert.equal(D.ran(dLast.heroes, dLast.rolls).over, true);
+  assert.equal(D.ran(d1.heroes, lasting(d1.rolls), world.manifest.duel.roundCap).over, false);
+  assert.equal(D.ran(dLast.heroes, dLast.rolls, world.manifest.duel.roundCap).over, true);
   const concession = await signerOf(d0.heroes[1])(D.concessionDigest({
     worldId: world.worldId, program: world.duel.pkScript.slice(2), sessionId: bytes(d0.heroes[0].state.sessionId), serial: d0.heroes[1].serial,
   }));
@@ -237,8 +237,8 @@ test("held items change duels and death matches through the operator, and an ite
     ["duel concede", D.concede(world, d0.pool, bags(d0.heroes), 2, concession)],
     ["duel forfeit", D.forfeit(world, d0.pool, bags(d0.heroes))],
     ["duel reveal", D.reveal(world, d0.pool, bags(d0.heroes), duel.sig, d0.rolls)],
-    ["duel continuing run", D.run(world, d1.pool, bags(d1.heroes), lasting(d1.rolls))],
-    ["duel settling run", D.run(world, dLast.pool, bags(dLast.heroes), dLast.rolls)],
+    ["duel continuing run", D.run(world, d1.pool, bags(d1.heroes), lasting(d1.rolls), world.manifest.duel.roundCap)],
+    ["duel settling run", D.run(world, dLast.pool, bags(dLast.heroes), dLast.rolls, world.manifest.duel.roundCap)],
     ["death match forfeit", DM.forfeit(world, m0.pool, bags(m0.heroes))],
     ["death match reveal", DM.reveal(world, m0.pool, bags(m0.heroes), match.sig, m0.rolls)],
     ["death match run", DM.run(world, m1.pool, bags(m1.heroes), lasting(m1.rolls))],

@@ -23,17 +23,20 @@ export interface SignSheetProps {
   readonly facts?: Facts;
   /** The digest the screen computed with the kernel's own functions, or each of several; the signer handed out signs them and nothing else. Absent for a payment the wallet signs itself. */
   readonly expected?: Uint8Array | readonly Uint8Array[];
+  readonly unsigned?: boolean;
   readonly danger?: boolean;
   /** The sentence shown when the action fails, before the HTTP status. */
   readonly failed: string;
   readonly onConfirm: (sign: Signer) => Promise<void>;
   readonly onCancel: () => void;
+  /** A choice that changes what is signed, shown under the lines. */
+  readonly children?: ReactNode;
 }
 
 const signsNothing: Signer = () => Promise.reject(new Error("refused: this sheet signs no digest"));
 
 /** The one place a player confirms a signature: the screen opens it, the player confirms or cancels. */
-export function SignSheet({ action, serial, lines, facts, expected, danger = false, failed, onConfirm, onCancel }: SignSheetProps) {
+export function SignSheet({ action, serial, lines, facts, expected, unsigned = false, danger = false, failed, onConfirm, onCancel, children }: SignSheetProps) {
   const game = useGame();
   const ref = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -66,8 +69,9 @@ export function SignSheet({ action, serial, lines, facts, expected, danger = fal
     <dialog ref={ref} className={danger ? "sheet danger" : "sheet"} aria-labelledby={title}
       onCancel={(e) => { e.preventDefault(); if (!busy) onCancel(); }}>
       <h2 id={title}>{name}</h2>
-      <p className="muted">Your signature allows this:</p>
+      <p className="muted">{unsigned ? "Confirm this trade." : "Your signature allows this:"}</p>
       <ul className="allows">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+      {children}
       {facts && (
         <div className="kv facts" data-testid="facts">
           <div><span>Most you can lose</span><b>{facts.lose}</b></div>
@@ -76,11 +80,12 @@ export function SignSheet({ action, serial, lines, facts, expected, danger = fal
           <div><span>Ends by</span><b className="mono">{new Date(Number(facts.endsBy) * 1000).toLocaleString("en-GB")}</b></div>
         </div>
       )}
-      {shown.length ? <p className="digest mono">Signs {shown.map((d) => short(hex.encode(d))).join(", ")}</p> : <p className="digest">Your wallet signs this payment.</p>}
+      {shown.length ? <p className="digest mono">Signs {shown.map((d) => short(hex.encode(d))).join(", ")}</p>
+        : <p className="digest">{unsigned ? "The funded offers authorize this trade." : "Your wallet signs this payment."}</p>}
       {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
       <div className="btn-row">
         <button type="button" className={danger ? "btn danger" : "btn primary"} disabled={busy} onClick={() => void confirm()}>
-          {busy ? "Signing…" : name}
+          {busy ? (unsigned ? "Sending…" : "Signing…") : name}
         </button>
         <button type="button" ref={cancel} className="btn ghost" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>

@@ -1,6 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +18,7 @@ import { p2tr } from "../world/address.ts";
 import { decodeDestination, encodeDestination, signCard } from "../world/card.ts";
 import { DUEL_LEAD, duelTerms, revealed, type Pair } from "../world/duel.ts";
 import { planManifest } from "../world/genesis.ts";
+import { NO_ASSET, itemOffer, itemTermsJson } from "../world/items.ts";
 import { BASE, CARRIER, LANE_FLOOR, OFFER_FLOOR, bidTerms, cleared, eggSheet, eggState, entered, entryRoll, listingDigest, serialOf, sessionId } from "../world/kernel.ts";
 import { encodeListing } from "../world/listings.ts";
 import { serializeManifest } from "../world/manifest.ts";
@@ -38,6 +40,7 @@ interface Vtxo {
   readonly assets?: readonly { readonly assetId: string; readonly amount: string }[];
   readonly arkTxid?: string;
   isSpent?: boolean;
+  isSwept?: boolean;
   isUnrolled?: boolean;
   expiresAt?: string | undefined;
   readonly createdAt?: string;
@@ -131,6 +134,7 @@ async function operator(t: TestContext) {
   const before = new Map<string, () => unknown>();
   const relay = { body: {} as unknown };
   const ctrlPending: Vtxo[] = [];
+  const itemPending: Vtxo[] = [];
   const requests: { kind: string; url: URL }[] = [];
   const submitted: { tx: Transaction; spent: string[] }[] = [];
   const intents: Transaction[] = [];
@@ -151,9 +155,12 @@ async function operator(t: TestContext) {
     if (u.origin === url && u.pathname === "/v1/indexer/virtualTxs" && many.every((id) => txs.has(id))) return reply("txs", () => ({ txs: many.map((id) => txs.get(id)) }));
     if (u.origin === url && u.pathname === "/v1/indexer/vtxos") {
       const outpoints = q.getAll("outpoints"), scripts = q.getAll("scripts"), assetId = q.get("assetIds");
-      const spendable = (c: Vtxo) => q.get("spendableOnly") !== "true" || !(c.isSpent || c.isUnrolled);
+      // As the operator filters a listing: spendable leaves out the swept coins, renewable keeps them.
+      const spendable = (c: Vtxo) => q.get("renewableOnly") === "true" ? !(c.isSpent || c.isUnrolled)
+        : q.get("spendableOnly") !== "true" || !(c.isSpent || c.isSwept || c.isUnrolled);
       const wire = (c: Vtxo) => ({ createdAt: "0", expiresAt: null, isPreconfirmed: true, isSwept: false, isUnrolled: false, commitmentTxids: [], ...c, isSpent: c.isSpent === true });
       if (outpoints.length) return reply("outpoint", () => ({ vtxos: coins.filter((c) => outpoints.includes(`${c.outpoint.txid}:${c.outpoint.vout}`)).map(wire) }));
+      if (scripts.length && q.get("pendingOnly") === "true") return reply("item pending", () => ({ vtxos: itemPending.filter((c) => scripts.includes(c.script)) }));
       if (scripts.length) return reply("offers", () => ({ vtxos: coins.filter((c) => scripts.includes(c.script) && spendable(c)) }));
       if (assetId && q.get("pendingOnly") === "true") return reply("pending", () => ({ vtxos: assetId === world.assets.heroCtrl ? ctrlPending : [] }));
       if (assetId && q.get("renewableOnly") === "true") {
@@ -210,16 +217,17 @@ async function operator(t: TestContext) {
     return { status: res.status, stale: res.headers.get("x-heroes-stale"), body: (await res.json()) as Record<string, unknown> };
   };
   return {
-    manifest, world, lanes, coins, fail, before, relay, ctrlPending, requests, submitted, intents, unexpected, logs, add, stop, call,
+    manifest, manifestFile, world, lanes, coins, fail, before, relay, ctrlPending, itemPending, requests, submitted, intents, unexpected, logs, add, stop, call,
     count: (kind: string) => requests.filter((r) => r.kind === kind).length,
-    async start(tickMs = 20, publisherKey?: string) {
-      server = await start({ manifest: manifestFile, db, port: 0, tickMs, publisherKey });
+    async start(tickMs = 20, publisherKey?: string, port = 0) {
+      server = await start({ manifest: manifestFile, db, port, tickMs, publisherKey });
+      return server.url;
     },
     ready: () => until("ready", async () => (await call("/api/ready")).status === 200),
-    watched: () => {
+    watched: (table: "offers" | "items" = "offers") => {
       const read = new DatabaseSync(db, { readOnly: true });
       try {
-        return read.prepare("SELECT script FROM offers ORDER BY script").all().map((r) => String(r.script));
+        return read.prepare(`SELECT script FROM ${table} ORDER BY script`).all().map((r) => String(r.script));
       } finally {
         read.close();
       }
@@ -295,6 +303,43 @@ async function after(f: Awaited<ReturnType<typeof operator>>, failed: string, la
     return at >= 0 && later.every((k) => f.requests.some((r, i) => i > at && r.kind === k));
   });
 }
+
+test("the health check answers 503 while the world opens and 200 once ready", async (t) => {
+  const f = await operator(t);
+  const socket = createServer();
+  await new Promise<void>((resolve, reject) => socket.once("error", reject).listen(0, resolve));
+  const { port } = socket.address() as AddressInfo;
+  await new Promise<void>((resolve) => socket.close(() => resolve()));
+  let markOpening!: () => void;
+  let release!: () => void;
+  const opening = new Promise<void>((resolve) => { markOpening = resolve; });
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  f.before.set("info", () => {
+    markOpening();
+    return blocked;
+  });
+
+  const starting = f.start(1000, undefined, port);
+  try {
+    await Promise.race([opening, starting]);
+    const res = await realFetch(`http://localhost:${port}/api/ready`);
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { ready: false, blockers: ["world opening"] });
+  } finally {
+    release();
+    await starting;
+  }
+  await f.ready();
+  assert.equal((await f.call("/api/ready")).body.ready, true);
+});
+
+test("world.json keeps the manifest bytes used to pin the page", async (t) => {
+  const f = await operator(t);
+  const manifest = serializeManifest(f.manifest).replaceAll("\n", "\r\n") + "\r\n";
+  writeFileSync(f.manifestFile, manifest);
+  const base = await f.start();
+  assert.equal(await (await realFetch(`${base}/world.json`)).text(), manifest);
+});
 
 test("a coin at a watched address is summoned on the lane its value matches, whichever lane the address was registered for", async (t) => {
   const f = await operator(t);
@@ -476,38 +521,29 @@ test("when every relay fails for a due egg the server logs its serial, round and
   assert.deepEqual(f.unexpected, []);
 });
 
-test("a watch is removed once its address has had no unspent coin for 24 hours since it was registered or last seen holding one", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+test("an offer with only a wrong-value coin is dropped on its second complete miss with a failed read between them", async (t) => {
   const f = await operator(t);
-  const holding = await f.destination(60);
-  const idle = await f.destination(61);
+  const d = await f.destination(60);
   await f.start();
   await f.ready();
-  const paid = [holding, idle].map((d, i) => f.add(paying(d.script, f.manifest.lanes[0]!.price + CARRIER, 32 + i)));
-  for (const d of [holding, idle]) assert.equal((await f.call("/api/offers", { destination: d.text, lane: "0" })).status, 200);
-  for (const c of paid) c.isSpent = true;
-  const coin = f.add(paying(holding.script, 1_000n, 31));
-  const scanned = async () => {
-    const n = f.count("offers");
-    await until("two offer scans", () => f.count("offers") >= n + 2);
-  };
-  const both = [hex.encode(holding.script), hex.encode(idle.script)].sort();
+  const paid = f.add(paying(d.script, f.manifest.lanes[0]!.price + CARRIER, 32));
+  f.add(paying(d.script, 1_000n, 31));
+  const watchedBeforeScan: string[][] = [];
+  f.before.set("offers", () => {
+    if (f.count("offers") === 1) return;
+    paid.isSpent = true;
+    watchedBeforeScan.push(f.watched());
+    if (watchedBeforeScan.length === 2) f.fail.add("offers");
+    else f.fail.delete("offers");
+  });
+  assert.equal((await f.call("/api/offers", { destination: d.text, lane: "0" })).status, 200);
 
-  await scanned();
-  t.mock.timers.tick(24 * 3_600_000 - 1);
-  await scanned();
-  assert.deepEqual(f.watched(), both);
-  t.mock.timers.tick(1);
-  await scanned();
-  assert.deepEqual(f.watched(), [hex.encode(holding.script)]);
-
-  coin.isSpent = true;
-  t.mock.timers.tick(24 * 3_600_000 - 1);
-  await scanned();
-  assert.deepEqual(f.watched(), [hex.encode(holding.script)]);
-  t.mock.timers.tick(1);
-  await until("the last watch removed", () => f.watched().length === 0);
+  await ticks(f, 4);
+  assert.deepEqual(f.watched(), []);
   await f.stop();
+  assert.deepEqual(watchedBeforeScan, Array.from({ length: 3 }, () => [hex.encode(d.script)]));
+  assert.equal(f.logs.filter((l) => l.step === "summon" && /503/.test(l.error ?? "")).length, 1);
+  assert.deepEqual(f.submitted, []);
   assert.deepEqual(f.unexpected, []);
 });
 
@@ -515,6 +551,45 @@ const ticks = async (f: Awaited<ReturnType<typeof operator>>, n: number) => {
   const from = f.count("heroes");
   await until(`${n} more ticks`, () => f.count("heroes") >= from + n);
 };
+
+test("an accepted item spend is completed after its watch is dropped and the grace period ends", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  await f.start();
+  await f.ready();
+  const terms = {
+    giveAsset: f.manifest.wilds.trophy, giveAmount: 3n, wantAsset: NO_ASSET, wantAmount: 0n, wantValue: 2_000n,
+    makerKey: keyOf(60), makerProgram: keyOf(61), notAfter: BigInt(nowSeconds() + 3_600),
+  };
+  const offer = itemOffer(f.world, terms);
+  const paid = f.add(paying(offer.pkScript, CARRIER, 31), { assets: [{ assetId: terms.giveAsset, amount: "3" }] });
+  assert.equal((await f.call("/api/items", { ...itemTermsJson(terms), address: offer.address })).status, 200);
+  assert.deepEqual(f.watched("items"), [paid.script]);
+
+  const checkpoint = new Transaction();
+  checkpoint.addInput({ txid: hex.decode(paid.outpoint.txid), index: paid.outpoint.vout });
+  checkpoint.addOutput({ script: offer.pkScript, amount: CARRIER });
+  f.add(checkpoint, { isSpent: true });
+  const accepted = new Transaction();
+  accepted.addInput({ txid: hex.decode(checkpoint.id), index: 0 });
+  accepted.addOutput({ script: p2tr(terms.makerProgram), amount: CARRIER });
+  f.add(accepted);
+  paid.isSpent = true;
+  f.itemPending.push({ ...paid, arkTxid: accepted.id });
+  f.before.set("finalize", () => { f.itemPending.length = 0; });
+
+  await ticks(f, 3);
+  assert.deepEqual(f.watched("items"), []);
+  assert.ok(f.count("item pending") > 0);
+  assert.equal(f.count("finalize"), 0);
+
+  t.mock.timers.tick(3_000);
+  await ticks(f, 2);
+  await f.stop();
+  assert.equal(f.count("finalize"), 1);
+  assert.ok(f.logs.some((l) => l.step === "finish" && l.arkTxid === accepted.id && l.ok === true));
+  assert.deepEqual(f.unexpected, []);
+});
 
 test("without a publisher key the server says so once, and ready carries it as a warning, not a blocker; nothing is renewed", async (t) => {
   const f = await operator(t);
@@ -916,29 +991,76 @@ test("a HERO_CTRL unit off the lanes on two live checks running makes /api/ready
   assert.deepEqual(f.unexpected, []);
 });
 
-test("no live check runs while a lane spend is pending; once none is, the next two find a unit off the lanes and /api/ready answers 503", async (t) => {
+test("live checks run while a lane spend is pending, and once a unit sits off the lanes the next two fail the audit and /api/ready answers 503", async (t) => {
   const f = await operator(t);
   await f.start();
   await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
   const [, open] = f.lanes as [Vtxo, Vtxo];
   // Its transaction is one the operator serves, so finishing it asks nothing unexpected.
   f.ctrlPending.push(f.coins.find((c) => c.arkTxid === open.outpoint.txid)!);
-  const scans = async (n: number) => {
-    const from = f.count("heroes");
-    await until(`${n} more scans`, () => f.count("heroes") >= from + n, Infinity);
-  };
-  await scans(1);
   const checks = f.count("live");
+  await until("two checks while that spend is pending", () => f.count("live") >= checks + 2);
+  const pendingSpend = await auditBlockers(f);
   open.isSpent = true;
   const stray = offLanes(f, 78);
-  await scans(3);
-  const pendingSpend = [f.count("live") - checks, await auditBlockers(f)];
-  f.ctrlPending.splice(0);
-  await until("the audit failed", async () => (await auditBlockers(f)).length > 0, Infinity);
+  await until("the audit failed", async () => (await auditBlockers(f)).length > 0);
   const blockers = await auditBlockers(f);
   await f.stop();
-  assert.deepEqual(pendingSpend, [0, []]);
-  assert.deepEqual(blockers, [notPlaced(stray)]);
+  assert.deepEqual([pendingSpend, blockers], [[], [notPlaced(stray)]]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("a server started while a submitted transaction spends a lane's control coin reaches /api/ready 200, with that lane busy, and summons on the free lane", async (t) => {
+  const f = await operator(t);
+  const [held, free] = f.lanes as [Vtxo, Vtxo];
+  held.isSpent = true;
+  // Its transaction is one the operator serves, so finishing it asks nothing unexpected.
+  f.ctrlPending.push({ ...held, arkTxid: held.outpoint.txid });
+  await f.start();
+  await until("ready", async () => (await f.call("/api/ready")).status === 200);
+  const d = await f.destination(61);
+  const offer = f.add(paying(d.script, f.manifest.lanes[1]!.price + CARRIER, 34));
+  assert.equal((await f.call("/api/offers", { destination: d.text, lane: "1" })).status, 200);
+  await until("a summon", () => f.submitted.length > 0);
+  await f.stop();
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[outpointOf(free), outpointOf(offer)]]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("a unit not located on three checks running is read from every coin that held it, and a stray there fails the audit", async (t) => {
+  const f = await operator(t);
+  await f.start();
+  await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
+  const [lane] = f.lanes as [Vtxo, Vtxo];
+  const full = () => f.requests.filter((r) => r.kind === "lanes" && !r.url.searchParams.has("spendableOnly")).length;
+  const atStart = full();
+  const reads: number[] = [];
+  let checks = 0, stray: Vtxo | undefined;
+  f.before.set("live", () => {
+    reads.push(full() - atStart);
+    // From the first check on, lane 0's unit sits in a coin no filtered listing shows, and a second unit sits off the lanes in another.
+    if (++checks === 1) [lane.isSpent, stray] = [true, offLanes(f, 79, { isUnrolled: true })];
+  });
+  await until("the audit failed", async () => (await auditBlockers(f)).length > 0);
+  const blockers = await auditBlockers(f);
+  const refused = f.logs.filter((l) => l.step === "live" && l.refused);
+  await f.stop();
+  assert.deepEqual(reads.slice(0, 4), [0, 0, 0, 1]);
+  assert.deepEqual(blockers, [notPlaced(stray!)]);
+  assert.ok(refused.length >= 2, `${refused.length} checks logged a refusal`);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("the renewal round takes a lane coin the listing shows swept, which a spendable listing leaves out", async (t) => {
+  const f = await operator(t);
+  const [swept] = f.lanes as [Vtxo, Vtxo];
+  await f.start(20, "02".repeat(32));
+  await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
+  swept.isSwept = true;
+  for (const c of f.lanes) delete c.expiresAt;
+  const renewed = () => f.logs.filter((l) => l.step === "renew" && typeof l.coin === "string").map((l) => l.coin);
+  await until("a renewal of each lane", () => f.lanes.every((l) => renewed().includes(outpointOf(l))));
+  await f.stop();
   assert.deepEqual(f.unexpected, []);
 });
 

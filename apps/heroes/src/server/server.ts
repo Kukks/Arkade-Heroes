@@ -7,19 +7,19 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { hex } from "@scure/base";
 import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
-import { Grace, every, pending } from "@arkade/keeper";
+import { Grace, every } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
 import { buy, dueForRenewal, hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
-import { auditFixed, isStray, liveCheck, type Live } from "../world/audit.ts";
+import { UNCHECKED, auditFixed, isStray, liveCheck, runningCheck, type Live } from "../world/audit.ts";
 import { holds } from "../world/items.ts";
 import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, heroCoins, laneCoin, readHero, type Coin, type Hero } from "../world/ledger.ts";
 import { decodeListing, listingRefusal } from "../world/listings.ts";
-import { parseManifest } from "../world/manifest.ts";
+import { parseManifest, type Manifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
 import { coinLists, look, needs, nextStep, withBeacon, withPartner, type Need, type Seen, type Step } from "../world/sessions.ts";
 import { renewInBatch, spend } from "../world/tx.ts";
-import { openWorld } from "../world/world.ts";
+import { derivedModules, openWorld } from "../world/world.ts";
 import { api } from "./api.ts";
 import { openBoards } from "./boards.ts";
 import { openGraves } from "./graves.ts";
@@ -52,7 +52,34 @@ const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
 
 export async function start(config: Config): Promise<{ url: string; stop: () => Promise<void> }> {
   const web = config.web ? realpathSync.native(config.web) : undefined;
-  const manifest = parseManifest(JSON.parse(readFileSync(config.manifest, "utf8")));
+  let manifestText: string;
+  try {
+    manifestText = readFileSync(config.manifest, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error("World manifest is missing. For Mutinynet, create the world and include deploy/mutinynet/manifest.json. Set HEROES_MANIFEST to the manifest for other worlds.");
+    }
+    throw e;
+  }
+  const manifest = parseManifest(JSON.parse(manifestText));
+  let app: ReturnType<typeof api> | undefined;
+  const server = serve({
+    fetch: (request, env) => app?.fetch(request, env) ?? Response.json({ ready: false, blockers: ["world opening"] }, { status: 503 }),
+    port: config.port,
+  });
+  await new Promise<void>((resolve, reject) => server.once("listening", resolve).once("error", reject));
+  const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  const opened = await open(config, web, manifest, manifestText).catch(async (error: unknown) => {
+    await close();
+    throw error;
+  });
+  app = opened.app;
+  const base = `http://localhost:${(server.address() as AddressInfo).port}`;
+  log({ step: "listening", url: base, world: manifest.genesis });
+  return { url: base, stop: () => opened.stop(close) };
+}
+
+async function open(config: Config, web: string | undefined, manifest: Manifest, manifestText: string) {
   const sign = config.publisherKey === undefined ? undefined : publisherSigner(config.publisherKey, manifest.publisher);
   const warnings = sign ? [] : [NOT_RENEWED];
   const renewRetry = new Grace(0, RENEW_RETRY_MS);
@@ -65,7 +92,11 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   let needed: Need[] = [], viewAt = 0, neededAt = 0, unreadSession = true, keptPools = false;
   let renewals: Promise<void> | undefined, stopping = false;
   const url = manifest.operator;
+  const offerValues = new Set(manifest.lanes.map((lane) => Number(lane.price + CARRIER)));
   const world = await openWorld(manifest, { operator: new RestArkProvider(url), indexer: new RestIndexerProvider(url) });
+  const modules = derivedModules(world);
+  const controlScripts = [...manifest.lanes.map((l) => l.script), ...(manifest.gear ? [manifest.gear.script] : [])];
+  const pools = new Set(modules.filter((m) => m.kind !== "wilds").map((m) => m.script));
   const offers = openOffers(config.db);
   const db = new DatabaseSync(config.db, { timeout: 5_000 });
   const boards = openBoards(db, world);
@@ -77,15 +108,15 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const offerGrace = new Grace(PAGE_GRACE_MS);
   const bidGrace = new Grace(PAGE_GRACE_MS);
 
-  let laneSpendsPending = true, audited = false, auditError = "not run yet", nextAudit = 0, complete = false, completeAt = 0, ready = false;
-  let live: Live = { closed: new Set(), closedForge: new Set(), seen: [] }, strays = 0;
+  let audited = false, auditError = "not run yet", nextAudit = 0, complete = false, completeAt = 0, ready = false;
+  let live: Live = UNCHECKED, strays = 0;
+  const nextCheck = runningCheck(world);
   let byOutpoint = new Map<string, Hero>();
   let bySerial = new Map<bigint, Hero>();
   const relayLogged = new Map<bigint, number>();
 
   const stale = () => !complete || Date.now() - completeAt >= 3 * config.tickMs;
   const blockers = () => [
-    ...(laneSpendsPending ? ["lane spends pending completion"] : []),
     ...(audited ? [] : [`audit: ${auditError}`]),
     ...(stale() ? [complete ? "hero view stale" : "hero view incomplete"] : []),
   ];
@@ -118,8 +149,10 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     const registered = offers.all();
     if (!registered.length) return;
     const byScript = new Map(registered.map((r) => [r.script, r]));
-    const coins = (await coinsAt(url, [...byScript.keys()], true)).filter((c) => byScript.has(c.script));
-    offers.sweep(coins.map((c) => c.script));
+    const watched = offers.snapshot(byScript.keys());
+    const coins = (await coinsAt(url, [...watched.keys()], true))
+      .filter((c) => watched.has(c.script) && !c.isSpent && offerValues.has(c.value));
+    offers.sweep(coins.map((c) => c.script), watched);
     const due = new Set(offerGrace.due(coins.map(outpoint)));
     const now = Math.floor(Date.now() / 1000);
     // ponytail: a coin's value alone picks its lane, so lanes of one price take coins in manifest order; give each lane its own address if they must not.
@@ -153,22 +186,35 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   async function itemOffers() {
     const rows = items.all();
     if (!rows.length) return;
-    const coins = await coinsAt(url, rows.map((r) => r.script), true);
-    items.sweep(new Map(rows.map((r) => [r.script, coins.filter((c) => c.script === r.script && holds(c, r.terms))])));
+    const termsByScript = new Map(rows.map((r) => [r.script, r.terms]));
+    const watched = items.snapshot(termsByScript.keys());
+    const coins = await coinsAt(url, [...watched.keys()], true);
+    const listed = new Map<string, Coin[]>();
+    for (const c of coins) {
+      const terms = termsByScript.get(c.script);
+      if (!terms || c.isSpent || !holds(c, terms)) continue;
+      const at = listed.get(c.script);
+      if (at) at.push(c);
+      else listed.set(c.script, [c]);
+    }
+    items.sweep(listed, watched);
   }
 
   /** Sells each listed hero to the first registered bid that covers its price, one sale a hero a tick. */
   async function matchBids() {
     const registered = bids.all();
     if (!registered.length) return;
-    const scripts = new Set(registered.map((r) => r.script));
-    const coins = (await coinsAt(url, [...scripts], true)).filter((c) => scripts.has(c.script));
-    bids.sweep(coins.map((c) => c.script));
+    const maxByScript = new Map(registered.map((r) => [r.script, r.maxPrice]));
+    const watched = bids.snapshot(maxByScript.keys());
+    const coins = (await coinsAt(url, [...watched.keys()], true)).filter((c) => watched.has(c.script) && !c.isSpent);
+    const paid = coins.filter((c) => BigInt(c.value) >= maxByScript.get(c.script)! + CARRIER);
+    const dropped = bids.sweep(paid.map((c) => c.script), watched);
     const due = new Set(bidGrace.due(coins.map(outpoint)));
     const now = Math.floor(Date.now() / 1000);
     const listed = new Map(boards.listings().map((text) => decodeListing(text)).map((l) => [l.serial, l]));
     const sold = new Set<bigint>();
     for (const r of registered) {
+      if (dropped.has(r.script)) continue;
       const listing = listed.get(r.serial), hero = bySerial.get(r.serial);
       if (!listing || !hero || sold.has(r.serial) || listing.price > r.maxPrice || listingRefusal(listing, hero, BigInt(now))) continue;
       for (const coin of coins.filter((c) => c.script === r.script && BigInt(c.value) >= listing.price + CARRIER && due.has(outpoint(c)))) {
@@ -277,8 +323,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   }
 
   async function readiness() {
-    if (laneSpendsPending) laneSpendsPending = (await pending(url, { assetId: world.assets.heroCtrl })).length > 0;
-    if (!laneSpendsPending && !audited && Date.now() >= nextAudit) {
+    if (!audited && Date.now() >= nextAudit) {
       try {
         await auditFixed(world);
         live = await liveCheck(world, live.seen, true);
@@ -290,14 +335,14 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
         nextAudit = Date.now() + AUDIT_RETRY_MS;
         log({ step: "audit", refused: auditError });
       }
-    } else if (audited && !(await pending(url, { assetId: world.assets.heroCtrl })).length) await checkLive();
+    } else if (audited) await checkLive();
   }
 
-  // A unit the check cannot locate, mid-spend or unread, changes nothing; one out of place on two ticks running fails the audit as at start.
+  // A unit the check cannot locate, mid-spend or unread, changes nothing until three checks running cannot; one out of place on two checks since the last passing one fails the audit as at start.
   async function checkLive() {
     const shut = (l: Live) => JSON.stringify([[...l.closed].map(String), [...l.closedForge].sort()]);
     try {
-      const next = await liveCheck(world, live.seen);
+      const next = await nextCheck(live.seen);
       if (shut(next) !== shut(live)) log({ step: "live", closed: [...next.closed], closedForge: [...next.closedForge] });
       live = next;
       strays = 0;
@@ -339,8 +384,8 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (!sign || renewals) return;
     const t = Date.now(), began = performance.now();
     for (const [id, at] of renewedAt) if (t - at >= RENEWED_SKIP * 1000) renewedAt.delete(id);
-    const scripts = [...manifest.lanes.map((l) => l.script), ...(manifest.gear ? [manifest.gear.script] : []), ...[world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript))];
-    const coins = await coinsAt(url, scripts, true);
+    // A swept lane or Forge coin is listed as renewable but not as spendable, and this round still renews it.
+    const coins = [...await coinsAt(url, controlScripts, "renewable"), ...await coinsAt(url, modules.map((m) => m.script), true)];
     // No step is under way here, so what is held is a renewed coin, kept from the keeper until it is no longer listed.
     for (const at of held) if (!coins.some((c) => outpoint(c) === at)) held.delete(at);
     const read = performance.now();
@@ -349,7 +394,6 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     // A coin waiting out a refusal is dropped before the cap, so it holds no place in the round.
     const open = new Set(renewRetry.due(coins.map(outpoint)));
     // ponytail: a coin from a batch this keeper made within the hour is skipped, so a world whose windows outlast a coin's life renews hourly, not every batch; the record is lost on restart.
-    const pools = new Set([world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript)));
     const unseen = (c: Coin) => pools.has(c.script) && c.createdAt !== undefined && c.createdAt >= neededAt - VIEW_SKEW;
     const kept = (c: Coin) => pools.has(c.script)
       && (unreadSession || needed.some((n) => n.script === c.script && c.expiresAt !== undefined && n.from <= c.expiresAt && c.expiresAt <= n.to));
@@ -366,7 +410,10 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
 
   async function tick() {
     const lastComplete = completeAt;
-    await phase("finish", async () => { for (const f of await finishPending(world, grace, items.scripts())) log({ step: "finish", ...f }); });
+    await phase("finish", async () => {
+      const { scripts, checked } = items.pendingRead();
+      for (const f of await finishPending(world, grace, scripts, checked)) log({ step: "finish", ...f });
+    });
     await phase("readiness", readiness);
     await phase("scan", scan);
     if (complete) await phase("boards", async () => { boards.prune(bySerial, BigInt(Math.floor(Date.now() / 1000))); graves.note(new Set(bySerial.keys())); });
@@ -384,7 +431,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     if (completeAt !== lastComplete) completeAt = Date.now();
   }
 
-  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live }, boards, graves, items, bids);
+  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live, manifestText }, boards, graves, items, bids);
   if (web) {
     const files = serveStatic({ root: web });
     const dotSegment = /(?:^|[/\\])\./;
@@ -403,20 +450,16 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
       return await files(c, next) ?? c.res;
     });
   }
-  const server = serve({ fetch: app.fetch, port: config.port });
-  await new Promise<void>((resolve, reject) => server.once("listening", resolve).once("error", reject));
-  const base = `http://localhost:${(server.address() as AddressInfo).port}`;
-  log({ step: "listening", url: base, world: manifest.genesis });
   if (!sign) log({ step: "renew", warning: NOT_RENEWED });
   const stopLoop = every(config.tickMs, tick, (e) => log({ step: "tick", error: msg(e) }));
 
   return {
-    url: base,
-    async stop() {
+    app,
+    async stop(close: () => Promise<void>) {
       stopping = true;
       await stopLoop();
       await renewals;
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await close();
       offers.close();
       db.close();
     },

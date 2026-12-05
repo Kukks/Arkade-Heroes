@@ -4,9 +4,10 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
+import { listing } from "../../test/listing.ts";
 import fixture from "../../test/vm/testdata/death-match.json" with { type: "json" };
-import { ABSORB_CHANCE } from "../engine/death-match.ts";
-import { ROUND_CAP, rating } from "../engine/duel.ts";
+import { ABSORB_CHANCE, DEATH_MATCH_ROUND_CAP } from "../engine/death-match.ts";
+import { FIRST_DUEL_ROUND_CAP, rating } from "../engine/duel.ts";
 import { block, encodeState, fight, levelOf } from "../engine/fight.ts";
 import { RenewFirst } from "./actions.ts";
 import { p2tr } from "./address.ts";
@@ -20,12 +21,12 @@ import { MAX_HUNT } from "./wilds.ts";
 import type { World } from "./world.ts";
 
 const HERO = "aa".repeat(32) + "0003";
-const world = {
+const world = listing({
   worldId: new Uint8Array(32).fill(1), manifest: { renewWindow: 43_200 }, assets: { hero: HERO },
   deathMatch: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), new Uint8Array(32).fill(2)) },
   duel: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), new Uint8Array(32).fill(3)) },
   hero: () => ({}), heroScript: (serial: bigint) => Uint8Array.of(0x51, Number(serial & 0xffn)),
-} as unknown as World;
+});
 const coin = (value: number, assets: Record<string, bigint> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, commitmentTxids: [],
   assets: Object.entries(assets).map(([assetId, amount]) => ({ assetId, amount: String(amount) })),
@@ -50,7 +51,7 @@ test("the driver buries exactly when the engine says the fight is decided, and r
       const round = rolls[0][40]!;
       const engine = fight(rolls[0].subarray(41, 73), ...blocks, round);
       assert.equal(hex.encode(concatBytes(rolls[0].subarray(35, 40), rolls[1].subarray(35, 40))), hex.encode(encodeState(engine.state)), `${kind} round ${round}`);
-      const decided = engine.over || round >= ROUND_CAP;
+      const decided = engine.over || round >= DEATH_MATCH_ROUND_CAP;
       const next = DM.nextStep(heroes, rolls);
       assert.equal(next.fn, decided ? "bury" : "run", `${kind} round ${round}`);
       if (next.fn === "bury") {
@@ -201,7 +202,7 @@ test("an order and an acceptance refuse a hero whose coin ends before the latest
 
 test("the manifest requires a death match pool window covering the renewal window and the longest match", () => {
   const m: Manifest = { network: "regtest", operator: "o", signer: "02" + "e3".repeat(32), genesis: "41".repeat(32), publisher: "aa".repeat(32), renewWindow: 43_200, lanes: [],
-    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 43_200 + 2 * MAX_HUNT }, duel: { poolWindow: 43_200 + MAX_DUEL }, deathMatch: { poolWindow: 43_200 + MAX_DUEL } };
+    wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 43_200 + 2 * MAX_HUNT }, duel: { poolWindow: 43_200 + MAX_DUEL, roundCap: FIRST_DUEL_ROUND_CAP }, deathMatch: { poolWindow: 43_200 + MAX_DUEL } };
   const json = JSON.parse(serializeManifest(m));
   assert.deepEqual(parseManifest(json), m);
   assert.throws(() => parseManifest({ ...json, deathMatch: { poolWindow: 43_199 + MAX_DUEL } }), /manifest.deathMatch.poolWindow/);

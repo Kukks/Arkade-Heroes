@@ -130,7 +130,7 @@ test("a hunt nobody settles is aborted after its deadline and the hero is idle a
 test("a stock coin renewed by the publisher still settles a hunt", async () => {
   const [old] = await W.stockCoins(world);
   assert.ok(old);
-  const batch = await renewInBatch(world, W.renewStock(world, old, keySigner(publisher.privateKey)).legs);
+  const batch = await renewInBatch(world, W.renewStock(world.wilds, old, keySigner(publisher.privateKey)).legs);
   record("stock renewal", batch);
   assert.ok(batch.commitmentTxid, `batch: ${batch.error} ${JSON.stringify(batch.events)}`);
   const renewed = await waitFor("renewed stock", async () =>

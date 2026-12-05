@@ -1,12 +1,15 @@
 package vm
 
 import (
+	"crypto/sha256"
 	"maps"
 	"testing"
 
 	"github.com/Kukks/Arkade-Heroes/packages/vmtest"
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
+	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/chainhash/v2"
 	"github.com/btcsuite/btcd/psbt/v2"
 )
 
@@ -150,8 +153,8 @@ func TestSummon(t *testing.T) {
 			c.outs[0].Assets = append(w.heroCoin(c.serial), vmtest.Asset{ID: gen0, Amount: 1})
 			laneOut(c, ctrl, one, seq, int64(989), gen0, int64(38))
 		}, "its serial and nothing else", ""},
-		{"S5d", "egg value 331", func(c *summonCase) { c.outs[0].Value = 331 }, "carrier only", "spent whole on the egg"},
-		{"S5e", "egg value 329", func(c *summonCase) { c.outs[0].Value = 329 }, "carrier only", "spent whole on the egg"},
+		{"S5d", "egg value 331", func(c *summonCase) { c.outs[0].Value = 331 }, "the value its mint gives it", "spent whole on the egg"},
+		{"S5e", "egg value 329", func(c *summonCase) { c.outs[0].Value = 329 }, "the value its mint gives it", "spent whole on the egg"},
 		{"S6a", "SEQ not burned", func(c *summonCase) { laneOut(c, ctrl, one, seq, int64(990), gen0, int64(39)) }, "one counter burned", ""},
 		{"S6b", "two SEQ burned", func(c *summonCase) { laneOut(c, ctrl, one, seq, int64(988), gen0, int64(39)) }, "one counter burned", ""},
 		{"S6c", "GEN0 not burned", func(c *summonCase) { laneOut(c, ctrl, one, seq, int64(989), gen0, int64(40)) }, "one first-generation unit burned", ""},
@@ -250,6 +253,242 @@ func TestSummonLaneEdges(t *testing.T) {
 			c.sheets = [][]byte{eggSheet(claimed, w.buyer.pub, w.buyer.program)}
 			c.states = [][]byte{eggState(claimed, c.round)}
 		}, "the address of this serial", ""},
+	})
+}
+
+// immigrateCase is one move: the lane leads, the source world's hero retires beside it at input 1.
+type immigrateCase struct {
+	lane, hero                     *vmtest.Instance
+	serial, srcValue               int64
+	laneAssets, srcAssets          []vmtest.Asset
+	srcSheets, srcStates, srcRolls [][]byte
+	witness, srcWitness            map[string][]byte
+	outs                           []vmtest.Output
+	sheets, states, rolls          [][]byte
+	groups                         asset.Packet
+	extra                          []vmtest.Input
+	plainSrc, proof                bool
+	message                        string
+	clock, expiry                  int64
+}
+
+type immigrateRow struct {
+	id, name  string
+	mutate    func(*immigrateCase)
+	lane, src string
+	vm        []string
+}
+
+func (w *world) buildImmigrate(t *testing.T, c immigrateCase) *psbt.Packet {
+	lane := vmtest.Input{Instance: c.lane, Function: "immigrate", Value: laneValue, Assets: c.laneAssets,
+		Witness: w.laneArt.Witness(t, "immigrate", c.witness)}
+	src := vmtest.Input{Script: otherScript, Value: c.srcValue, Assets: c.srcAssets, Packets: packets(c.srcSheets, c.srcStates, c.srcRolls)}
+	if !c.plainSrc {
+		src.Instance, src.Function, src.Witness = c.hero, retireFn, w.heroArt.Witness(t, retireFn, c.srcWitness)
+	}
+	return vmtest.Tx{
+		Proof: c.proof, Inputs: append([]vmtest.Input{lane, src}, c.extra...), Outputs: c.outs, Groups: c.groups,
+		Packets: packets(c.sheets, c.states, c.rolls),
+	}.Build(t)
+}
+
+func (w *world) runImmigrate(t *testing.T, start func() immigrateCase, rows []immigrateRow) {
+	for _, r := range rows {
+		t.Run(r.id+" "+r.name, func(t *testing.T) {
+			c := start()
+			c.witness, c.srcWitness = maps.Clone(c.witness), maps.Clone(c.srcWitness)
+			if r.mutate != nil {
+				r.mutate(&c)
+			}
+			vin := 0
+			if c.proof {
+				vin = 1
+			}
+			ptx := w.buildImmigrate(t, c)
+			verdicts := []verdict{{c.lane, "immigrate", vin, r.lane, r.vm}}
+			if !c.plainSrc {
+				verdicts = append(verdicts, verdict{c.hero, retireFn, vin + 1, r.src, nil})
+			}
+			w.check(t, r.id, ptx, c.clock, c.expiry, c.message, verdicts...)
+		})
+	}
+}
+
+func TestImmigrate(t *testing.T) {
+	w := load(t)
+	sheet0, state0 := unhex(t, w.f.Hero.Idle.Sheet), unhex(t, w.f.Hero.Idle.State)
+	srcWorld := sha256.Sum256([]byte("vm-table/source-world"))
+	srcHero := asset.AssetId{Txid: chainhash.Hash(sha256.Sum256([]byte("vm-table/source-hero"))), Index: 7}
+	serial := base + 5
+	hero := w.heroTreeIn(t, srcWorld[:], srcHero, serial)
+	src := source{hero: srcHero, retire: arkade.ArkadeScriptHash(hero.Scripts[retireFn]), floor: base, ceil: base + 9}
+	lane := w.laneFrom(t, 3, 1000, src)
+	egg := w.heroTree(t, serial)
+	payout, program := egg.PkScript[2:], w.receiver.program
+	notAfter := int64(now + 7_200)
+	srcSheet, srcState := patch(sheet0, 0, le(serial, 8)...), patch(state0, 0, le(serial, 8)...)
+	srcUnits := func(n int64) []vmtest.Asset { return []vmtest.Asset{{ID: srcHero, Amount: uint64(n)}} }
+	laneAt := func(laneID, supply int64, s source) *vmtest.Instance { return w.laneFrom(t, laneID, supply, s) }
+	// worn carries every field left(state, 27) holds, and a session nonce the move must clear.
+	worn := patch(srcState, 8, cat(le(1_234, 4), le(now-900, 4), le(now+600, 4), []byte{3}, le(9, 4), le(2, 2), le(77, 4))...)
+
+	signSrc := func(c *immigrateCase) {
+		destination := arkade.ArkadeScriptHash(c.lane.Scripts["immigrate"])
+		c.srcWitness["destination"] = destination
+		c.srcWitness["sig"] = vmtest.SignBIP340(t, w.owner.priv,
+			purseDigest(srcWorld[:], 9, c.serial, c.srcStates[0][21:25], cat(destination, payout), notAfter))
+	}
+	start := func() immigrateCase {
+		c := immigrateCase{
+			lane: lane, hero: hero, serial: serial, srcValue: heroValue,
+			laneAssets: w.laneHoldings(), srcAssets: srcUnits(serial),
+			srcSheets: [][]byte{srcSheet}, srcStates: [][]byte{srcState},
+			witness: map[string][]byte{"slot": {}, "qPar": {egg.Parity()}, "program": program, "card": w.card(t, w.owner, program)},
+			srcWitness: map[string][]byte{
+				"slot": {}, "destinationIndex": {}, "payout": payout, "notAfter": vmtest.ScriptInt(t, notAfter),
+			},
+			outs: []vmtest.Output{
+				{Script: lane.PkScript, Value: laneValue, Assets: w.laneHoldings()},
+				{Script: egg.PkScript, Value: heroValue, Assets: w.heroCoin(serial)},
+			},
+			sheets: [][]byte{cat(srcSheet[:40], program, srcSheet[72:])},
+			states: [][]byte{cat(srcState[:27], make([]byte, 84))},
+			clock:  now, expiry: now + 86_016,
+		}
+		signSrc(&c)
+		return c
+	}
+	useLane := func(c *immigrateCase, inst *vmtest.Instance) {
+		c.lane, c.outs[0].Script = inst, inst.PkScript
+		signSrc(c)
+	}
+	third := func(c *immigrateCase, assets ...vmtest.Asset) {
+		c.outs = append(c.outs, vmtest.Output{Script: otherScript, Value: 0, Assets: assets})
+	}
+	purse := func(c *immigrateCase, value int64) { c.srcValue, c.outs[1].Value = value, value }
+	ctrl, seq, gen0, one := w.ctrl, w.seq, w.gen0, int64(1)
+	noSrc := w.lane(t, 3, 1000)
+
+	w.runImmigrate(t, start, []immigrateRow{
+		{"I1/E1", "the source's hero burns there and is minted here", nil, "", "", nil},
+		{"I2", "a lane with no source", func(c *immigrateCase) { useLane(c, noSrc) }, "the source's retire", "", nil},
+		{"I3", "a lane with no source, the retiring hero at a plain input", func(c *immigrateCase) {
+			useLane(c, noSrc)
+			c.plainSrc = true
+		}, "the source's retire", "", nil},
+		{"I4", "the source's retire and asset, with an empty serial range", func(c *immigrateCase) {
+			useLane(c, laneAt(3, 1000, source{hero: srcHero, retire: src.retire, floor: 1, ceil: 0}))
+		}, "a serial the source mints", "", nil},
+		{"I5", "srcRetire names the source's attest", func(c *immigrateCase) {
+			useLane(c, laneAt(3, 1000, source{hero: srcHero, retire: arkade.ArkadeScriptHash(hero.Scripts[attestFn]), floor: base, ceil: base + 9}))
+		}, "the source's retire", "", nil},
+		{"I6", "a serial below the range this lane's source mints", func(c *immigrateCase) {
+			useLane(c, laneAt(3, 1000, source{hero: srcHero, retire: src.retire, floor: serial + 1, ceil: base + 9}))
+		}, "a serial the source mints", "", nil},
+		{"I7", "the retiring hero carries a bag asset", func(c *immigrateCase) {
+			c.srcAssets = append(srcUnits(serial), vmtest.Asset{ID: w.bag, Amount: 10})
+		}, "bag empty", "bag empty", nil},
+		{"I8", "slot past the source's records", func(c *immigrateCase) { c.witness["slot"] = vmtest.ScriptInt(t, 1) }, "slot in range", "", nil},
+		{"I9", "the source's records name another serial", func(c *immigrateCase) {
+			c.srcSheets = [][]byte{patch(srcSheet, 0, le(serial+1, 8)...)}
+			c.srcStates = [][]byte{patch(srcState, 0, le(serial+1, 8)...)}
+			signSrc(c)
+		}, "the hero's own records", "slot holds my record", nil},
+		{"I10", "the retiring hero is in a session", func(c *immigrateCase) {
+			c.srcStates = [][]byte{patch(srcState, 31, 2)}
+			signSrc(c)
+		}, "hero idle", "idle", nil},
+		{"I11", "a purse of the whole cap", func(c *immigrateCase) { purse(c, carrier+purseCap) }, "", "", nil},
+		{"I12", "one sat over the cap", func(c *immigrateCase) { purse(c, carrier+purseCap+1) }, "within the purse cap", "", nil},
+		{"I13", "the egg at the address of serial + 1", func(c *immigrateCase) {
+			tree := w.heroTree(t, c.serial+1)
+			c.outs[1].Script, c.witness["qPar"] = tree.PkScript, []byte{tree.Parity()}
+		}, "the address of this serial", "whole value to the payout", nil},
+		{"I14", "the other parity byte", func(c *immigrateCase) {
+			c.witness["qPar"] = []byte{c.witness["qPar"][0] ^ 1}
+		}, "the address of this serial", "", nil},
+		{"I15", "the egg one sat short of the purse", func(c *immigrateCase) { c.outs[1].Value-- }, "the value its mint gives it", "whole value to the payout", nil},
+		{"I16", "a minted extra unit on the hero output", func(c *immigrateCase) {
+			c.outs[1].Assets = w.heroCoin(c.serial + 1)
+		}, "its serial and nothing else", "", nil},
+		{"I17", "a minted extra unit on the lane output", func(c *immigrateCase) {
+			c.outs[0].Assets = append(w.laneHoldings(), vmtest.Asset{ID: w.hero, Amount: 1})
+		}, "minted whole", "", nil},
+		{"I18", "one of the source's units kept on the lane", func(c *immigrateCase) {
+			c.outs[0].Assets = append(w.laneHoldings(), vmtest.Asset{ID: srcHero, Amount: 1})
+		}, "the source's units burned", "its HERO burned", nil},
+		{"I19", "the lane's control unit burned", func(c *immigrateCase) {
+			c.outs[0].Assets = w.assets(seq, int64(990), gen0, int64(40))
+		}, "control kept", "", nil},
+		{"I20", "the lane's control unit moved to a third output", func(c *immigrateCase) {
+			c.outs[0].Assets = w.assets(seq, int64(990), gen0, int64(40))
+			third(c, w.assets(ctrl, one)...)
+		}, "control stays", "", nil},
+		{"I21", "the lane's counter moved to a third output", func(c *immigrateCase) {
+			c.outs[0].Assets = w.assets(ctrl, one, gen0, int64(40))
+			third(c, w.assets(seq, int64(990))...)
+		}, "counter stays", "", nil},
+		{"I22", "the lane's first-generation supply moved to a third output", func(c *immigrateCase) {
+			c.outs[0].Assets = w.assets(ctrl, one, seq, int64(990))
+			third(c, w.assets(gen0, int64(40))...)
+		}, "first-generation supply stays", "", nil},
+		{"I23", "a fresh issuance beside the move", func(c *immigrateCase) {
+			third(c)
+			c.groups = asset.Packet{issue(2, 5)}
+		}, "nothing else made or destroyed", "", nil},
+		{"I24", "the card for another program", func(c *immigrateCase) {
+			c.witness["card"] = w.card(t, w.owner, w.stranger.program)
+		}, "owner's payout card", "", nil},
+		{"I25", "the card signed by another key", func(c *immigrateCase) {
+			c.witness["card"] = w.card(t, w.stranger, program)
+		}, "owner's payout card", "", nil},
+		{"I26", "the written sheet keeps the source's payout program", func(c *immigrateCase) {
+			c.sheets = [][]byte{srcSheet}
+		}, "sheet", "", nil},
+		{"I27", "the written state carries a session field", func(c *immigrateCase) {
+			c.states = [][]byte{patch(c.states[0], 31, 2)}
+		}, "state", "", nil},
+		{"I28", "a roll written for the immigrant", func(c *immigrateCase) {
+			c.rolls = [][]byte{roll(c.serial, 1)}
+		}, "no roll", "", nil},
+		{"I29", "a third input beside the move", func(c *immigrateCase) {
+			c.extra = []vmtest.Input{{Script: otherScript, Value: besideValue}}
+		}, "lane leads one retiring hero", "", nil},
+		{"I30", "in a register proof", func(c *immigrateCase) { c.proof, c.message = true, register }, "lane leads one retiring hero", "not in a proof", nil},
+		{"I31", "a register message on an ordinary transaction", func(c *immigrateCase) { c.message = register }, "not in a proof", "not in a proof", nil},
+		{"I32", "the lane within LANE_FLOOR of expiry", func(c *immigrateCase) { c.clock = c.expiry - 3_600 }, "lane too near expiry", "not expired", nil},
+		{"I33", "the egg output at witness version 0", func(c *immigrateCase) {
+			c.outs[1].Script = append([]byte{0x00, 0x20}, c.outs[1].Script[2:]...)
+		}, "taproot", "whole value to the payout", nil},
+		{"I34", "a two-byte parity hint", func(c *immigrateCase) {
+			c.witness["qPar"] = append(c.witness["qPar"], 0)
+		}, "parity hint is one byte", "", nil},
+		{"I35", "seventeen asset groups", func(c *immigrateCase) {
+			third(c)
+			for range 12 {
+				c.groups = append(c.groups, issue(2, 1))
+			}
+		}, "at most 16 asset groups", "", nil},
+		{"I36", "the lane output one sat short", func(c *immigrateCase) { c.outs[0].Value-- }, "lane continues", "", nil},
+		{"I38", "a worn hero: xp, energy, fertility, breeds, seq, epoch and a session nonce", func(c *immigrateCase) {
+			c.srcStates = [][]byte{worn}
+			c.states = [][]byte{cat(worn[:27], make([]byte, 84))}
+			signSrc(c)
+		}, "", "", nil},
+		{"I39", "the written state resets the counters a worn hero carries", func(c *immigrateCase) {
+			c.srcStates = [][]byte{worn}
+			c.states = [][]byte{cat(patch(worn[:27], 21, make([]byte, 6)...), make([]byte, 84))}
+			signSrc(c)
+		}, "state", "", nil},
+		{"I40", "the written sheet names another serial", func(c *immigrateCase) {
+			c.sheets = [][]byte{patch(c.sheets[0], 0, le(c.serial+1, 8)...)}
+		}, "sheet", "", nil},
+		{"I41", "no sheet written", func(c *immigrateCase) { c.sheets = nil }, "sheet", "", nil},
+		{"I37", "a fourth asset the lane held moved to a third output", func(c *immigrateCase) {
+			bag := vmtest.Asset{ID: w.bag, Amount: 10}
+			c.laneAssets = append(w.laneHoldings(), bag)
+			third(c, bag)
+		}, "the lane keeps its assets", "", nil},
 	})
 }
 

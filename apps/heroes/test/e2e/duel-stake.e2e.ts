@@ -86,7 +86,7 @@ test("staked duels through the operator: concession, fight, forfeit, refusals, w
   const hatched = await hatch(payer, [...dests, ...dests, ...dests]);
   const seeds = Array.from({ length: 200 }, (_, i) => sha256(Uint8Array.of(i)));
   const scored = hatched.flatMap((c) => hatched.filter((a) => ownerOf(a) !== ownerOf(c)).map((a) => ({
-    pair: [c, a] as const, outlasts: seeds.filter((s) => fight(s, blockOf(c), blockOf(a), D.ROUND_CAP).rounds > D.RUN_ROUNDS).length,
+    pair: [c, a] as const, outlasts: seeds.filter((s) => fight(s, blockOf(c), blockOf(a), world.manifest.duel.roundCap).rounds > D.RUN_ROUNDS).length,
   })));
   const chosen = scored.reduce((x, y) => (y.outlasts > x.outlasts ? y : x));
   record("pair", { outlasts: chosen.outlasts, of: seeds.length, serials: chosen.pair.map((h) => h.serial), scores: scored.map((s) => s.outlasts) });
@@ -162,9 +162,9 @@ test("staked duels through the operator: concession, fight, forfeit, refusals, w
     let sig: Uint8Array = new Uint8Array();
     const beacon = async (round: number) => (sig = await D.beaconAt(round));
     const inputs: D.Pair = [acceptor, challenger];
-    const fought = await D.settleDuel(world, inputs, { beacon });
+    const fought = await D.settleDuel(world, inputs, world.manifest.duel.roundCap, { beacon });
     const want = resolveDuel({ genome: bytes(challenger.sheet.genome), xp: challenger.state.xp as bigint, terms: D.duelTerms(FULL.low, FULL.high), sessionId: bytes(challenger.state.sessionId) },
-      { genome: bytes(acceptor.sheet.genome), xp: acceptor.state.xp as bigint }, sig);
+      { genome: bytes(acceptor.sheet.genome), xp: acceptor.state.xp as bigint }, sig, world.manifest.duel.roundCap);
     const runs = Math.ceil(want.fight.rounds / D.RUN_ROUNDS);
     record(`fight ${n}`, { rounds: want.fight.rounds, over: want.fight.over, winner: want.winner, steps: fought.steps.map((s) => [s.fn, s.arkTxid]) });
     assert.deepEqual(fought.steps.map((s) => s.fn), ["reveal", ...Array<string>(runs).fill("run")]);
@@ -179,7 +179,7 @@ test("staked duels through the operator: concession, fight, forfeit, refusals, w
   const narrow = await ordered(first, STAKE, { low: r + 1, high: r + 1 });
   await assert.rejects(D.acceptDuel(world, narrow, first, second, now() + 600n, signerOf(second)), /outside the challenger's band/);
   pair = await engaged(first, second, narrow, await signedByHand(narrow, first, second));
-  const forfeited = await D.settleDuel(world, pair);
+  const forfeited = await D.settleDuel(world, pair, world.manifest.duel.roundCap);
   assert.deepEqual(forfeited.steps.map((s) => s.fn), ["forfeit"]);
   weigh("forfeit", forfeited.steps[0]!);
   [first, second] = await settledAt("forfeit", pair, forfeited.steps[0]!.arkTxid, 1);

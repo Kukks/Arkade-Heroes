@@ -6,12 +6,12 @@ import { LOCI, hidden } from "../../engine/genome.ts";
 import { RenewFirst, type Spend } from "../../world/actions.ts";
 import { BAG_KINDS, acceptDeathMatch, engageDeathMatch, loserOf, nextStep, orderDeathMatch } from "../../world/death-match.ts";
 import type { DuelOrder, Pair } from "../../world/duel.ts";
-import { fateOf, historyOf, type Fighter, type Fought, type Outing } from "../../world/graves.ts";
+import { fateOf, historyOf, itemIn, type Fighter, type Fought, type Outing } from "../../world/graves.ts";
 import { CARRIER, entered, type SessionTerms } from "../../world/kernel.ts";
 import { packetsOf, virtualTx, type Hero } from "../../world/ledger.ts";
 import type { Signer } from "../../world/tx.ts";
 import type { World } from "../../world/world.ts";
-import { itemIn, liveOf, rangeOf, rangeText, ratingOf, when, type Engagement, type Live } from "../duels.ts";
+import { ITEM_GONE, liveOf, rangeOf, rangeText, ratingOf, when, type Engagement, type Live } from "../duels.ts";
 import type { Game } from "../game.ts";
 import { renewalRefusal } from "../pages/renewal.ts";
 import { plain } from "../plain.ts";
@@ -43,11 +43,12 @@ function entryCheck(h: Hero, terms: SessionTerms, t: bigint): string | undefined
 }
 
 /** Why `hero` cannot post these death-match terms now, from the world layer's own checks and errors; undefined when nothing stops it. */
-export async function deathPostRefusal(world: World, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint }, now: bigint): Promise<string | undefined> {
+export async function deathPostRefusal(world: World, hero: Hero, o: { stake: bigint; length: number; low: number; high: number; expiry: bigint; item?: number }, now: bigint): Promise<string | undefined> {
   try {
     return entryCheck(hero, (await orderDeathMatch(world, hero, o, sign64)).terms, now);
   } catch (e) {
     const m = said(e);
+    if (/holds no item of kind/.test(m)) return ITEM_GONE;
     if (/bag kinds/.test(m)) return tooManyKinds(kindsIn(world, hero));
     if (/a stake is/.test(m)) return `A stake is 0, or at least ${sats(CARRIER)}.`;
     if (/well-formed/.test(m)) return "The lowest rating is above the highest.";

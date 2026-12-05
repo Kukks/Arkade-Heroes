@@ -11,7 +11,7 @@ import { renewPool } from "../world/duel.ts";
 import { CATALOG, planManifest } from "../world/genesis.ts";
 import { bidTerms, serialOf } from "../world/kernel.ts";
 import type { Coin } from "../world/ledger.ts";
-import { openWorld, type Contract, type Deps, type World } from "../world/world.ts";
+import { moduleAt, openWorld, type Contract, type Deps, type World } from "../world/world.ts";
 import { LANE_WINDOW, RENEWED_SKIP, SKIP_MARGIN, dueRenewals, openOwn, publisherSigner, renewal } from "./renewals.ts";
 
 const secret = new Uint8Array(32).fill(7);
@@ -25,9 +25,9 @@ const deps: Deps = {
   indexer: {} as Deps["indexer"],
 };
 const gearTxid = "12".repeat(32);
-const worldOf = async (renewWindow: number, deathMatchWindow?: number, withGear = false) => openWorld(await planManifest(deps, "http://operator", "41".repeat(32), publisher,
+const worldOf = async (renewWindow: number, deathMatchWindow?: number, withGear = false, duelWindow?: number) => openWorld(await planManifest(deps, "http://operator", "41".repeat(32), publisher,
   [{ seqSupply: 2n, gen0: 2n, treasury: signer, price: 10_000n }], renewWindow, { trophy: "ab".repeat(32) + "0000", stockWindow: renewWindow + 7_200 },
-  undefined, deathMatchWindow, withGear ? { txid: gearTxid, ctrl: asset.AssetId.create(gearTxid, 0).toString(), kinds: CATALOG } : undefined), deps);
+  duelWindow, deathMatchWindow, withGear ? { txid: gearTxid, ctrl: asset.AssetId.create(gearTxid, 0).toString(), kinds: CATALOG } : undefined), deps);
 const now = 1_800_000_000;
 const at = (script: string, left: number | undefined, isSpent = false): Coin => ({
   txid: "aa".repeat(32), vout: 0, value: 330, script, isSpent, isUnrolled: false, arkTxId: "", expiresAt: left === undefined ? undefined : now + left, assets: [], commitmentTxids: [],
@@ -70,8 +70,11 @@ test("each kind renews through its own contract's renew, whose script checks the
   const pool = at(hex.encode(world.duel.pkScript), 0);
   assert.deepEqual(renewPool(world.duel, pool, sign), { legs: [{ coin: pool, contract: world.duel, fn: "renew", signer: sign }] });
   for (const [kind, contract] of [["lane", world.lane(0n)], ["stock", world.wilds], ["pool", world.duel]] as const) {
-    const coin = at(hex.encode(contract.pkScript), 0);
-    assert.deepEqual(renewal(world, { kind, coin }, sign).legs, [{ coin, contract, fn: "renew", signer: sign }], kind);
+    const paid = at(hex.encode(contract.pkScript), 0);
+    const coin = kind === "lane" ? control(world, paid) : paid;
+    const [due] = dueRenewals(world, [coin], now);
+    assert.equal(due?.kind, kind);
+    assert.deepEqual(renewal(world, due, sign).legs, [{ coin, contract, fn: "renew", signer: sign }], kind);
     assert.ok(hex.encode(contract.vtxoScript.functionByName("renew")!.arkadeScript!).includes(world.manifest.publisher), kind);
   }
 });
@@ -83,7 +86,7 @@ test("among every contract a world with a Forge names, the publisher's key is in
     lane: world.lane(0n), hero: world.hero(serialOf(0n, 0n)), offer: world.offer(other, other), fund: world.fund(other),
     buyOffer: world.buyOffer(bidTerms(serialOf(0n, 0n), 10_000n, 1_900_000_000n), other, other),
   };
-  const plain = ["manifest", "worldId", "assets", "heroScript", "heroConstants", "client", "operator", "indexer"];
+  const plain = ["manifest", "worldId", "assets", "heroScript", "heroConstants", "client", "operator", "indexer", "modules"];
   const contracts = Object.entries(world).filter(([name]) => !plain.includes(name)).map(([name, v]) => [name, made[name] ?? v] as [string, Contract]);
   const holding = contracts.flatMap(([name, c]) => {
     assert.ok(c?.vtxoScript, `${name}: a contract, made above, or listed as plain`);
@@ -108,6 +111,22 @@ test("the DeathMatch pool's coins, whose renew checks the publisher's key as the
   assert.deepEqual(kinds(dueRenewals(world, coins, now, undefined, (c) => c.vout === 6)), [["pool", 6], ["deathMatch", 0], ["pool", 5], ["deathMatch", 4], ["deathMatch", 2]]);
   const sign = async () => new Uint8Array(64);
   assert.deepEqual(renewal(world, due[0]!, sign).legs, [{ coin: coins[0], contract: world.deathMatch, fn: "renew", signer: sign }]);
+});
+
+test("coins at two listed duel scripts are due in their own windows and renew through their own contracts", async () => {
+  const first = await worldOf(43_200);
+  const later = await worldOf(43_200, undefined, false, 70_000);
+  const alternate = later.manifest.modules!.find((m) => m.id === "duel.1")!;
+  const world = await openWorld({ ...first.manifest, modules: [...first.manifest.modules!, { ...alternate, id: "duel.2" }] }, deps);
+  const firstScript = hex.encode(world.duel.pkScript);
+  const second = moduleAt(world, later.duel.pkScript.slice(2));
+  assert.ok(second?.contract);
+  const coins = vouts([at(firstScript, 69_999), at(second.script, 69_999), at(second.script, 70_000), at(firstScript, 50_000)]);
+  const due = dueRenewals(world, coins, now);
+  assert.deepEqual(due.map((d) => d.coin.vout), [3, 1]);
+  const sign = async () => new Uint8Array(64);
+  assert.deepEqual(due.map((d) => d.kind === "pool" ? d.entry.id : d.kind), ["duel.1", "duel.2"]);
+  assert.deepEqual(due.map((d) => renewal(world, d, sign).legs[0]?.contract), [world.duel, second.contract]);
 });
 
 test("Forge coins holding their GEAR_CTRL unit renew in the lanes' first rank and window through Forge.renew; a Forge-address coin without one unit is left out", async () => {

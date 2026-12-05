@@ -20,23 +20,26 @@ type duelSession struct {
 	States, Cleared, Rolls, Concessions []string
 }
 
+type duelRun struct {
+	duelSession
+	Stage, Winner int
+	Next          []string
+}
+
 type duelFixture struct {
-	WorldID, Module                           string
-	T, Length, Value, RenewWindow, PoolWindow int64
-	Heroes                                    []struct{ Serial, Sheet string }
-	AcceptorRating                            int64
-	Friendly                                  struct {
+	WorldID, Module                                     string
+	T, Length, Value, RenewWindow, PoolWindow, RoundCap int64
+	Heroes                                              []struct{ Serial, Sheet string }
+	AcceptorRating                                      int64
+	Friendly                                            struct {
 		duelSession
 		Signature string
 		Revealed  []string
 	}
 	Staked, Forfeit duelSession
-	Runs            map[string]struct {
-		duelSession
-		Winner int
-		Next   []string
-	}
-	Gear struct {
+	Runs            map[string]duelRun
+	CapFour         duelRun
+	Gear            struct {
 		Revealed map[string][]string
 		Run      struct {
 			duelSession
@@ -101,10 +104,17 @@ func loadDuel(t *testing.T) *duel {
 		d.serials[h], d.sheets[h] = num(t, hero.Serial), unhex(t, hero.Sheet)
 	}
 	d.art = vmtest.Compile(t, "../../contracts/modules/duel.ark")
+	d.bind(t, d.f.RoundCap)
+	return d
+}
+
+func (d *duel) bind(t *testing.T, roundCap int64) {
+	w := d.world
 	values := map[string][]byte{
 		"worldId": w.worldID, "publisher": w.publisher.pub,
 		"beaconGenesis": vmtest.ScriptInt(t, w.f.Beacon.Genesis), "beaconPeriod": vmtest.ScriptInt(t, w.f.Beacon.Period),
 		"renewWindow": vmtest.ScriptInt(t, heroRenewWindow), "poolWindow": vmtest.ScriptInt(t, d.f.PoolWindow),
+		"roundCap": vmtest.ScriptInt(t, roundCap),
 	}
 	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
 	values["gear"] = gearTxid[:]
@@ -117,7 +127,6 @@ func loadDuel(t *testing.T) *duel {
 	}
 	d.inst = vmtest.Tree(t, d.art, values, w.server, w.emu.PubKey())
 	d.program = d.inst.PkScript[2:]
-	return d
 }
 
 func (c *duelCase) inOrder(records [2][]byte) [][]byte {
@@ -317,6 +326,18 @@ func TestDuel(t *testing.T) {
 			d.rows(t, r.start, o.rows(duelRow{r.id, r.name, nil, ""})...)
 		}
 	}
+
+	fourRounds := *d
+	fourRounds.bind(t, 4)
+	fourRounds.rows(t, func() duelCase {
+		r := f.CapFour
+		if r.Stage != 1 || r.Next != nil || !slices.Equal(r.Rolls, f.Runs["continues"].Rolls) {
+			t.Fatal("cap 4 must settle from the same first run that continues at cap 20")
+		}
+		c := fourRounds.step(t, "run", r.duelSession, duelOrders[0].order)
+		fourRounds.settle(t, &c, r.duelSession, 1-r.Winner)
+		return c
+	}, duelRow{"D11", "a four-round cap settles on its first run", nil, ""})
 
 	knockoutLoser := 1 - f.Runs["knockout"].Winner
 	for _, o := range duelOrders {

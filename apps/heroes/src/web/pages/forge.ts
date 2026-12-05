@@ -14,7 +14,7 @@ import { sats } from "../state.ts";
 import { assetLabel, type Player } from "../wallet.ts";
 
 export const NO_FORGE = "This world has no Forge.";
-export const ITEMS_IN_FIGHTS = "Items count in duels and death matches, for a hero that holds one and declares it when it posts or accepts. This page declares none yet, and hunts are fought as if no hero carried one.";
+export const ITEMS_IN_FIGHTS = "Items count in duels and death matches, for a hero that holds one and declares it when it posts or accepts. Hunts are fought as if no hero carried one.";
 export const BUSY = "The Forge is busy. Try again shortly.";
 export const CLOSED = "The Forge is closed. Items you hold stay in your wallet.";
 export const HALTED = "No item can be forged until this world passes its audit again.";

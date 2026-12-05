@@ -9,7 +9,7 @@ import { p2tr } from "./address.ts";
 import { CARRIER, enterDigest } from "./kernel.ts";
 import { coinsAt, held, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
 import type { Signer } from "./tx.ts";
-import type { World } from "./world.ts";
+import type { Contract, Derived, World } from "./world.ts";
 
 export const HUNT_ENERGY = 10n;
 export const MAX_HUNT = 3_600;
@@ -28,6 +28,8 @@ export interface Hunter extends Hero {
 export interface Stock extends Coin {
   readonly trophy: bigint;
 }
+
+export const stockTrophy = (entry: Derived): string => entry.args.trophy as string;
 
 export function huntTerms(element: number, depth: number): Uint8Array {
   if (!Number.isInteger(element) || element < 0 || element >= ELEMENTS) throw new RangeError(`element ${element} is not below ${ELEMENTS}`);
@@ -83,27 +85,30 @@ export async function readHunter(world: World, c: Coin): Promise<Hunter> {
 }
 
 /** Settles a hunt: the stock coin leads, the hero obeys, the loot goes to the owner's payout program on a win. */
-export function hunt(world: World, stock: Coin, hero: Hunter, signature: Uint8Array): Spend {
+export function hunt(world: World, stock: Coin, hero: Hunter, signature: Uint8Array, entry?: Derived): Spend {
   const r = resolveHunt(hero, signature);
-  const trophy = world.manifest.wilds.trophy;
+  const contract = entry?.contract ?? world.wilds;
+  const trophy = entry ? stockTrophy(entry) : world.manifest.wilds.trophy;
   const have = held(stock, trophy);
   const left = have - r.reward;
   const kept = stock.assets.filter((a) => a.assetId !== trophy).map((a) => ({
     assetId: a.assetId, inputs: [{ vin: 0, amount: BigInt(a.amount) }], outputs: [{ vout: 0, amount: BigInt(a.amount) }],
   }));
   const trophyOut = [...(left > 0n ? [{ vout: 0, amount: left }] : []), ...(r.won ? [{ vout: 2, amount: r.reward }] : [])];
-  return moduleStep(world, { coin: stock, contract: world.wilds, fn: "hunt", args: [BigInt(hero.slot), signature] }, {
+  return moduleStep(world, { coin: stock, contract, fn: "hunt", args: [BigInt(hero.slot), signature] }, {
     outputs: [
-      { script: world.wilds.pkScript, amount: BigInt(stock.value) - (r.won ? CARRIER : 0n) },
+      { script: contract.pkScript, amount: BigInt(stock.value) - (r.won ? CARRIER : 0n) },
       ...(r.won ? [{ script: p2tr(hero.sheet.ownerProgram as Uint8Array), amount: CARRIER }] : []),
     ],
     assets: [...kept, ...(have > 0n ? [{ assetId: trophy, inputs: [{ vin: 0, amount: have }], outputs: trophyOut }] : [])],
   }, [{ hero, clear: true }], [r.outcome]);
 }
 
-export async function stockCoins(world: World): Promise<Stock[]> {
-  const coins = await coinsAt(world.manifest.operator, [hex.encode(world.wilds.pkScript)]);
-  return coins.filter((c) => !c.isSpent).map((c) => ({ ...c, trophy: held(c, world.manifest.wilds.trophy) }));
+export async function stockCoins(world: World, entry?: Derived): Promise<Stock[]> {
+  const script = entry?.script ?? hex.encode(world.wilds.pkScript);
+  const trophy = entry ? stockTrophy(entry) : world.manifest.wilds.trophy;
+  const coins = await coinsAt(world.manifest.operator, [script]);
+  return coins.filter((c) => !c.isSpent).map((c) => ({ ...c, trophy: held(c, trophy) }));
 }
 
 // ponytail: one stock coin settles one hunt at a time, so settlers that pick the same coin at once all but one fail; spread them over coins when hunts settle together.
@@ -115,6 +120,6 @@ export function usableStock(world: World, coins: readonly Stock[], hero: Pick<He
     .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 
-export const renewStock = (world: World, coin: Coin, sign: Signer): Renewal => ({
-  legs: [{ coin, contract: world.wilds, fn: "renew", signer: sign }],
+export const renewStock = (contract: Contract, coin: Coin, sign: Signer): Renewal => ({
+  legs: [{ coin, contract, fn: "renew", signer: sign }],
 });

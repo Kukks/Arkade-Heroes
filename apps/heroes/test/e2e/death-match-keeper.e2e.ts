@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
-import { resolveDeathMatch } from "../../src/engine/death-match.ts";
+import { DEATH_MATCH_ROUND_CAP, resolveDeathMatch } from "../../src/engine/death-match.ts";
 import { duelRound } from "../../src/engine/duel.ts";
 import * as A from "../../src/world/actions.ts";
 import { p2tr } from "../../src/world/address.ts";
@@ -98,7 +98,7 @@ test("a staked death match left alone is driven by the server through reveal and
     const [step, n] = await stepOf(first.serial, next);
     steps.push(step);
     next = n;
-    assert.ok(steps.length <= 2 + D.ROUND_CAP / D.RUN_ROUNDS, `${steps.length} steps`);
+    assert.ok(steps.length <= 2 + DEATH_MATCH_ROUND_CAP / D.RUN_ROUNDS, `${steps.length} steps`);
   }
   record("steps", { steps, rounds: want.fight.rounds, dies: want.dies });
   assert.deepEqual(steps.map((s) => s.fn), ["reveal", ...Array<string>(Math.ceil(want.fight.rounds / D.RUN_ROUNDS)).fill("run"), "bury"]);

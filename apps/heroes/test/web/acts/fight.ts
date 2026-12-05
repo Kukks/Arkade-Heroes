@@ -4,12 +4,11 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import type { Page } from "playwright-core";
-import { ROUND_CAP } from "../../../src/engine/duel.ts";
 import { levelOf } from "../../../src/engine/fight.ts";
 import { Locus } from "../../../src/engine/genome.ts";
 import vectors from "../../../src/engine/fight-vectors.json" with { type: "json" };
 import { heroBySerial } from "../../../src/world/heroes.ts";
-import { fightPath, type FightLink, type HeroSide } from "../../../src/web/fight-link.ts";
+import { MAX_ROUNDS, fightPath, type FightLink, type HeroSide } from "../../../src/web/fight-link.ts";
 import { PACE, outcome, replay, type FightReplay } from "../../../src/web/fight-replay.ts";
 import { log } from "../lib.ts";
 import { LONG, label, type Act } from "../kit.ts";
@@ -26,7 +25,7 @@ const tank = (genome: Uint8Array, arts: readonly [number, number]): HeroSide => 
   for (const [locus, allele] of alleles) g[2 * locus] = allele;
   return { genome: g, level: 10 };
 };
-const bell: FightLink = { seed, a: tank(heroA.genome, [0, 1]), b: tank(hex.decode(v.b.genome), [1, 0]), rounds: ROUND_CAP };
+const bell: FightLink = { seed, a: tank(heroA.genome, [0, 1]), b: tank(hex.decode(v.b.genome), [1, 0]), rounds: MAX_ROUNDS };
 
 function seedFor(link: Omit<FightLink, "seed">, keep: (r: FightReplay) => boolean): FightLink {
   for (let i = 0; i < 1000; i++) {
@@ -90,9 +89,9 @@ const act: Act = async (kit) => {
   await kit.shot(page, "knock-out", false);
 
   const twenty = replay(bell);
-  assert.ok(!twenty.over && twenty.rounds.length === ROUND_CAP, "the two tanks reach the bell after round 20");
+  assert.ok(!twenty.over && twenty.rounds.length === MAX_ROUNDS, "the two tanks reach the bell after round 20");
   await open(bell);
-  await page.getByText(`up to ${ROUND_CAP} rounds`).waitFor(LONG);
+  await page.getByText(`up to ${MAX_ROUNDS} rounds`).waitFor(LONG);
   await watchStage(page);
   await press("Fast");
   await press("Play");
@@ -101,13 +100,13 @@ const act: Act = async (kit) => {
   assert.ok(d.Decision! + PACE.decision / 2 <= d["fight-verdict"]!, `the decision callout comes first and holds the stage: ${JSON.stringify(d)}`);
   assert.equal(d.ko, undefined, "no K.O. callout when the bell decides");
   assert.equal(await page.getByTestId("ko").count(), 0);
-  assert.equal(await page.getByTestId("log-round").count(), ROUND_CAP);
+  assert.equal(await page.getByTestId("log-round").count(), MAX_ROUNDS);
   assert.equal(await verdict.textContent(), twenty.verdict);
   assert.deepEqual(await hp(), twenty.rounds.at(-1)!.state.map((s) => s.hp));
   await kit.shot(page, "bell-20-rounds", false);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await open({ ...knockout, rounds: ROUND_CAP });
+  await open({ ...knockout, rounds: MAX_ROUNDS });
   assert.equal(await verdict.count(), 1, "with reduced motion the verdict shows at once");
   assert.equal(await verdict.textContent(), ko.verdict);
   assert.equal(await loser(ko).getByTestId("ko").count(), 1);

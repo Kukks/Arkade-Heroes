@@ -3,7 +3,7 @@ import { hex } from "@scure/base";
 import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
 import { duelRound, duelSeed } from "../../engine/duel.ts";
-import { challengerOf, type Pair } from "../../world/duel.ts";
+import { challengerOf, fightRoundCap, type Pair } from "../../world/duel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { decodeOrder } from "../../world/orders.ts";
 import { withPartner } from "../../world/sessions.ts";
@@ -11,7 +11,7 @@ import type { World } from "../../world/world.ts";
 import { listOrders } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
 import {
-  REFUSED, autoConcede, challenge, decided, engagementOf, forgetEngagement, freedNow, kindOf, liveOf, onEngagement, pairBefore, rangeOf, rangeText,
+  REFUSED, autoConcede, challenge, decided, declaredOf, engagementOf, forgetEngagement, freedNow, itemLine, kindOf, liveOf, onEngagement, pairBefore, rangeOf, rangeText,
   rememberDuel, replayOf, settledOf, when, type Engagement, type Settled,
 } from "../duels.ts";
 import { nowSeconds } from "../game.ts";
@@ -55,6 +55,12 @@ export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) 
 const Panel = ({ title, children }: { title: string; children: ReactNode }) =>
   <section className="card duel" data-testid="duel" aria-label={title}><h2>{title}</h2>{children}</section>;
 
+/** A row for each side of `pair` that declared an item: held, or no longer held and fighting with none. */
+export function Items({ pair }: { pair: Pair }) {
+  const { world } = useGame();
+  return <>{declaredOf(world, pair).map((d, i) => d.kind !== 0 && <div key={i}><span>{serialLabel(pair[i]!.serial)}'s item</span><b>{itemLine(world, d)}</b></div>)}</>;
+}
+
 function Starting({ hero, engagement }: { hero: Hero; engagement: Engagement }) {
   if (engagement.state === "engaging") return <Panel title="Duel"><Status tone="wait">Starting the duel…</Status></Panel>;
   return (
@@ -97,13 +103,15 @@ function InDuel({ hero }: { hero: Hero }) {
   const mine = (h: Hero) => snap.heroes.some((x) => x.serial === h.serial);
   const auto = autoConcede(sidOf(ready));
   const sig = beacon && "sig" in beacon ? beacon.sig : undefined;
-  const outcome = sig && decided(game.world, ready, sig);
+  const roundCap = fightRoundCap(game.world, ready[0].state.sessionModule as Uint8Array);
+  const outcome = sig && decided(game.world, ready, sig, roundCap);
   return (
     <Panel title={`In a duel: ${n} against ${k}`}>
       <div className="kv">
         <div><span>Stake</span><b className="mono">{stake > 0n ? `${sats(stake)} each` : "Nothing staked"}</b></div>
         <div><span>Ends by</span><b className="mono">{when(hero.state.sessionExpiry as bigint)}</b></div>
         <div><span>Auto-concede</span><b>{auto ? "On" : "Off"}</b></div>
+        <Items pair={ready} />
       </div>
       {state.kind === "waiting" && <Status tone="wait">Waiting for drand round {state.round}, due in {state.at - now} s.</Status>}
       {state.kind === "deadline" && <Status tone="info">The duel reached its deadline without a result. Both heroes are being freed, and nothing changes hands.</Status>}
@@ -114,7 +122,7 @@ function InDuel({ hero }: { hero: Hero }) {
         <Status tone="wait">Drand round {round} is drawn. Reading it…</Status>
       ) : (
         <>
-          <Status tone="info">Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins. <a href={replayOf(game.world, ready, sig!)}>Watch the fight</a></Status>
+          <Status tone="info">Drand round {round} decides it: {serialLabel(ready[1 - outcome.loser]!.serial)} wins. <a href={replayOf(game.world, ready, sig!, roundCap)}>Watch the fight</a></Status>
           {state.kind === "drawn" && (mine(ready[outcome.loser]) && auto
             ? <Status tone="wait">Conceding for {serialLabel(ready[outcome.loser].serial)}, as you agreed on the sheet.</Status>
             : mine(ready[1 - outcome.loser]!) && !mine(ready[outcome.loser])
@@ -162,7 +170,8 @@ async function proofOf(world: World, s: Settled, round: number): Promise<Check[]
   } catch (e) {
     return [{ label: `Signature of round ${round} from drand`, value: plain("Could not fetch it", e), ok: false }];
   }
-  const lost = decided(world, s.pair, hex.decode(sig)).loser;
+  const roundCap = fightRoundCap(world, s.pair[0].state.sessionModule as Uint8Array);
+  const lost = decided(world, s.pair, hex.decode(sig), roundCap).loser;
   return [
     { label: `Signature of round ${round} from drand`, value: sig, ok: null },
     { label: "Checks against the drand public key", value: EVMNET.publicKey, ok: verifyBeacon(EVMNET.publicKey, BigInt(round), sig) },
@@ -205,6 +214,7 @@ function Proof({ settled, round }: { settled: Settled; round: number }) {
 
 function Result({ hero, settled: s, round, sig }: { hero: Hero; settled: Settled; round: number; sig: Uint8Array | undefined }) {
   const { world } = useGame();
+  const roundCap = fightRoundCap(world, s.pair[0].state.sessionModule as Uint8Array);
   const i = s.pair[0].serial === hero.serial ? 0 : 1;
   const won = s.loser === undefined ? undefined : s.loser !== i;
   const loser = s.loser === undefined ? undefined : serialLabel(s.pair[s.loser].serial);
@@ -218,7 +228,7 @@ function Result({ hero, settled: s, round, sig }: { hero: Hero; settled: Settled
       </p>
       <p>{how}</p>
       <p className="duel-sats mono">{s.stake === 0n ? "Nothing was staked." : won ? `+${sats(s.stake)} to your wallet` : `−${sats(s.stake)} from ${serialLabel(hero.serial)}'s purse`}</p>
-      {sig && <p><a href={replayOf(world, s.pair, sig)}>Watch the fight</a></p>}
+      {sig && <p><a href={replayOf(world, s.pair, sig, roundCap)}>Watch the fight</a></p>}
       {s.how !== "forfeited" && <Proof settled={s} round={round} />}
     </>
   );

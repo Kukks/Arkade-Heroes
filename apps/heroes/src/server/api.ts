@@ -22,6 +22,7 @@ export interface View {
   heroes(): ReadonlyMap<bigint, Hero>;
   stale(): boolean;
   warnings?(): string[];
+  readonly manifestText?: string;
   /** The latest live check that passed. */
   live?(): Live;
 }
@@ -79,7 +80,7 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     return blockers.length ? c.json({ ready: false, blockers, ...w }, 503) : c.json({ ready: true, ...w });
   });
 
-  app.get("/world.json", (c) => c.body(serializeManifest(world.manifest), 200, { "content-type": "application/json" }));
+  app.get("/world.json", (c) => c.body(view.manifestText ?? serializeManifest(world.manifest), 200, { "content-type": "application/json" }));
 
   app.get("/api/control", (c) => c.json({ coins: view.live?.().seen ?? [] }));
 

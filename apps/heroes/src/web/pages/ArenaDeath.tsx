@@ -7,8 +7,8 @@ import { DEATH_ABSORB, dangerLines, deathEntryRefusal, deathPostRefusal, engageI
 import { go } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
-import { ArenaBoard, ArenaTabs, useArena, type Posting } from "./ArenaBoard.tsx";
-import { clock, opponentLines, type Accepting } from "./challenges.ts";
+import { ArenaBoard, ArenaTabs, ItemChoice, useArena, type Posting } from "./ArenaBoard.tsx";
+import { choicesOf, choosing, clock, declares, opponentLines, type Accepting } from "./challenges.ts";
 import "./ArenaDeath.css";
 
 interface Post extends Posting { readonly kind: "post" }
@@ -27,7 +27,7 @@ export function ArenaDeath({ route }: { route: string }) {
       setSheet(null);
       return say(s.row.text, "bad", "This sheet was open for more than a minute, so its signature could no longer start the death match. Accept again.");
     }
-    const acceptance = await acceptDeathMatch(world, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()));
+    const acceptance = await acceptDeathMatch(world, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()), s.item);
     void engageInBackground(game, engageDeathMatch(world, s.orderer, s.acceptor, s.row.order, acceptance, BigInt(nowSeconds() - 2)), s.orderer, s.acceptor);
     go(`/hero/${s.acceptor.serial}`);
   };
@@ -56,6 +56,7 @@ export function ArenaDeath({ route }: { route: string }) {
           <SignSheet action="Post a death match for" serial={sheet.hero.serial} expected={sheet.expected} failed="The death match was not posted" danger
             lines={[
               `${who} can start this death match with ${n} until ${when(sheet.expiry)}, until ${n} enters any session, or until you withdraw.`,
+              ...declares(world, n, sheet.item),
               ...danger(dangerLines({ n, value: BigInt(sheet.hero.coin.value), stake: sheet.stake, endsBy: sheet.expiry + BigInt(sheet.length), served: served === true })),
             ]}
             onConfirm={(sign) => post(sheet, sign)} onCancel={() => setSheet(null)} />
@@ -68,10 +69,13 @@ export function ArenaDeath({ route }: { route: string }) {
           <SignSheet action="Accept the death match with" serial={sheet.acceptor.serial} expected={sheet.expected} failed="The death match did not start" danger
             lines={[
               ...opponentLines(n, k, sheet),
+              ...declares(world, k, sheet.item),
               ...danger(dangerLines({ n: k, value: BigInt(sheet.acceptor.coin.value), stake: p.stake, endsBy: latest + p.length, served: served === true })),
               `Anyone holding both signatures can start ${k}'s death match against ${n} until ${clock(sheet.acceptNotAfter)}; this page starts it now.`,
             ]}
-            onConfirm={(sign) => accept(sheet, sign)} onCancel={() => setSheet(null)} />
+            onConfirm={(sign) => accept(sheet, sign)} onCancel={() => setSheet(null)}>
+            <ItemChoice choices={choicesOf(world, sheet.acceptor, sheet.row.order.terms.terms)} value={sheet.item} onChange={(item) => setSheet({ ...sheet, ...choosing(world, sheet, item) })} />
+          </SignSheet>
         );
       })()}
     </div>

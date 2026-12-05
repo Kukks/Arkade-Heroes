@@ -128,10 +128,10 @@ test("duels through the operator", async () => {
   const [challenger, acceptor] = pair;
   let sig: Uint8Array = new Uint8Array();
   const beacon = async (round: number) => (sig = await D.beaconAt(round));
-  const fought = await D.settleDuel(world, [acceptor, challenger], { beacon });
+  const fought = await D.settleDuel(world, [acceptor, challenger], world.manifest.duel.roundCap, { beacon });
   for (const [i, s] of fought.steps.entries()) weigh(`${s.fn} ${i}`, s);
   const want = resolveDuel({ genome: bytes(challenger.sheet.genome), xp: challenger.state.xp as bigint, terms: D.duelTerms(FULL.low, FULL.high), sessionId: bytes(challenger.state.sessionId) },
-    { genome: bytes(acceptor.sheet.genome), xp: acceptor.state.xp as bigint }, sig);
+    { genome: bytes(acceptor.sheet.genome), xp: acceptor.state.xp as bigint }, sig, world.manifest.duel.roundCap);
   const runs = Math.ceil(want.fight.rounds / D.RUN_ROUNDS);
   record("second duel", { rounds: want.fight.rounds, over: want.fight.over, winner: want.winner, steps: fought.steps.map((s) => s.fn) });
   assert.deepEqual(fought.steps.map((s) => s.fn), ["reveal", ...Array<string>(runs).fill("run")]);
@@ -143,7 +143,7 @@ test("duels through the operator", async () => {
     assert.deepEqual(concatBytes(rc.subarray(35, 40), ra.subarray(35, 40)), encodeState(fight(rc.subarray(41, 73), want.a, want.b, i * D.RUN_ROUNDS).state), `step ${i}`);
     last = [await readHero(world, await coin(url, s.arkTxid, 1)), await readHero(world, await coin(url, s.arkTxid, 2))];
     if (i === fought.steps.length - 2) {
-      const o = D.ran(last, [ra, rc]);
+      const o = D.ran(last, [ra, rc], world.manifest.duel.roundCap);
       assert.ok(o.over);
       assert.equal(o.winner, want.winner, "the settled winner is the engine's");
     }
@@ -160,7 +160,7 @@ test("duels through the operator", async () => {
     ordererSheet: first.sheet, ordererState: first.state,
   }));
   pair = await engaged(first, second, order, { ...acceptance, acceptSig });
-  const forfeited = await D.settleDuel(world, pair);
+  const forfeited = await D.settleDuel(world, pair, world.manifest.duel.roundCap);
   for (const s of forfeited.steps) weigh(s.fn, s);
   assert.deepEqual(forfeited.steps.map((s) => s.fn), ["forfeit"]);
   idle(pair, forfeited.heroes);

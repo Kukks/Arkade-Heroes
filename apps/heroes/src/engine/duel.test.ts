@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
-import { DUEL_LEAD, ROUND_CAP, bandOf, duelRound, rating, resolveDuel } from "./duel.ts";
+import { DUEL_LEAD, FIRST_DUEL_ROUND_CAP, bandOf, duelRound, rating, resolveDuel } from "./duel.ts";
 import { block, fight, levelOf } from "./fight.ts";
 import { gen0Genome } from "./genome.ts";
 
@@ -40,13 +40,24 @@ test("resolveDuel fights side a as the challenger, and an acceptor outside the b
   const r = rating(b);
   assert.equal(r, b.hp + b.atk + b.mag + b.def + b.init + b.grace + b.fortune);
 
-  const inside = resolveDuel({ ...challenger, terms: terms(r, r) }, acceptor, sig);
-  const expected = fight(sha256(new Uint8Array([...sig, ...challenger.sessionId])), block(challenger.genome, levelOf(900n)), b, ROUND_CAP);
+  const inside = resolveDuel({ ...challenger, terms: terms(r, r) }, acceptor, sig, FIRST_DUEL_ROUND_CAP);
+  const expected = fight(sha256(new Uint8Array([...sig, ...challenger.sessionId])), block(challenger.genome, levelOf(900n)), b, FIRST_DUEL_ROUND_CAP);
   assert.equal(inside.inBand, true);
   assert.deepEqual(inside.fight, expected);
   assert.equal(inside.winner, expected.winner);
 
-  const outside = resolveDuel({ ...challenger, terms: terms(r + 1, r + 10) }, acceptor, sig);
+  const outside = resolveDuel({ ...challenger, terms: terms(r + 1, r + 10) }, acceptor, sig, FIRST_DUEL_ROUND_CAP);
   assert.equal(outside.inBand, false);
   assert.equal(outside.winner, 0);
+});
+
+test("a duel at cap 4 settles at the bell after round four", () => {
+  const fighter = { genome: gen0Genome(sha256(Uint8Array.of(1))), xp: 0n };
+  const challenger = { ...fighter, sessionId: new Uint8Array(12), terms: terms(0, 0xffff_ffff) };
+  const sig = sha256(Uint8Array.of(4));
+  const atFour = resolveDuel(challenger, fighter, sig, 4);
+  assert.equal(atFour.fight.rounds, 4);
+  assert.equal(atFour.fight.over, false);
+  assert.equal(atFour.winner, atFour.fight.winner);
+  assert.ok(resolveDuel(challenger, fighter, sig, FIRST_DUEL_ROUND_CAP).fight.rounds > 4);
 });

@@ -4,7 +4,8 @@ import { EVMNET, type ChainInfo } from "@arkade/beacon";
 import { block, critOf, dodgeOf, fight, levelOf, ringPct, type FighterBlock, type Side } from "./fight.ts";
 
 export const DUEL_LEAD = 42;
-export const ROUND_CAP = 20;
+export const FIRST_DUEL_ROUND_CAP = 20;
+export const MAX_REPLAY_ROUNDS = 20;
 
 export const rating = (b: FighterBlock): number => b.hp + b.atk + b.mag + b.def + b.init + b.grace + b.fortune;
 
@@ -38,13 +39,13 @@ export interface Duelist {
 }
 
 /** What the Duel decides for this pair and beacon signature; side 0 is the challenger. */
-export function resolveDuel(challenger: Duelist & { terms: Uint8Array; sessionId: Uint8Array }, acceptor: Duelist, sig: Uint8Array) {
+export function resolveDuel(challenger: Duelist & { terms: Uint8Array; sessionId: Uint8Array }, acceptor: Duelist, sig: Uint8Array, roundCap: number) {
   const a = block(challenger.genome, levelOf(challenger.xp));
   const b = block(acceptor.genome, levelOf(acceptor.xp));
   const band = bandOf(challenger.terms);
   const r = rating(b);
   const inBand = band.low <= r && r <= band.high;
-  const result = fight(duelSeed(sig, challenger.sessionId), a, b, ROUND_CAP);
+  const result = fight(duelSeed(sig, challenger.sessionId), a, b, roundCap);
   const winner: Side = inBand ? result.winner : 0;
   return { a, b, band, rating: r, inBand, fight: result, winner };
 }

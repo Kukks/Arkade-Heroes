@@ -9,7 +9,7 @@ import { sats, useGame } from "../state.ts";
 const clients = new WeakMap<Game, SwapClient>();
 
 /** One client per open wallet, so the swaps it stored are still driven after the player leaves this page. */
-function swapClient(game: Game, solver: PinnedSolver): SwapClient {
+function swapClient(game: Game, solver: PinnedSolver | undefined): SwapClient {
   const c = clients.get(game) ?? lightningClient(game.player.wallet, new IndexedDbAssetSwapRepository(), solver);
   clients.set(game, c);
   return c;
@@ -25,7 +25,7 @@ function swapFailed(sentence: string, e: unknown): string {
 function ReceiveLightning({ client }: { client: SwapClient }) {
   const game = useGame();
   const [amount, setAmount] = useState("");
-  const [invoice, setInvoice] = useState<string | null>(null);
+  const [invoice, setInvoice] = useState<{ bolt11: string; solver: string | undefined } | null>(null);
   const [state, run, refuse, say] = useAction("Could not create an invoice");
 
   const onCreate = (e: FormEvent) => {
@@ -34,7 +34,7 @@ function ReceiveLightning({ client }: { client: SwapClient }) {
     if (!Number.isInteger(n) || n <= 0) return refuse("Enter a whole number of sats.");
     void run(async () => {
       const r = await receiveLightning(client, BigInt(n));
-      setInvoice(r.invoice);
+      setInvoice({ bolt11: r.invoice, solver: r.swap.market.kind === "card" ? r.swap.market.solver : undefined });
       void r.settled.then(
         () => { say({ ok: `Received ${sats(n)}.` }); void game.refresh(); },
         (err: unknown) => say({ error: swapFailed("The invoice was not paid", err) }));
@@ -53,8 +53,9 @@ function ReceiveLightning({ client }: { client: SwapClient }) {
       </form>
       {invoice && (
         <>
-          <div className="addr-box"><span className="addr mono" data-testid="invoice">{invoice}</span><Copy text={invoice} label="Copy invoice" /></div>
-          <div className="btn-row"><a className="btn sm ghost" href={`lightning:${invoice}`}>Open in a Lightning wallet</a></div>
+          <div className="addr-box"><span className="addr mono" data-testid="invoice">{invoice.bolt11}</span><Copy text={invoice.bolt11} label="Copy invoice" /></div>
+          {invoice.solver && <p className="muted">Invoice from {invoice.solver}.</p>}
+          <div className="btn-row"><a className="btn sm ghost" href={`lightning:${invoice.bolt11}`}>Open in a Lightning wallet</a></div>
         </>
       )}
       <Outcome {...state} />
@@ -99,7 +100,9 @@ function PayLightning({ client }: { client: SwapClient }) {
       {quote && (
         <PaySheet title={`Pay ${sats(quote.amount)} over Lightning`} action={`Pay ${sats(quote.total)}`} doing="Paying…" failed="The invoice was not paid"
           lines={[`${sats(quote.amount)} + fee ${sats(quote.fee)} = ${sats(quote.total)} leaves your wallet.`, "Once paid, you cannot undo it."]}
-          onConfirm={() => pay(quote)} onCancel={() => setQuote(null)} />
+          onConfirm={() => pay(quote)} onCancel={() => setQuote(null)}>
+          {quote.solver && <p className="muted">Quote from {quote.solver}.</p>}
+        </PaySheet>
       )}
     </section>
   );
@@ -133,8 +136,7 @@ function SwapsToRecover({ client }: { client: SwapClient }) {
   );
 }
 
-/** The wallet page loads this module only when the build pins a solver, so the swap package stays out of the main bundle. */
-export default function Lightning({ solver }: { solver: PinnedSolver }) {
+export default function Lightning({ solver }: { solver: PinnedSolver | undefined }) {
   const client = swapClient(useGame(), solver);
   return (
     <>

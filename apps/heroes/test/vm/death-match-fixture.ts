@@ -5,8 +5,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { absorbBounded } from "../../src/engine/breed.ts";
-import { ABSORB_CHANCE, resolveDeathMatch } from "../../src/engine/death-match.ts";
-import { DUEL_LEAD, ROUND_CAP, rating } from "../../src/engine/duel.ts";
+import { ABSORB_CHANCE, DEATH_MATCH_ROUND_CAP, resolveDeathMatch } from "../../src/engine/death-match.ts";
+import { DUEL_LEAD, rating } from "../../src/engine/duel.ts";
 import { block, levelOf } from "../../src/engine/fight.ts";
 import { LOCI, Locus, expressed, hidden, tierOf } from "../../src/engine/genome.ts";
 import * as DM from "../../src/world/death-match.ts";
@@ -56,7 +56,7 @@ function resolve(genomes: { c: Uint8Array; a: Uint8Array }, nonce: bigint) {
 function kindOf(genomes: { c: Uint8Array; a: Uint8Array }, nonce: bigint): string {
   const r = resolve(genomes, nonce);
   // A knockout before the last step's rounds, so only the knockout decides it.
-  const end = !r.fight.over ? "cap" : r.fight.rounds <= ROUND_CAP - D.RUN_ROUNDS ? "knockout" : "late";
+  const end = !r.fight.over ? "cap" : r.fight.rounds <= DEATH_MATCH_ROUND_CAP - D.RUN_ROUNDS ? "knockout" : "late";
   const winner = r.winner === 0 ? genomes.c : genomes.a;
   return `${end}-${r.winner === 0 ? "challenger" : "acceptor"}-${changed(winner, r.absorbed!) > 0 ? "absorbs" : "none"}`;
 }
@@ -146,7 +146,7 @@ function gearedBurial(nonce: bigint, kinds: readonly [number, number]) {
 const reveal = session(5n, STAKE, FULL);
 const fixture = {
   module: hex(module), t: Number(t), length: Number(LENGTH), value: Number(VALUE),
-  renewWindow: 43_200, poolWindow: 43_200 + D.MAX_DUEL + 3_600, roundCap: ROUND_CAP, runRounds: D.RUN_ROUNDS, absorbChance: ABSORB_CHANCE,
+  renewWindow: 43_200, poolWindow: 43_200 + D.MAX_DUEL + 3_600, roundCap: DEATH_MATCH_ROUND_CAP, runRounds: D.RUN_ROUNDS, absorbChance: ABSORB_CHANCE,
   round: vector.round, signature: vector.signature,
   heroes: [C, A].map((serial, h) => ({ serial: serial.toString(), sheet: hex(encode(Sheet, sheets[h]!)) })),
   acceptorRating,

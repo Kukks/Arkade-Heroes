@@ -201,7 +201,11 @@ func TestHeroRetire(t *testing.T) {
 	payout, zero := unhex(t, f.Payout), make([]byte, 32)
 	im := vmtest.Tree(t, immigrateArt, nil, w.server, w.emu.PubKey())
 	imHash := arkade.ArkadeScriptHash(im.Scripts["immigrate"])
-	imIn := vmtest.Input{Instance: im, Function: "immigrate", Value: besideValue, Witness: immigrateArt.Witness(t, "immigrate", nil)}
+	imFor := func(mine []byte) vmtest.Input {
+		return vmtest.Input{Instance: im, Function: "immigrate", Value: besideValue,
+			Witness: immigrateArt.Witness(t, "immigrate", map[string][]byte{"mine": mine})}
+	}
+	imIn := imFor(nil)
 	plain := vmtest.Input{Script: otherScript, Value: besideValue}
 	digestFor := func(worldID []byte, s int64, seq, destination, program []byte) []byte {
 		return purseDigest(worldID, 9, s, seq, cat(destination, program), f.NotAfter)
@@ -228,6 +232,12 @@ func TestHeroRetire(t *testing.T) {
 	behindPlain := func(c *heroCase) {
 		c.lead, c.outs = []vmtest.Input{plain}, []vmtest.Output{{Script: otherScript, Value: besideValue}, c.outs[0]}
 	}
+	carries := func(c *heroCase) {
+		migrate(c)
+		c.extra = []vmtest.Input{imFor(le(serial, 8))}
+		c.outSheets, c.outStates, c.outRolls = [][]byte{sheet0}, [][]byte{state0}, [][]byte{roll(serial, 1)}
+	}
+	retireHash := arkade.ArkadeScriptHash(w.heroTree(t, serial).Scripts[retireFn])
 	units := func(n int64) []vmtest.Asset { return []vmtest.Asset{{ID: w.hero, Amount: uint64(n)}} }
 	bag := vmtest.Asset{ID: w.bag, Amount: 10}
 	other := serial + 99
@@ -318,6 +328,20 @@ func TestHeroRetire(t *testing.T) {
 			at(c, -1)
 		}, "destination input", "", nil},
 		{"M15", "a plain exit naming a destination index", func(c *heroCase) { at(c, 5) }, "", "", nil},
+		{"M16", "a destination writing my sheet, my state and my roll", carries, "", "", nil},
+		{"M17", "the same migration with no roll written", func(c *heroCase) {
+			carries(c)
+			c.outRolls = nil
+		}, "", "the roll it writes", nil},
+		{"M18", "the hero names its own retire as the destination, its sheet written", func(c *heroCase) {
+			c.witness["destination"] = retireHash
+			at(c, 0)
+			c.outSheets = [][]byte{sheet0}
+			sign(c, retireHash, payout)
+		}, "", "", nil},
+		{"R-sheet-alone", "a plain exit writing my sheet", func(c *heroCase) { c.outSheets = [][]byte{sheet0} }, "no sheet with my serial", "", nil},
+		{"R-state-alone", "a plain exit writing my state", func(c *heroCase) { c.outStates = [][]byte{state0} }, "no state with my serial", "", nil},
+		{"R-roll-alone", "a plain exit writing my roll", func(c *heroCase) { c.outRolls = [][]byte{roll(serial, 1)} }, "no roll with my serial", "", nil},
 	}
 	for _, p := range []struct {
 		name        string

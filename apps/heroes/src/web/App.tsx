@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { Grace } from "@arkade/keeper";
-import { auditFixed, liveCheck, type Live } from "../world/audit.ts";
+import { UNCHECKED, auditFixed, liveCheck, type Live } from "../world/audit.ts";
 import { parseManifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
 import { openWorld, type World } from "../world/world.ts";
@@ -18,9 +18,10 @@ import { Grave } from "./pages/Grave.tsx";
 import { Graveyard } from "./pages/Graveyard.tsx";
 import { HeroPage } from "./pages/HeroPage.tsx";
 import { Hunt } from "./pages/Hunt.tsx";
+import { Market } from "./pages/Market.tsx";
 import { Play } from "./pages/Play.tsx";
 import { Roster } from "./pages/Roster.tsx";
-import { Summon } from "./pages/Summon.tsx";
+import { Offers, Summon } from "./pages/Summon.tsx";
 import { WalletPage } from "./pages/WalletPage.tsx";
 import { Welcome } from "./pages/Welcome.tsx";
 import { startupReason } from "./plain.ts";
@@ -30,13 +31,16 @@ import { destinationOf, normalPhrase, openPlayer, pinnedExecutor, pinnedWorld, s
 import "./app.css";
 
 const NAV = [["/", "Roster"], ["/play", "Play"], ["/wallet", "Wallet"]] as const;
-const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight|forge)(\/|$)/;
+const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight|forge|market)(\/|$)/;
 
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
 const EXECUTOR = pinnedExecutor(import.meta.env);
 
-type Opened = { readonly world: World; readonly live: Live };
+const AUDIT_FAILED = "This world failed its audit.";
+
+/** `why` is set when the audit failed: the world opens for the player's own sats alone. */
+type Opened = { readonly world: World; readonly live: Live; readonly why?: string };
 type Boot = { phase: "loading" } | { phase: "failed"; what: string; why: string; final: boolean } | ({ phase: "ready" } & Opened);
 
 async function step<T>(what: string, fn: () => Promise<T> | T): Promise<T> {
@@ -67,26 +71,29 @@ async function boot(): Promise<Opened> {
   const manifest = await step("The world file is not valid.", () => parseManifest(json));
   const world = await step("The operator does not run this world.", () =>
     openWorld(manifest, { operator: new RestArkProvider(manifest.operator), indexer: new RestIndexerProvider(manifest.operator) }));
-  const live = await step("This world failed its audit.", async () => {
+  try {
     const hints = controlHints();
     const finished = await finishPending(world, new Grace(0));
     // ponytail: the indexer lists a completed spend's outputs within about 100 ms; a slower one fails this audit once and "Try again" passes
     if (finished.length) await new Promise((r) => setTimeout(r, 500));
     await auditFixed(world);
-    return liveCheck(world, await hints, true);
-  });
-  void worldServer();
-  return { world, live };
+    const live = await liveCheck(world, await hints, true);
+    void worldServer();
+    return { world, live };
+  } catch (e) {
+    void worldServer();
+    return { world, live: UNCHECKED, why: startupReason(e) };
+  }
 }
 
 const sessions = new Map<string, Promise<Game>>();
-function session({ world, live }: Opened, phrase: string, explorer: string): Promise<Game> {
+function session({ world, live, why }: Opened, phrase: string, explorer: string): Promise<Game> {
   let s = sessions.get(phrase);
   if (!s) {
     s = (async () => {
       const { operator, network, renewWindow } = world.manifest;
       const player = await openPlayer(phrase, { operator, explorer, mainnet: network === MAINNET, renewWindow, executor: EXECUTOR });
-      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), live);
+      const game = new Game(world, player, await destinationOf(world.worldId, player), worldServer(), live, why !== undefined);
       game.start();
       return game;
     })();
@@ -172,17 +179,23 @@ export function App() {
   const query = new URLSearchParams(at < 0 ? "" : route.slice(at + 1));
   const tab = path === "/wallet" ? "/wallet" : PLAYING.test(path) ? "/play" : "/";
 
+  const retry = () => setAttempt((n) => n + 1);
+  // Reloaded, not re-audited: the session this page holds was opened for a world that failed its audit, and keeps that world's refusals.
+  const unaudited = opened?.why === undefined ? undefined : <Failure what={AUDIT_FAILED} why={opened.why} retry={() => location.reload()} />;
+
   let page;
   if (route === "/gallery") page = <Gallery />;
   else if (/^\/fight(\?|$)/.test(route)) page = <Fight key={route} route={route} />;
   else if (boot_.phase === "loading") page = <p className="status-line"><span className="dot wait" />Opening the world…</p>;
-  else if (boot_.phase === "failed") page = <Failure what={boot_.what} why={boot_.why} retry={boot_.final ? undefined : () => setAttempt((n) => n + 1)} />;
-  else if (!phrase) page = <Welcome onEnter={enter} />;
+  else if (boot_.phase === "failed") page = <Failure what={boot_.what} why={boot_.why} retry={boot_.final ? undefined : retry} />;
+  else if (!phrase) page = unaudited ?? <Welcome onEnter={enter} />;
   else if (game === null) page = <p className="status-line"><span className="dot wait" />Opening your wallet…</p>;
-  else if ("error" in game) page = <Failure what="Could not open your wallet." why={game.error} retry={() => setAttempt((n) => n + 1)} />;
+  else if ("error" in game) page = <Failure what="Could not open your wallet." why={game.error} retry={retry} />;
+  // Nothing of this world is played until it passes its audit again; what the player has in it is still theirs to take back.
+  else if (unaudited) page = <>{unaudited}<Offers /><WalletPage /></>;
   else {
     const hero = /^\/hero\/(\d+)$/.exec(path), grave = /^\/grave\/(\d+)$/.exec(path);
-    page = hero ? <HeroPage serial={BigInt(hero[1]!)} />
+    page = hero ? <HeroPage serial={BigInt(hero[1]!)} closeListing={query.get("panel") === "close-listing"} />
       : grave ? <Grave serial={BigInt(grave[1]!)} />
       : path === "/play" ? <Play />
       : path === "/summon" ? <Summon />
@@ -192,6 +205,7 @@ export function App() {
       : path === "/breed" ? <Breed route={route} />
       : path === "/graveyard" ? <Graveyard route={route} />
       : path === "/forge" ? <Forge />
+      : path === "/market" ? <Market route={route} />
       : <Roster />;
   }
 
@@ -199,7 +213,7 @@ export function App() {
     <>
       <header className="topbar">
         <a className="brand" href="#/">ARKADE<b>·</b>HEROES</a>
-        {game instanceof Game && (
+        {game instanceof Game && !unaudited && (
           <nav className="nav" aria-label="Main">
             {NAV.map(([to, label]) => (
               <a key={to} href={`#${to}`} className={tab === to ? "active" : undefined} aria-current={path === to ? "page" : undefined}>{label}</a>

@@ -102,27 +102,67 @@ test("every refusal of an item registration is a fixed text, read before the ope
   assert.deepEqual([asked, items.all()], [[], []]);
 });
 
-test("a sweep lists the coins the operator listed; one whose read lacks the coin takes the offer off the listing, and one a day later stops watching it", async (t) => {
+const sweptCoin = { txid: "bb".repeat(32), vout: 2, value: 330, expiresAt: LATER };
+
+test("an item watch without its coin leaves the listing on the first complete miss and stops being watched on the second", async (t) => {
   const { items, register, listed } = registrar(t);
+  const at = script(ask);
   assert.equal((await register(ask)).status, 200);
-  items.sweep(new Map([[script(ask), [{ txid: "bb".repeat(32), vout: 2, value: 330, expiresAt: LATER }]]]));
-  assert.deepEqual((await listed()).map((l) => [l.txid, l.vout]), [["bb".repeat(32), "2"]]);
-  items.sweep(new Map([[script(ask), []]]));
-  assert.deepEqual([await listed(), items.scripts()], [[], [script(ask)]]);
-  const later = Date.now() + 24 * 3_600_000;
-  t.mock.method(Date, "now", () => later);
-  items.sweep(new Map());
+  items.sweep(new Map([[at, [sweptCoin]]]));
+  assert.deepEqual((await listed()).map((l) => [l.txid, l.vout]), [[sweptCoin.txid, "2"]]);
+  const missing = new Map([[at, []]]);
+  items.sweep(missing);
+  assert.deepEqual([await listed(), items.scripts()], [[], [at]]);
+  items.sweep(missing);
   assert.deepEqual(items.scripts(), []);
 });
 
-test("at the row limit a new item offer is a 503 and a watched one still registers", async (t) => {
+test("an item watch whose coin returns needs two fresh complete misses before it is dropped", async (t) => {
+  const { items, register, listed } = registrar(t);
+  const at = script(ask);
+  const missing = new Map([[at, []]]);
+  assert.equal((await register(ask)).status, 200);
+  items.sweep(missing);
+  items.sweep(new Map([[at, [sweptCoin]]]));
+  assert.deepEqual([items.scripts(), (await listed()).map((l) => l.txid)], [[at], [sweptCoin.txid]]);
+  items.sweep(missing);
+  assert.deepEqual(items.scripts(), [at]);
+  items.sweep(missing);
+  assert.deepEqual(items.scripts(), []);
+});
+
+test("a failed item read keeps the listing and watch, and leaves the complete miss count alone", async (t) => {
+  const { items, register, listed } = registrar(t);
+  const at = script(ask);
+  const missing = new Map([[at, []]]);
+  assert.equal((await register(ask)).status, 200);
+  const before = await listed();
+  items.sweep(undefined);
+  assert.deepEqual([await listed(), items.scripts()], [before, [at]]);
+  items.sweep(missing);
+  items.sweep(undefined);
+  assert.deepEqual(items.scripts(), [at]);
+  items.sweep(missing);
+  assert.deepEqual(items.scripts(), []);
+});
+
+test("at the item row limit a new offer is a 503 until a second complete miss frees a place it can take", async (t) => {
   const { db, items, register } = registrar(t);
   assert.equal((await register(ask)).status, 200);
   db.prepare(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < 9999)
-    INSERT INTO items SELECT printf('%064x', i), '{}', '[]', 0 FROM seq`).run();
-  assert.deepEqual(await register(another), { status: 503, body: { error: "every item offer watch is taken" } });
+    INSERT INTO items SELECT printf('%064x', i), ?, '[]', ? FROM seq`).run(JSON.stringify(itemTermsJson(ask)), Date.now());
+  const at = script(ask);
+  const missing = new Map(items.scripts().map((s) => [s, s === at ? [] : [{ ...sweptCoin, txid: s }]]));
+  const full = { status: 503, body: { error: "every item offer watch is taken" } };
+  assert.deepEqual(await register(another), full);
   assert.equal((await register(ask)).status, 200);
+  items.sweep(missing);
+  assert.deepEqual(await register(another), full);
+  items.sweep(missing);
+  assert.equal((await register(another)).status, 200);
   assert.equal(items.scripts().length, 10_000);
+  assert.equal(items.scripts().includes(at), false);
+  assert.equal(items.scripts().includes(script(another)), true);
 });
 
 test("a registration giving or wanting an asset other than this world's items and TROPHY is a 400, read before the operator is asked", async (t) => {

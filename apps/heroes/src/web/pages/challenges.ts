@@ -1,14 +1,16 @@
 import { hex } from "@scure/base";
-import { MAX_DUEL, MIN_LENGTH, heldKind, type DuelOrder } from "../../world/duel.ts";
+import { MAX_DUEL, MIN_LENGTH, fightRoundCap, heldKind, inBand, type DuelOrder } from "../../world/duel.ts";
+import { itemsOf } from "../../world/forge.ts";
 import { heroBySerial } from "../../world/heroes.ts";
 import { acceptDigest } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { decodeOrder, type PostedOrder } from "../../world/orders.ts";
 import type { World } from "../../world/world.ts";
 import { listOrders } from "../boards.ts";
-import { acceptorChance, challenge, kindOf, ratingOf } from "../duels.ts";
+import { acceptorChance, challenge, itemName, kindOf, ratingOf } from "../duels.ts";
 import { nowSeconds } from "../game.ts";
 import { plain } from "../plain.ts";
+import { effectOf } from "./forge.ts";
 
 export const ACCEPT_WINDOW = 60n;
 export const WITHDRAW_WINDOW = 600n;
@@ -28,15 +30,18 @@ export const linkOf = (kind: Kind, text: string) => `${location.origin}${locatio
 export interface Row { readonly text: string; readonly posted: PostedOrder; readonly order: DuelOrder; readonly orderer: Hero }
 export type Read = Row | { readonly refused: string } | { readonly elsewhere: Kind };
 export type Board = { readonly rows: readonly Row[] } | { readonly error: string };
-export interface PostTerms { readonly stake: bigint; readonly length: number; readonly low: number; readonly high: number; readonly expiry: bigint }
+export interface PostTerms { readonly stake: bigint; readonly length: number; readonly low: number; readonly high: number; readonly expiry: bigint; readonly item: number }
 export type EntryRefusal = (world: World, order: DuelOrder, orderer: Hero, acceptor: Hero, now: bigint) => Promise<string | undefined>;
 export type PostRefusal = (world: World, hero: Hero, terms: PostTerms, now: bigint) => Promise<string | undefined>;
 export interface Opponent { readonly rating: number; readonly chance: number }
 export interface Accepting {
-  readonly row: Row; readonly orderer: Hero; readonly acceptor: Hero; readonly acceptNotAfter: bigint; readonly expected: Uint8Array;
-  /** The opponent as the row showed it, and as the records `expected` binds. */
+  readonly row: Row; readonly orderer: Hero; readonly acceptor: Hero; readonly acceptNotAfter: bigint;
+  /** The acceptor as the row listed it, and the item it declares, 0 for none, in the acceptance `expected` is the digest of. */
+  readonly listed: Hero; readonly item: number; readonly expected: Uint8Array;
+  /** The opponent as the row showed it, and as the records `expected` binds, both fought against `item`. */
   readonly shown: Opponent; readonly live: Opponent;
 }
+export interface Choice { readonly kind: number; readonly text: string; readonly out: boolean }
 
 /** A challenge as the page checks it: the board only carries the text; the ledger gives the hero, and checkOrder the rest. */
 export async function readChallenge(world: World, text: string, now: bigint, want: Kind): Promise<Read> {
@@ -67,14 +72,34 @@ export async function readBoard(world: World, want: Kind): Promise<Board> {
 }
 
 const chances = new Map<string, number>();
-export function chanceOf(orderer: Hero, acceptor: Hero, item = 0): number {
-  const key = [orderer, acceptor].map((h) => `${hex.encode(h.sheet.genome as Uint8Array)}.${h.state.xp}`).join(" ") + ` ${item}`;
+export function chanceOf(orderer: Hero, acceptor: Hero, roundCap: number, item = 0, mine = 0): number {
+  const key = [orderer, acceptor].map((h) => `${hex.encode(h.sheet.genome as Uint8Array)}.${h.state.xp}`).join(" ") + ` ${roundCap} ${item} ${mine}`;
   let c = chances.get(key);
-  if (c === undefined) chances.set(key, (c = acceptorChance(orderer, acceptor, item)));
+  if (c === undefined) chances.set(key, (c = acceptorChance(orderer, acceptor, roundCap, item, mine)));
   return c;
 }
 
-const opponent = (orderer: Hero, acceptor: Hero, item: number): Opponent => ({ rating: ratingOf(orderer), chance: chanceOf(orderer, acceptor, item) });
+/** The challenger rated with the item it declared while it holds one, and the acceptor's share of practice fights declaring `mine`. */
+function opponent(world: World, declared: number, orderer: Hero, acceptor: Hero, roundCap: number, mine: number): Opponent {
+  const theirs = heldKind(world, orderer, declared);
+  return { rating: ratingOf(orderer, theirs), chance: chanceOf(orderer, acceptor, roundCap, theirs, mine) };
+}
+
+/** What `hero` can declare: no item, then each catalog kind its own coin holds now, each out where it would rate `hero` outside `terms`' rating range; undefined in a world without gear. */
+export function choicesOf(world: World, hero: Hero, terms?: Uint8Array): Choice[] | undefined {
+  const gear = world.manifest.gear;
+  if (!gear) return undefined;
+  return [{ kind: 0, text: "No item" }, ...itemsOf(gear, hero.coin).map((i) => ({ kind: i.kind, text: `${i.name} (${effectOf(i.kind)})` }))]
+    .map((c) => ({ ...c, out: terms !== undefined && !inBand(terms, hero, c.kind) }));
+}
+
+/** A sheet's line for hero `n` declaring `kind`; none for no item. */
+export const declares = (world: World, n: string, kind: number): string[] =>
+  kind ? [`${n} declares ${itemName(world, kind)} (${effectOf(kind)}), which counts only while ${n} still holds one when the fight is revealed.`] : [];
+
+/** A board row's word on the item its challenger declared; undefined for none. */
+export const orderItem = (world: World, row: Pick<Row, "posted" | "orderer">): string | undefined =>
+  row.posted.item ? `declares ${itemName(world, row.posted.item)}${heldKind(world, row.orderer, row.posted.item) ? "" : ", no longer held: fights with none"}` : undefined;
 
 /** The accept sheet's lines on opponent `n` for acceptor `k`, saying so when the records signed over differ from the shown ones. */
 export function opponentLines(n: string, k: string, { shown, live }: Pick<Accepting, "shown" | "live">): string[] {
@@ -95,14 +120,18 @@ export async function acceptOf(world: World, row: Row, hero: Hero, key: Uint8Arr
   if ("refused" in c) return c;
   const refused = await refusal(world, c.order, orderer!, acceptor, now);
   if (refused) return { refused };
-  const acceptNotAfter = now + ACCEPT_WINDOW;
+  return choosing(world, { row: { ...row, order: c.order }, orderer: orderer!, acceptor, acceptNotAfter: now + ACCEPT_WINDOW, listed: hero }, 0);
+}
+
+/** The accept sheet with its acceptor declaring `item`: the digest `acceptDuel` and `acceptDeathMatch` sign with it, and the odds both ways. */
+export function choosing(world: World, a: Omit<Accepting, "item" | "expected" | "shown" | "live">, item: number): Accepting {
+  const acceptTerms = new Uint8Array(32);
+  acceptTerms[0] = item;
   const expected = acceptDigest({
-    worldId: world.worldId, serial: acceptor.serial, seq: acceptor.state.seq as bigint, orderDigest: c.order.digest, acceptTerms: new Uint8Array(32),
-    ordererSheet: orderer!.sheet, ordererState: orderer!.state, acceptNotAfter,
+    worldId: world.worldId, serial: a.acceptor.serial, seq: a.acceptor.state.seq as bigint, orderDigest: a.row.order.digest, acceptTerms,
+    ordererSheet: a.orderer.sheet, ordererState: a.orderer.state, acceptNotAfter: a.acceptNotAfter,
   });
-  const item = (h: Hero) => heldKind(world, h, row.posted.item);
-  return {
-    row: { ...row, order: c.order }, orderer: orderer!, acceptor, acceptNotAfter, expected,
-    shown: opponent(row.orderer, hero, item(row.orderer)), live: opponent(orderer!, acceptor, item(orderer!)),
-  };
+  const declared = a.row.posted.item;
+  const roundCap = fightRoundCap(world, a.row.posted.module);
+  return { ...a, item, expected, shown: opponent(world, declared, a.row.orderer, a.listed, roundCap, item), live: opponent(world, declared, a.orderer, a.acceptor, roundCap, item) };
 }

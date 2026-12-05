@@ -1,0 +1,48 @@
+.market .page-head { margin-bottom: .85rem; }
+.market .page-head h1 { margin: 0; }
+.market-tabs { display: flex; gap: .55rem; margin-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
+.market-tabs a {
+    display: block; min-width: 6rem; padding: .55rem .85rem; color: var(--muted);
+    border-bottom: 2px solid transparent; text-align: center; text-decoration: none; font-weight: 600;
+}
+.market-tabs a:hover, .market-tabs a[aria-current] { color: var(--accent); }
+.market-tabs a[aria-current] { border-bottom-color: var(--accent); }
+.market-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, .57fr); gap: 1.1rem; align-items: start; }
+.market-wallet { min-width: 0; }
+.market-board > .muted, .market-wallet section > .muted { margin: .4rem 0 0; }
+.market-heroes, .market-rows { list-style: none; padding: 0; margin: .8rem 0 0; }
+.market-heroes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .85rem; }
+.market-listing { display: flex; flex-direction: column; min-width: 0; max-width: 26rem; }
+.market-listing .hero-card { flex: 1; border-radius: var(--radius) var(--radius) 0 0; box-shadow: none; }
+.market-listing .hero-card:hover { transform: none; box-shadow: none; }
+.market-listing-terms {
+    display: grid; gap: .3rem; padding: .75rem .9rem; background: var(--bg-2);
+    border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--radius) var(--radius);
+}
+.market-listing-terms p { margin: .15rem 0 0; }
+.market-listing-terms .btn { justify-self: start; margin-top: .2rem; }
+.market-price { color: var(--gold); }
+.market-rows > li { padding: .7rem 0; border-top: 1px solid var(--line); }
+.market-rows > li:last-child { padding-bottom: .1rem; }
+.market-rows p { margin: .25rem 0; }
+.market-entry-head, .market-item-meta, .market-actions {
+    display: flex; align-items: baseline; justify-content: space-between; gap: .4rem .8rem; flex-wrap: wrap;
+}
+.market-state .status-line { margin: 0; }
+.market-state small { display: block; margin-top: .25rem; }
+.market-detail { display: grid; gap: .15rem; margin: .3rem 0 .45rem; }
+.market-item-meta { margin-top: .55rem; }
+.market-exchange { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem .7rem; margin: .3rem 0; }
+.market-exchange div + div { border-left: 1px solid var(--line); padding-left: .7rem; }
+.market-exchange dt { font-size: .82rem; color: var(--muted); }
+.market-exchange dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.market-actions { justify-content: flex-start; margin-top: .55rem; }
+.market-wallet .market-holdings { display: flex; flex-wrap: wrap; gap: .15rem .5rem; margin-bottom: .7rem; }
+.market-holdings b { color: var(--text); }
+.market-form-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); gap: .65rem; }
+.market-form-side .wallet-input { width: 100%; }
+.market form > .btn { justify-self: start; }
+
+@media (max-width: 740px) {
+    .market-layout { display: block; }
+}

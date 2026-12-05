@@ -79,6 +79,7 @@ export async function payLightning(client: SwapClient, bolt11: string): Promise<
 }
 
 export interface LightningQuote {
+  readonly solver: string | undefined;
   /** What the invoice receives. */
   readonly amount: bigint;
   readonly fee: bigint;
@@ -96,7 +97,7 @@ export async function quoteLightning(client: SwapClient, bolt11: string): Promis
   const amount = quote.take.amount, fee = quote.fee.amount, total = quote.give.amount;
   if (total !== amount + fee) throw new Error(`the quote takes ${total} sat for ${amount} sat plus a fee of ${fee} sat`);
   return {
-    amount, fee, total,
+    amount, fee, total, solver: quote.market.kind === "card" ? quote.market.solver : undefined,
     accept: async () => {
       const swap = await client.accept(quote);
       return { swap, fee: swap.fee.amount, settled: settledSwap(client, swap.id) };

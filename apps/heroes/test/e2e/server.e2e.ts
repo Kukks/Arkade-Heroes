@@ -11,7 +11,7 @@ import { ArkAddress } from "@arkade-os/sdk";
 import { Sheet, State, decode } from "@arkade/packet-state";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import * as A from "../../src/world/actions.ts";
-import { audit } from "../../src/world/audit.ts";
+import { audit, liveCheck } from "../../src/world/audit.ts";
 import { encodeDestination, signCard, type Destination } from "../../src/world/card.ts";
 import { createWorld } from "../../src/world/genesis.ts";
 import { coin, coinAt, coinsAt, heroesOf, laneCoin, readHero, type Coin } from "../../src/world/ledger.ts";
@@ -260,11 +260,12 @@ test("the server completes an accepted summon and becomes ready", async () => {
   const sm = A.summon(world, { lane: await laneCoin(world, 0n), offer, owner: p.dest, round: A.nextRound(now()) });
   const req = await build(world, sm.legs, sm.spec);
   const left = await world.operator.submitTx(req.arkTx, req.checkpoints);
-  await assert.rejects(audit(world), /audit failed: 4 /);
+  // The lane's control unit sits in the coin that submitted transaction spends, so the audit passes with that lane busy.
+  assert.deepEqual(await audit(world), new Set());
+  assert.deepEqual((await liveCheck(world, [], true)).busy, new Set([world.manifest.lanes[0]!.id]));
   const s = await startServer();
   const first = await call(s, "/api/ready");
-  assert.equal(first.status, 503);
-  assert.ok((first.body.blockers as string[]).some((b) => /lane spends/.test(b)), JSON.stringify(first.body));
+  assert.ok(!(first.body.blockers as string[] | undefined)?.some((b) => /lane spends/.test(b)), JSON.stringify(first.body));
   await waitReady(s);
   const egg = await waitFor("egg of the left summon", async () => (await listed(s, p.key)).find((h) => modeOf(h) === 1n), 90_000);
   assert.equal(egg.txid, left.arkTxid);

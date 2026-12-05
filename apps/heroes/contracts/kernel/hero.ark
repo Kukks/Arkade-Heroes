@@ -685,15 +685,16 @@ contract Hero(AssetId heroAsset, bytes32 worldId, G2Point beacon, bytes32 serial
     Rec h = signedAt(me, slot, RETIRE, destination + payout, notAfter, sig);
     require(tx.inputs[me].assets.length == 1, "bag empty");
     require(tx.assetGroups.lookup(heroAsset).delta == 0 - bytes2uint(h.mine), "its HERO burned");
-    require(!tx.packet.has(72) || find(tx.packet(72), 122, h.mine) == "", "no sheet with my serial");
-    require(!tx.packet.has(73) || find(tx.packet(73), 111, h.mine) == "", "no state with my serial");
-    require(!tx.packet.has(74) || find(tx.packet(74), 96, h.mine) == "", "no roll with my serial");
     let pay = tx.outputs[me].script;
     require(pay.version == 1 && pay.program == payout && tx.outputs[me].value == tx.inputs[me].value, "whole value to the payout");
     if (destination != int2bytes(0, 32)) {
       require(tx.inputs[destinationIndex].arkadeScriptHash == destination, "destination input");
     } else {
+      // Only a named destination may write a record under this serial, and it pins every byte of its own.
       require(tx.inputs.length == 1, "one input");
+      require(!tx.packet.has(72) || find(tx.packet(72), 122, h.mine) == "", "no sheet with my serial");
+      require(!tx.packet.has(73) || find(tx.packet(73), 111, h.mine) == "", "no state with my serial");
+      require(!tx.packet.has(74) || find(tx.packet(74), 96, h.mine) == "", "no roll with my serial");
     }
   }
 

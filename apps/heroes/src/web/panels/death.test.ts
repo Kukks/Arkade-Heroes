@@ -7,6 +7,7 @@ import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
+import { listing } from "../../../test/listing.ts";
 import { ABSORB_CHANCE } from "../../engine/death-match.ts";
 import { expressed, gen0Genome, tierOf } from "../../engine/genome.ts";
 import { orderDeathMatch } from "../../world/death-match.ts";
@@ -16,7 +17,7 @@ import * as K from "../../world/kernel.ts";
 import type { Coin, Hero } from "../../world/ledger.ts";
 import { MARGIN } from "../../world/sessions.ts";
 import type { World } from "../../world/world.ts";
-import { RENEW_FIRST, ratingOf, when } from "../duels.ts";
+import { ITEM_GONE, RENEW_FIRST, ratingOf, when } from "../duels.ts";
 import { sats } from "../state.ts";
 import { afterOf, dangerLines, deathEntryRefusal, deathLive, deathPostRefusal, tookOf } from "./death.ts";
 
@@ -24,12 +25,12 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 const duel = JSON.parse(read("../../../test/vm/testdata/duel.json"));
 const dm = JSON.parse(read("../../../test/vm/testdata/death-match.json"));
 const HERO = "aa".repeat(32) + "0003";
-const world = {
+const world = listing({
   worldId: hex.decode(duel.worldId), duel: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(duel.module)) },
   deathMatch: { pkScript: new Uint8Array(34).fill(4) }, wilds: { pkScript: new Uint8Array(34).fill(5) },
   manifest: { renewWindow: dm.renewWindow, operator: "http://operator.test" },
   assets: { hero: HERO }, hero: () => ({}), heroScript: (serial: bigint) => Uint8Array.of(Number(serial & 0xffn)),
-} as unknown as World;
+});
 
 const NOW = 1_850_000_000n;
 const ownerPriv = (n: number) => sha256(Uint8Array.of(0x6b, n));
@@ -72,6 +73,10 @@ test("entry and post refusals are sentences: busy, a purse short of the stake, o
   assert.equal(await deathPostRefusal(world, withCoin(a, { value: 430 }), TERMS, NOW), purse);
   assert.equal(await deathPostRefusal(world, a, { ...TERMS, stake: 329n }, NOW), "A stake is 0, or at least 330 sat.");
   assert.equal(await deathPostRefusal(world, a, { ...TERMS, low: 9, high: 8 }, NOW), "The lowest rating is above the highest.");
+});
+
+test("a death match declaring an item its hero no longer holds is refused in a sentence", async () => {
+  assert.equal(await deathPostRefusal(world, idleHero(1), { ...TERMS, item: 3 }, NOW), ITEM_GONE);
 });
 
 test("a hero that must renew first is told when its renewal opens, as poster, acceptor or challenger; once open, only to renew", async () => {

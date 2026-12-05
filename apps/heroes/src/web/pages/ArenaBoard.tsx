@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Mode } from "@arkade/packet-state";
 import { bump } from "../../world/actions.ts";
-import { MIN_LENGTH, duelTerms, heldKind, type DuelOrder } from "../../world/duel.ts";
+import { MIN_LENGTH, duelTerms, fightRoundCap, heldKind, type DuelOrder } from "../../world/duel.ts";
 import { heroBySerial } from "../../world/heroes.ts";
 import { bumpDigest, orderDigest } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
@@ -17,8 +17,8 @@ import { sats, useGame, useSnapshot } from "../state.ts";
 import { HeroCard, serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import {
-  LENGTHS, READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, hours, linkOf, ownedBy, pct, readBoard, readChallenge,
-  type Accepting, type Board, type EntryRefusal, type Kind, type PostRefusal, type PostTerms, type Read, type Row,
+  LENGTHS, READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, choicesOf, hours, linkOf, orderItem, ownedBy, pct, readBoard, readChallenge,
+  type Accepting, type Board, type Choice, type EntryRefusal, type Kind, type PostRefusal, type PostTerms, type Read, type Row,
 } from "./challenges.ts";
 import "./Arena.css";
 
@@ -33,20 +33,37 @@ const Line = ({ status }: { status: Status | null }) =>
   status && <p className="status-line" role={status.tone === "bad" ? "alert" : "status"}><span className={`dot ${status.tone}`} />{status.text}</p>;
 
 function Terms({ row }: { row: Row }) {
-  const p = row.posted;
+  const { world } = useGame();
+  const p = row.posted, item = orderItem(world, row);
   return (
     <dl className="terms">
-      <div><dt>Rating</dt><dd className="mono">{ratingOf(row.orderer)}</dd></div>
+      <div><dt>Rating</dt><dd className="mono">{ratingOf(row.orderer, heldKind(world, row.orderer, p.item))}</dd></div>
       <div><dt>Rating range</dt><dd className="mono">{rangeText(p)}</dd></div>
       <div><dt>Stake</dt><dd className="mono">{sats(p.stake)}</dd></div>
       <div><dt>Length</dt><dd className="mono">{hours(p.length)}</dd></div>
+      {item && <div><dt>Item</dt><dd>{item}</dd></div>}
       <div><dt>Open until</dt><dd className="mono">{when(p.expiry)}</dd></div>
     </dl>
   );
 }
 
+/** The one item a post form or an accept sheet declares; nothing in a world without gear. */
+export function ItemChoice({ choices, value, onChange }: { choices: readonly Choice[] | undefined; value: number; onChange: (kind: number) => void }) {
+  if (!choices) return null;
+  if (choices.length === 1) return <p className="muted">This hero carries no item. Stash one from its bag.</p>;
+  return (
+    <label className="field"><span>Item</span>
+      <select className="wallet-input" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {choices.map((c) => <option key={c.kind} value={c.kind} disabled={c.out}>{c.out ? `${c.text}: outside the rating range` : c.text}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: ReactNode; takers: readonly Taker[] | undefined; status: Status | null; onAccept: (row: Row, h: Hero) => void }) {
-  const item = heldKind(useGame().world, row.orderer, row.posted.item);
+  const { world } = useGame();
+  const item = heldKind(world, row.orderer, row.posted.item);
+  const roundCap = fightRoundCap(world, row.posted.module);
   return (
     <li className="challenge" aria-label={`Challenge from hero ${serialLabel(row.orderer.serial)}`}>
       <HeroCard serial={row.orderer.serial} generation={Number(row.orderer.sheet.generation)} genome={row.orderer.sheet.genome as Uint8Array} />
@@ -59,7 +76,7 @@ function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: Re
             <ul className="takers">
               {takers.map(({ hero, refusal }) => {
                 const k = serialLabel(hero.serial);
-                const share = refusal ? 0 : chanceOf(row.orderer, hero, item);
+                const share = refusal ? 0 : chanceOf(row.orderer, hero, roundCap, item);
                 return (
                   <li key={hero.serial.toString()} className={refusal ? "taker out" : "taker"}>
                     <span><b>{k}</b> <span className="mono muted">rating {ratingOf(hero)}</span></span>
@@ -195,9 +212,12 @@ interface BoardProps {
 /** The parts both arena tabs share: a challenge from a link, the open challenges, your own, and the post form. */
 export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: BoardProps) {
   const { kind, game, world, player, served, takers, link, linked, theirs, yours, mine, idle, reading, reread, say, setStatus, statusAt } = arena;
-  const [form, setForm] = useState({ serial: "", stake: "0", low: "", high: "", length: String(MIN_LENGTH) });
+  const [form, setForm] = useState({ serial: "", stake: "0", low: "", high: "", length: String(MIN_LENGTH), item: 0 });
   const [withdrawing, setWithdrawing] = useState<Withdraw | null>(null);
   const serial = idle.some((h) => h.serial.toString() === form.serial) ? form.serial : idle[0]?.serial.toString() ?? "";
+  const poster = idle.find((h) => h.serial.toString() === serial);
+  const choices = poster && choicesOf(world, poster);
+  const item = choices?.some((c) => c.kind === form.item) ? form.item : 0;
   const accepting = (r: Row, h: Hero) => void arena.openAccept(r, h, onAccept);
 
   const openPost = async (e: FormEvent) => {
@@ -212,12 +232,12 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
       const hero = await heroBySerial(world, BigInt(serial));
       if (!hero || !ownedBy(hero, player.key)) return say("post", "bad", "This hero is no longer in your wallet.");
       const now = BigInt(nowSeconds());
-      const terms = { stake, length: Number(form.length), low, high, expiry: openUntil(world, hero, Number(form.length), now) };
+      const terms = { stake, length: Number(form.length), low, high, expiry: openUntil(world, hero, Number(form.length), now), item };
       const refused = await post(world, hero, terms, now);
       if (refused) return say("post", "bad", refused);
       const expected = orderDigest({
         module: (kind === "duel" ? world.duel : world.deathMatch).pkScript.slice(2), stake, death: kind === "duel" ? 0n : 1n, energy: 0n,
-        length: BigInt(terms.length), terms: duelTerms(low, high),
+        length: BigInt(terms.length), terms: duelTerms(low, high, item),
         worldId: world.worldId, serial: hero.serial, epoch: hero.state.epoch as bigint, nonce: (hero.state.sessionNonce as bigint) + 1n, expiry: terms.expiry,
       });
       setStatus(null);
@@ -323,6 +343,7 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
                       {LENGTHS.map((s) => <option key={s} value={s}>{hours(s)}</option>)}
                     </select>
                   </label>
+                  <ItemChoice choices={choices} value={item} onChange={(k) => setForm({ ...form, item: k })} />
                   {extra}
                   <div className="btn-row"><button type="submit" className="btn primary">Post challenge</button><span className="muted">It stays open for up to 24 hours, as long as the hero's coin allows.</span></div>
                 </form>

@@ -1,0 +1,52 @@
+{
+  "network": "regtest",
+  "operator": "http://localhost:7070",
+  "signer": "021b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+  "genesis": "4141414141414141414141414141414141414141414141414141414141414141",
+  "publisher": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+  "renewWindow": 43200,
+  "lanes": [
+    {
+      "id": "0",
+      "seqSupply": "1000",
+      "treasury": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "price": "10000",
+      "script": "51205d7c41f5638fd3037fa7cec000159e830e8d3d74b0eb2c5266f579083849c610",
+      "breedPrice": "5000"
+    }
+  ],
+  "wilds": {
+    "trophy": "abababababababababababababababababababababababababababababababab0000",
+    "stockWindow": 86400
+  },
+  "duel": {
+    "poolWindow": 68400,
+    "roundCap": 20
+  },
+  "deathMatch": {
+    "poolWindow": 72000
+  },
+  "gear": {
+    "txid": "1212121212121212121212121212121212121212121212121212121212121212",
+    "ctrl": "12121212121212121212121212121212121212121212121212121212121212120000",
+    "kinds": [
+      {
+        "name": "Iron Blade",
+        "price": "6"
+      },
+      {
+        "name": "Oak Ward",
+        "price": "6"
+      },
+      {
+        "name": "Swift Boots",
+        "price": "4"
+      },
+      {
+        "name": "Lucky Charm",
+        "price": "9"
+      }
+    ],
+    "script": "512021c109e51e2b7423c7992811486af9a6bd19d8b2231ec15f88dec57cb19f35d1"
+  }
+}

@@ -10,7 +10,7 @@ import { RestArkProvider, RestIndexerProvider, Transaction } from "@arkade-os/sd
 import { pending } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
 import vectors from "../../src/engine/fight-vectors.json" with { type: "json" };
-import { audit } from "../../src/world/audit.ts";
+import { audit, liveCheck } from "../../src/world/audit.ts";
 import { decodeDestination, encodeDestination } from "../../src/world/card.ts";
 import { heroesOf, laneCoin } from "../../src/world/ledger.ts";
 import { planManifest } from "../../src/world/genesis.ts";
@@ -535,7 +535,9 @@ try {
     assert.ok(Date.now() < end, "the summon was never accepted");
     await a.waitForTimeout(500);
   }
-  await assert.rejects(audit(world), /audit failed: 4 /);
+  // The lane's control unit sits in the coin that submitted transaction spends, so the audit passes with that lane busy.
+  assert.deepEqual(await audit(world), new Set());
+  assert.deepEqual((await liveCheck(world, [], true)).busy, new Set([manifest.lanes[0]!.id]));
   const { page: v } = await context("visitor");
   await v.goto(base);
   await text(v, "Welcome");
@@ -562,6 +564,13 @@ try {
   await text(d, /audit failed: 2 every genesis HERO_CTRL output sits at GenesisVault/);
   assert.equal(await d.getByRole("button", { name: /Pay|Create a new wallet/ }).count(), 0);
   await shot(d, "refused-audit");
+  // The browser already holds a wallet: its sats stay reachable in a world that failed its audit, with no screen of the game.
+  await d.evaluate((p) => localStorage.setItem("heroes.phrase", p), newPhrase());
+  await d.reload();
+  await d.getByTestId("balance").waitFor(LONG);
+  await text(d, "This world failed its audit.");
+  assert.equal(await d.locator('nav[aria-label="Main"]').count(), 0);
+  await shot(d, "refused-audit-wallet");
 
   await unlistedThenUnhatched();
   await serverAct();

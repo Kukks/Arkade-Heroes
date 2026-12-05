@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { winChance } from "../web/odds.ts";
-import { ROUND_CAP } from "./duel.ts";
+import { FIRST_DUEL_ROUND_CAP } from "./duel.ts";
 import { COMMON, GENOME_BYTES, Locus, gen0Genome } from "./genome.ts";
 import { GEAR, K, block, decodeBlock, decodeState, encodeBlock, encodeState, equip, fight, levelOf, monster, type FighterBlock } from "./fight.ts";
 import vectors from "./fight-vectors.json" with { type: "json" };
@@ -89,7 +89,7 @@ test("an equipped hero beats its own unequipped copy more than half the time and
       let won = 0;
       for (const genome of genomes) {
         const a = block(genome, level), e = equip(a, kind);
-        won += winChance((seed) => fight(seed, e, a, ROUND_CAP).winner === 0) + winChance((seed) => fight(seed, a, e, ROUND_CAP).winner === 1);
+        won += winChance((seed) => fight(seed, e, a, FIRST_DUEL_ROUND_CAP).winner === 0) + winChance((seed) => fight(seed, a, e, FIRST_DUEL_ROUND_CAP).winner === 1);
       }
       const chance = won / (2 * genomes.length);
       assert.ok(chance > 0.5 && chance <= 0.55, `kind ${kind} at level ${level}: ${chance}`);

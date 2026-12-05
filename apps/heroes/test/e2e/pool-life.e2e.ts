@@ -78,7 +78,7 @@ test("a duel led by the older pool coin: its reveal and continuing runs carry th
   const order = await D.orderDuel(world, a, { stake: 0n, length: lengthFor([a, b], t), ...FULL, expiry: t + SLACK }, signerOf(a));
   const pair = await engaged(D.engageDuel(world, a, b, order, await D.acceptDuel(world, order, a, b, t + SLACK, signerOf(b)), now() - 1n));
   lives("duel life", pair, old.duel);
-  const settled = await D.settleDuel(world, pair, { pool: old.duel, beacon });
+  const settled = await D.settleDuel(world, pair, world.manifest.duel.roundCap, { pool: old.duel, beacon });
   await carried("duel steps", settled.steps, old.duel);
   assert.ok(settled.heroes.every((h) => h.state.mode === Mode.IDLE && h.coin.expiresAt === old.duel.expiresAt));
 });

@@ -23,12 +23,12 @@ export function readStack(path: string): Stack {
 
 export const keySigner = (priv: Uint8Array): Signer => async (m) => schnorr.sign(m, priv);
 
-export const providers = (stack: Stack): Deps => ({ operator: new RestArkProvider(stack.arkdUrl), indexer: new RestIndexerProvider(stack.arkdUrl) });
+export const providers = (stack: Pick<Stack, "arkdUrl">): Deps => ({ operator: new RestArkProvider(stack.arkdUrl), indexer: new RestIndexerProvider(stack.arkdUrl) });
 
 export type FundedWallet = Wallet & { readonly identity: SingleKey; readonly privateKey: Uint8Array };
 
 /** A single-key wallet with storage of its own, under `privateKey` or a fresh key; `more` adds to its configuration. */
-export async function keyWallet(stack: Stack, privateKey: Uint8Array = crypto.getRandomValues(new Uint8Array(32)), more: Partial<WalletConfig> = {}): Promise<FundedWallet> {
+export async function keyWallet(stack: Pick<Stack, "arkdUrl" | "esploraUrl">, privateKey: Uint8Array = crypto.getRandomValues(new Uint8Array(32)), more: Partial<WalletConfig> = {}): Promise<FundedWallet> {
   const identity = SingleKey.fromHex(hex.encode(privateKey));
   const wallet = await Wallet.create({
     identity,

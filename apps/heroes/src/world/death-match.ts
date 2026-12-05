@@ -1,8 +1,8 @@
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import type { RecordData } from "@arkade/packet-state";
-import { ABSORB_CHANCE } from "../engine/death-match.ts";
-import { ROUND_CAP, duelRound } from "../engine/duel.ts";
+import { ABSORB_CHANCE, DEATH_MATCH_ROUND_CAP } from "../engine/death-match.ts";
+import { duelRound } from "../engine/duel.ts";
 import { decodeBlock, decodeState, encodeState, fight, type Side } from "../engine/fight.ts";
 import { checkEntryLife, engage, moduleStep, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
@@ -11,7 +11,7 @@ import { CARRIER, absorbed, acceptDigest, orderDigest, type SessionTerms } from 
 import { coin, coinsAt, readHero, type Coin, type Hero } from "./ledger.ts";
 import { checkOrder, postedOf } from "./orders.ts";
 import { spend, type Signer } from "./tx.ts";
-import type { World } from "./world.ts";
+import { moduleAt, type Contract, type World } from "./world.ts";
 
 export const BAG_KINDS = 6;
 
@@ -92,7 +92,7 @@ export function nextStep(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array],
   const a = decodeBlock(rc.subarray(10, 35)), b = decodeBlock(ra.subarray(10, 35));
   const round = rc[40]!;
   const state = decodeState(concatBytes(rc.subarray(35, 40), ra.subarray(35, 40)));
-  const decided = round >= ROUND_CAP || state.some((s) => s.hp === 0);
+  const decided = round >= DEATH_MATCH_ROUND_CAP || state.some((s) => s.hp === 0);
   const f = fight(rc.subarray(41, 73), a, b, decided ? 0 : RUN_ROUNDS, state, round);
   if (decided) return { fn: "bury", winner: f.winner };
   const s = encodeState(f.state);
@@ -103,28 +103,28 @@ export function nextStep(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array],
   return { fn: "run", next: [at(0), at(1)] };
 }
 
-const lead = (world: World, pool: Coin, fn: string, args: readonly unknown[]) => ({ coin: pool, contract: world.deathMatch, fn, args });
-const continued = (world: World, pool: Coin) => ({ script: world.deathMatch.pkScript, amount: BigInt(pool.value) });
+const lead = (contract: Contract, pool: Coin, fn: string, args: readonly unknown[]) => ({ coin: pool, contract, fn, args });
+const continued = (contract: Contract, pool: Coin) => ({ script: contract.pkScript, amount: BigInt(pool.value) });
 const slots = (heroes: Pair) => [BigInt(heroes[0].slot), BigInt(heroes[1].slot)];
 const stakeOf = (lost: Hero) => BigInt(lost.coin.value) - (lost.state.valueFloor as bigint);
 const paidTo = (winner: Hero, stake: bigint) => (stake > 0n ? [{ script: p2tr(bytes(winner.sheet.ownerProgram)), amount: stake }] : []);
 
 /** The acceptor, outside the challenger's band, pays its stake; nobody dies. */
-export function forfeit(world: World, pool: Coin, heroes: Pair): Spend {
+export function forfeit(world: World, pool: Coin, heroes: Pair, contract: Contract = world.deathMatch): Spend {
   const loser = 1 - challengerOf(heroes);
   const lost = heroes[loser]!;
-  return moduleStep(world, lead(world, pool, "forfeit", slots(heroes)), { outputs: [continued(world, pool), ...paidTo(heroes[1 - loser]!, stakeOf(lost))] },
+  return moduleStep(world, lead(contract, pool, "forfeit", slots(heroes)), { outputs: [continued(contract, pool), ...paidTo(heroes[1 - loser]!, stakeOf(lost))] },
     heroes.map((hero, i) => ({ hero, amount: i === loser ? (lost.state.valueFloor as bigint) : BigInt(hero.coin.value), clear: true })));
 }
 
-export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array, rolls: readonly [Uint8Array, Uint8Array]): Spend =>
-  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })),
+export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array, rolls: readonly [Uint8Array, Uint8Array], contract: Contract = world.deathMatch): Spend =>
+  moduleStep(world, lead(contract, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(contract, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })),
     revealed(heroes, sig, wielded(world, heroes, rolls)));
 
-export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Spend {
+export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array], contract: Contract = world.deathMatch): Spend {
   const s = nextStep(heroes, rolls);
   if (s.fn !== "run") throw new Error(`the records call for ${s.fn}, not run`);
-  return moduleStep(world, lead(world, pool, "run", slots(heroes)), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), s.next);
+  return moduleStep(world, lead(contract, pool, "run", slots(heroes)), { outputs: [continued(contract, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), s.next);
 }
 
 /** `loser` of a decided fight, in input order. */
@@ -136,18 +136,20 @@ export function loserOf(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]):
 }
 
 /** The loser's HERO units burn and its purse and bag go to its owner; the winner takes the stake and the absorbed genome. */
-export function bury(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Spend {
+export function bury(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array], contract: Contract = world.deathMatch): Spend {
   const loser = loserOf(heroes, rolls);
   const lost = heroes[loser]!;
   const seed = rolls[0].subarray(41, 73);
-  return moduleStep(world, lead(world, pool, "bury", slots(heroes)), { outputs: [continued(world, pool), ...paidTo(heroes[1 - loser]!, stakeOf(lost))] },
+  return moduleStep(world, lead(contract, pool, "bury", slots(heroes)), { outputs: [continued(contract, pool), ...paidTo(heroes[1 - loser]!, stakeOf(lost))] },
     heroes.map((hero, i) => (i === loser
       ? { hero, fn: "obeyDeath" as const, amount: lost.state.valueFloor as bigint }
       : { hero, fn: "obeyAbsorb" as const, sheet: absorbed(hero.sheet, lost.sheet, seed, ABSORB_CHANCE), clear: true })));
 }
 
-export const deathMatchCoins = async (world: World): Promise<Coin[]> =>
-  (await coinsAt(world.manifest.operator, [hex.encode(world.deathMatch.pkScript)])).filter((c) => !c.isSpent);
+export async function deathMatchCoins(world: World, contract = world.deathMatch): Promise<Coin[]> {
+  const script = hex.encode(contract.pkScript);
+  return (await coinsAt(world.manifest.operator, [script])).filter((c) => c.script === script && !c.isSpent);
+}
 
 export type Settled =
   | { readonly fn: "forfeit"; readonly steps: Step[]; readonly pool: Coin; readonly heroes: Pair }
@@ -156,16 +158,20 @@ export type Settled =
 /** Drives a death match from public records alone: forfeit, or reveal, run until decided, then bury. */
 export async function settleDeathMatch(world: World, start: Pair, o: { pool?: Coin; beacon?: (round: number) => Promise<Uint8Array> } = {}): Promise<Settled> {
   const url = world.manifest.operator;
+  const entry = moduleAt(world, bytes(start[0].state.sessionModule));
+  if (!entry?.contract || entry.kind !== "deathMatch" || moduleAt(world, bytes(start[1].state.sessionModule)) !== entry) throw new Error("no shared DeathMatch for this session");
+  const contract = entry.contract;
+  if (o.pool && o.pool.script !== entry.script) throw new Error(`${entry.id}: pool coin is at another script`);
   let heroes = start;
-  let pool = o.pool ?? usableDuelCoin(world, await deathMatchCoins(world), heroes[0].state.sessionExpiry as bigint, lifeOf(world, heroes));
+  let pool = o.pool ?? usableDuelCoin(world, await deathMatchCoins(world, contract), heroes[0].state.sessionExpiry as bigint, lifeOf(world, heroes));
   if (!pool) throw new Error("no pool coin lives long enough for this death match");
   const steps: Step[] = [];
   for (;;) {
     const rolls = await rollsOf(world, heroes);
     const { fn } = nextStep(heroes, rolls, wielded(world, heroes, rolls));
-    const s = fn === "forfeit" ? forfeit(world, pool, heroes)
-      : fn === "reveal" ? reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)), rolls)
-      : fn === "run" ? run(world, pool, heroes, rolls) : bury(world, pool, heroes, rolls);
+    const s = fn === "forfeit" ? forfeit(world, pool, heroes, contract)
+      : fn === "reveal" ? reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)), rolls, contract)
+      : fn === "run" ? run(world, pool, heroes, rolls, contract) : bury(world, pool, heroes, rolls, contract);
     const sent = await spend(world, s.legs, s.spec);
     steps.push({ fn, ...sent });
     pool = await coin(url, sent.arkTxid, 0);

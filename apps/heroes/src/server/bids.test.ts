@@ -56,7 +56,7 @@ function registrar(t: TestContext) {
     return { status: res.status, body: (await res.json()) as Record<string, string> };
   };
   const register = (destination: string, over?: Record<string, string>) => post(JSON.stringify({ destination, ...terms(over) }));
-  return { bids, register, post, asked, operator };
+  return { db, bids, register, post, asked, operator };
 }
 
 test("a paid bid is watched under the script its terms make, once however often it registers, and answers its address and amount", async (t) => {
@@ -125,4 +125,55 @@ test("every refusal of a bid's terms is a fixed text, read before the operator i
   ] as const;
   for (const [body, error] of cases) assert.deepEqual(await post(body), { status: 400, body: { error } }, body.slice(0, 60));
   assert.deepEqual([asked, bids.all()], [[], []]);
+});
+
+test("a bid whose coin is gone stays watched after one complete read and is dropped after two", async (t) => {
+  const { bids, register } = registrar(t);
+  const b = await buyer(1);
+  assert.equal((await register(b.text)).status, 200);
+  bids.sweep([]);
+  assert.deepEqual(bids.all().map((r) => r.script), [b.scriptOf()]);
+  bids.sweep([]);
+  assert.deepEqual(bids.all(), []);
+});
+
+test("a bid whose coin returns after a missed read stays watched and needs two fresh misses", async (t) => {
+  const { bids, register } = registrar(t);
+  const b = await buyer(1);
+  assert.equal((await register(b.text)).status, 200);
+  bids.sweep([]);
+  bids.sweep([b.scriptOf()]);
+  assert.deepEqual(bids.all().map((r) => r.script), [b.scriptOf()]);
+  bids.sweep([]);
+  assert.deepEqual(bids.all().map((r) => r.script), [b.scriptOf()]);
+  bids.sweep([]);
+  assert.deepEqual(bids.all(), []);
+});
+
+test("a failed bid read leaves the watch and its previous miss in place", async (t) => {
+  const { bids, register } = registrar(t);
+  const b = await buyer(1);
+  assert.equal((await register(b.text)).status, 200);
+  bids.sweep([]);
+  bids.sweep(undefined);
+  assert.deepEqual(bids.all().map((r) => r.script), [b.scriptOf()]);
+  bids.sweep([]);
+  assert.deepEqual(bids.all(), []);
+});
+
+test("at the bid watch limit two complete misses make room for a new paid bid", async (t) => {
+  const { db, bids, register } = registrar(t);
+  const b = await buyer(1);
+  const newcomer = await buyer(2);
+  assert.equal((await register(b.text)).status, 200);
+  db.prepare(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < 9999)
+    INSERT INTO bids SELECT printf('%064x', i), ?, '50000', '1900000000', '', '', '', ? FROM seq`).run(String(serial), Date.now());
+  const missing = b.scriptOf();
+  const present = bids.all().map((r) => r.script).filter((script) => script !== missing);
+  bids.sweep(present);
+  assert.deepEqual(await register(newcomer.text), { status: 503, body: { error: "every bid watch is taken" } });
+  bids.sweep(present);
+  assert.equal((await register(newcomer.text)).status, 200);
+  const watched = bids.all().map((r) => r.script);
+  assert.deepEqual(watched, [...present, newcomer.scriptOf()]);
 });

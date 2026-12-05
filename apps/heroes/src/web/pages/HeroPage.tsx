@@ -118,10 +118,14 @@ function NotInRoster({ serial }: { serial: bigint }) {
   );
 }
 
-export function HeroPage({ serial }: { serial: bigint }) {
+export function HeroPage({ serial, closeListing }: { serial: bigint; closeListing?: boolean }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const hero = snap.heroes.find((h) => h.serial === serial);
+  const ready = hero !== undefined && !isEgg(hero);
+  useEffect(() => {
+    if (closeListing && ready) document.getElementById("revoke-title")?.scrollIntoView();
+  }, [closeListing, ready, serial]);
   if (!hero) {
     if (snap.loaded) return <NotInRoster serial={serial} />;
     return <section className="card"><h1>Hero {serialLabel(serial)}</h1><p className="status-line"><span className="dot wait" />Reading the ledger…</p></section>;

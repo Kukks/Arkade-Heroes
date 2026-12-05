@@ -26,6 +26,7 @@ export function Play() {
     { name: "Summon", href: "#/summon", stake: "costs sats", what: game.cost === undefined ? NO_LANE : `${sats(game.cost)} for an egg that hatches from a public drand round about half a minute later.` },
     { name: "Graveyard", href: "#/graveyard", stake: "free", what: "Heroes that died or retired, each checked against the ledger." },
     { name: "Forge", href: "#/forge", stake: "costs TROPHY", what: forgeWhat(game.world) },
+    { name: "Market", href: "#/market", stake: "costs sats", what: "List a hero, place a bid, or trade items with other players." },
   ];
   return (
     <>

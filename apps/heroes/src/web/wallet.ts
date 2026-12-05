@@ -1,6 +1,6 @@
 import { hex } from "@scure/base";
 import {
-  ArkAddress, EsploraProvider, IndexedDBContractRepository, IndexedDBWalletRepository, MnemonicIdentity,
+  ArkAddress, ESPLORA_URL, EsploraProvider, IndexedDBContractRepository, IndexedDBWalletRepository, MnemonicIdentity,
   RestArkProvider, RestExecutorProvider, RestIndexerProvider, Wallet, getNetwork, type NetworkName,
 } from "@arkade-os/sdk";
 import { generateMnemonic, validateMnemonic } from "@scure/bip39";
@@ -31,6 +31,10 @@ export type PinnedExecutor = { readonly url: string } | { readonly fault: string
 export const MAX_FEE = 0;
 
 const PHRASE = "heroes.phrase";
+const MUTINYNET_EXPLORER = "https://explorer.mutinynet.arkade.sh";
+
+export const arkadeExplorer = (url: string | undefined): string | undefined =>
+  url?.trim().replace(/\/$/, "") === MUTINYNET_EXPLORER ? MUTINYNET_EXPLORER : undefined;
 
 export const newPhrase = () => generateMnemonic(wordlist);
 export const isPhrase = (p: string) => validateMnemonic(normalPhrase(p), wordlist);
@@ -54,7 +58,7 @@ export async function openPlayer(
     identity: MnemonicIdentity.fromMnemonic(normalPhrase(phrase), { isMainnet: o.mainnet }),
     operatorProvider: new RestArkProvider(o.operator),
     indexerProvider: new RestIndexerProvider(o.operator),
-    onchainProvider: new EsploraProvider(o.explorer),
+    onchainProvider: new EsploraProvider(arkadeExplorer(o.explorer) ? ESPLORA_URL.mutinynet : o.explorer),
     storage: { walletRepository: new IndexedDBWalletRepository(), contractRepository: new IndexedDBContractRepository() },
     // The SDK's three-day default exceeds a coin's whole lifetime on some operators, which would renew every coin on arrival.
     settlement: { vtxoThreshold: o.renewWindow, boardingUtxoSweep: false },
@@ -106,9 +110,10 @@ export const destinationOf = async (worldId: Uint8Array, p: Player): Promise<Des
 export const addressOf = (world: Pick<World, "manifest">, program: Uint8Array): string =>
   new ArkAddress(hex.decode(world.manifest.signer).slice(1), program, getNetwork(world.manifest.network as NetworkName).hrp).encode();
 
-/** Lightning shows only when the build pins a solver, its URL and its signed card. */
 export const pinnedSolver = (env: Readonly<Record<string, string | undefined>>): PinnedSolver | undefined =>
   env.VITE_SOLVER && env.VITE_SOLVER_CARD ? { url: env.VITE_SOLVER, card: JSON.parse(env.VITE_SOLVER_CARD) as SolverCard } : undefined;
+
+export const lightningEnabled = (network: string, solver: PinnedSolver | undefined): boolean => solver !== undefined || network !== "regtest";
 
 /** Renewal while the page is closed needs the build to pin an executor's base URL; a value that is not one makes it unavailable. */
 export function pinnedExecutor(env: Readonly<Record<string, string | undefined>>): PinnedExecutor | undefined {

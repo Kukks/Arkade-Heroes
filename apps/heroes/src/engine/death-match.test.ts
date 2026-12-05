@@ -4,8 +4,7 @@ import { hex } from "@scure/base";
 import { Sheet, State, decode } from "@arkade/packet-state";
 import fixture from "../../test/vm/testdata/death-match.json" with { type: "json" };
 import { absorbBounded } from "./breed.ts";
-import { resolveDeathMatch } from "./death-match.ts";
-import { ROUND_CAP } from "./duel.ts";
+import { DEATH_MATCH_ROUND_CAP, resolveDeathMatch } from "./death-match.ts";
 import { LOCI, hidden } from "./genome.ts";
 
 const sig = hex.decode(fixture.signature);
@@ -31,7 +30,7 @@ for (const [kind, b] of Object.entries(fixture.burials)) {
     assert.equal(r.inBand, true);
     assert.equal(r.fight.over, kind.startsWith("knockout"));
     assert.equal(r.fight.rounds, b.rounds);
-    assert.ok(r.fight.over ? b.rounds <= ROUND_CAP : b.rounds === ROUND_CAP);
+    assert.ok(r.fight.over ? b.rounds <= DEATH_MATCH_ROUND_CAP : b.rounds === DEATH_MATCH_ROUND_CAP);
     assert.equal(r.winner, b.winner);
     assert.equal(r.dies, 1 - b.winner);
     const winner = genomes[b.winner]!, dead = genomes[1 - b.winner]!;

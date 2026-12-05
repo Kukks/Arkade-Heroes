@@ -1,13 +1,20 @@
 import { hex } from "@scure/base";
 import { EmulatorPacket, Extension, ExtensionNotFoundError, arkade, type ExtensionPacket, type Transaction } from "@arkade-os/sdk";
-import { Mode, Sheet, State, decode } from "@arkade/packet-state";
-import { ROUND_CAP } from "../engine/duel.ts";
-import { block, fight, levelOf } from "../engine/fight.ts";
+import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
+import { GEAR, block, encodeBlock, equip, fight, levelOf } from "../engine/fight.ts";
+import { fightRoundCap } from "./duel.ts";
 import { coin, coinsAt, held, packetsOf, readHero, unitsAt, virtualTx, type Coin, type Hero } from "./ledger.ts";
 import { HUNT_ROUNDS } from "./wilds.ts";
-import { functionHash, type Contract, type World } from "./world.ts";
+import { derivedModules, functionHash, servedKind, type Contract, type ModuleKind, type World } from "./world.ts";
 
-export interface Fighter { readonly genome: Uint8Array; readonly level: number }
+/** `item` is the kind the module applied, 0 or absent for none. */
+export interface Fighter { readonly genome: Uint8Array; readonly level: number; readonly item?: number }
+
+/** The item whose equipped block `record`, a raw stage record, holds over `side`'s bare one; 0 for none. */
+export const itemIn = (side: Fighter, record: Uint8Array): number =>
+  Array.from({ length: GEAR.length + 1 }, (_, k) => k).find((k) => hex.encode(encodeBlock(equip(block(side.genome, side.level), k))) === hex.encode(record.subarray(10, 35))) ?? 0;
+
+const armed = (f: Fighter) => equip(block(f.genome, f.level), f.item ?? 0);
 
 /** What a replay link names: side `a` is the challenger, or the hunter facing the wild side. */
 export interface Fought {
@@ -48,12 +55,16 @@ export const HISTORY_READS = 30;
 
 type Lead = "hunt" | "duel.run" | "duel.concede" | "duel.forfeit" | "deathMatch.bury" | "deathMatch.forfeit" | "retire" | "breed" | "abort";
 
+const LEADS: Readonly<Record<ModuleKind, readonly (readonly [string, Lead])[]>> = {
+  wilds: [["hunt", "hunt"]],
+  duel: [["run", "duel.run"], ["concede", "duel.concede"], ["forfeit", "duel.forfeit"]],
+  deathMatch: [["bury", "deathMatch.bury"], ["forfeit", "deathMatch.forfeit"]],
+};
+
 function leads(world: World, serial: bigint): Map<string, Lead> {
   const m = new Map<string, Lead>();
   const add = (c: Contract, fn: string, lead: Lead) => m.set(hex.encode(functionHash(c, fn)), lead);
-  add(world.wilds, "hunt", "hunt");
-  for (const fn of ["run", "concede", "forfeit"] as const) add(world.duel, fn, `duel.${fn}`);
-  for (const fn of ["bury", "forfeit"] as const) add(world.deathMatch, fn, `deathMatch.${fn}`);
+  for (const e of derivedModules(world)) for (const [fn, lead] of LEADS[e.kind]) add(e.contract, fn, lead);
   for (const fn of ["retire", "breed", "abort"] as const) add(world.hero(serial), fn, fn);
   return m;
 }
@@ -80,25 +91,37 @@ async function coinsOf(world: World, serial: bigint): Promise<Coin[]> {
 const ends = (coins: readonly Coin[]) => coins.filter((c) => c.isSpent && c.arkTxId !== "" && !coins.some((x) => x.txid === c.arkTxId));
 
 const outputs = (tx: Transaction) => Array.from({ length: tx.outputsLength }, (_, v) => v);
-const fighter = (h: Pick<Hero, "sheet" | "state">): Fighter => ({ genome: h.sheet.genome as Uint8Array, level: levelOf(h.state.xp as bigint) });
+/** With `roll`, its raw stage record, the fighter carries the item the module applied. */
+function fighter(h: Pick<Hero, "sheet" | "state">, roll?: Uint8Array): Fighter {
+  const f = { genome: h.sheet.genome as Uint8Array, level: levelOf(h.state.xp as bigint) };
+  return roll ? { ...f, item: itemIn(f, roll) } : f;
+}
 
-function recordsIn(pk: Record<number, Uint8Array>, serial: bigint): Pick<Hero, "sheet" | "state"> {
-  const sheets = pk[Sheet.type] ?? new Uint8Array(0), states = pk[State.type] ?? new Uint8Array(0);
+function recordsIn(pk: Record<number, Uint8Array>, serial: bigint): Pick<Hero, "sheet" | "state"> & { readonly roll: Uint8Array } {
+  const sheets = pk[Sheet.type] ?? new Uint8Array(0), states = pk[State.type] ?? new Uint8Array(0), rolls = pk[Roll.type] ?? new Uint8Array(0);
   for (let slot = 0; (slot + 1) * Sheet.size <= sheets.length; slot++) {
     const sheet = decode(Sheet, sheets.subarray(slot * Sheet.size, (slot + 1) * Sheet.size));
-    if (sheet.serial === serial) return { sheet, state: decode(State, states.subarray(slot * State.size, (slot + 1) * State.size)) };
+    if (sheet.serial === serial) {
+      return { sheet, state: decode(State, states.subarray(slot * State.size, (slot + 1) * State.size)), roll: rolls.subarray(slot * Roll.size, (slot + 1) * Roll.size) };
+    }
   }
   throw new Error(`no records for hero ${serial}`);
 }
 
-/** The duel or death match `h`'s coin is in, from the records beside it once revealed. */
-async function sessionFight(world: World, h: Hero): Promise<Fought | undefined> {
+/** The duel or death match `h`'s coin is in, from the records beside it once revealed, each side with the item the module applied. */
+async function sessionFight(world: World, h: Hero, roundCap: number): Promise<Fought | undefined> {
   const data = h.roll?.data as Uint8Array | undefined;
   if (!data || h.roll?.stage === 0n) return undefined;
   const other = recordsIn(await packetsOf(world.manifest.operator, h.coin.txid), h.state.partner as bigint);
   if (hex.encode(other.state.sessionId as Uint8Array) !== hex.encode(h.state.sessionId as Uint8Array)) throw new Error(`hero ${h.serial}'s partner is in another session`);
-  const [a, b] = data[0] === 0 ? [h, other] : [other, h];
-  return { seed: data.slice(32, 64), a: fighter(a), b: fighter(b), rounds: ROUND_CAP };
+  const mine = fighter(h, encode(Roll, h.roll!)), theirs = fighter(other, other.roll);
+  const [a, b] = data[0] === 0 ? [mine, theirs] : [theirs, mine];
+  return { seed: data.slice(32, 64), a, b, rounds: roundCap };
+}
+
+function byFight(fought: Fought | undefined, challenger: boolean, roundCap: number): boolean | undefined {
+  const b = fought?.b;
+  if (fought && b && "genome" in b) return fight(fought.seed, armed(fought.a), armed(b), roundCap).winner === (challenger ? 0 : 1);
 }
 
 export async function fateOf(world: World, serial: bigint): Promise<Fate | undefined> {
@@ -126,15 +149,15 @@ export async function fateOf(world: World, serial: bigint): Promise<Fate | undef
   if (!outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === by && hex.encode(tx.getOutput(v).script!) === hex.encode(world.heroScript(by)))) {
     throw new Error(`${txid} does not keep hero ${by}, the partner in hero ${serial}'s records`);
   }
-  const fought = await sessionFight(world, last);
+  const fought = await sessionFight(world, last, fightRoundCap(world, last.state.sessionModule as Uint8Array));
   if (!fought) throw new Error(`hero ${serial} was buried before its fight was revealed`);
   return { kind: "buried", txid, at, last, by, fight: fought };
 }
 
 function sessionOf(world: World, h: Hero): Session | undefined {
   if (((h.state.sessionFlags as bigint) & 1n) === 1n) return "deathMatch";
-  const m = hex.encode(h.state.sessionModule as Uint8Array);
-  return m === hex.encode(world.wilds.pkScript.subarray(2)) ? "hunt" : m === hex.encode(world.duel.pkScript.subarray(2)) ? "duel" : undefined;
+  const kind = servedKind(world, h.state.sessionModule as Uint8Array);
+  return kind === "wilds" ? "hunt" : kind === "duel" ? "duel" : undefined;
 }
 
 /** What the step from `before` to `after` ended, if anything. */
@@ -153,12 +176,11 @@ async function outingOf(world: World, lead: Lead | undefined, tx: Transaction, b
   const stake = BigInt(before.coin.value) - (before.state.valueFloor as bigint);
   const paid = BigInt(before.coin.value) - BigInt(after.coin.value);
   const challenger = (before.roll?.data as Uint8Array | undefined)?.[0] === 0;
-  const fought = await sessionFight(world, before);
+  const roundCap = fightRoundCap(world, before.state.sessionModule as Uint8Array);
+  const fought = await sessionFight(world, before, roundCap);
   const how = lead.endsWith(".forfeit") ? "forfeit" : lead === "duel.concede" ? "concession" : "fight";
   // With no stake nothing moves, so the fight, or a forfeit's rule that the challenger wins, says who won.
-  const b = fought?.b;
-  const byFight = fought && b && "genome" in b ? fight(fought.seed, block(fought.a.genome, fought.a.level), block(b.genome, b.level), ROUND_CAP).winner === (challenger ? 0 : 1) : undefined;
-  const won = lead === "deathMatch.bury" ? true : paid > 0n ? false : stake > 0n ? true : how === "forfeit" ? challenger : how === "fight" ? byFight : undefined;
+  const won = lead === "deathMatch.bury" ? true : paid > 0n ? false : stake > 0n ? true : how === "forfeit" ? challenger : how === "fight" ? byFight(fought, challenger, roundCap) : undefined;
   return { kind: lead.startsWith("deathMatch") ? "deathMatch" : "duel", against: before.state.partner as bigint, stake, how, won, fight: fought };
 }
 

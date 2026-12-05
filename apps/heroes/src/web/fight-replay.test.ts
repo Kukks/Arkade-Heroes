@@ -1,10 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hex } from "@scure/base";
-import { ROUND_CAP } from "../engine/duel.ts";
 import { GEAR, K, block, equip, levelOf } from "../engine/fight.ts";
 import vectors from "../engine/fight-vectors.json" with { type: "json" };
-import { fightPath, parseFightLink, practicePath, type FightLink } from "./fight-link.ts";
+import { MAX_ROUNDS, fightPath, parseFightLink, practicePath, type FightLink } from "./fight-link.ts";
 import { PACE, outcome, replay, verdict, type Kind } from "./fight-replay.ts";
 
 const SEED = "fcaf9c836c88fcf20e6bf083a8a0fed475832d086ca319ff2ecda5a1a640b6cd";
@@ -17,9 +16,9 @@ test("a fight link round-trips through its canonical text", () => {
   const links: FightLink[] = [
     { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54 }, b: { genome: hex.decode(OTHER), level: 76 }, rounds: 4 },
     { seed: hex.decode(OTHER), a: { genome: hex.decode(GENOME), level: 0 }, b: { element: 7, depth: 40 }, rounds: 12 },
-    { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54 }, b: { genome: hex.decode(OTHER), level: 76 }, rounds: ROUND_CAP },
+    { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54 }, b: { genome: hex.decode(OTHER), level: 76 }, rounds: MAX_ROUNDS },
     { seed: hex.decode(SEED), a: { genome: hex.decode(OTHER), level: K.LEVEL_CAP }, b: { element: 0, depth: 0 }, rounds: 1 },
-    { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54, item: 3 }, b: { genome: hex.decode(OTHER), level: 76, item: GEAR.length }, rounds: ROUND_CAP },
+    { seed: hex.decode(SEED), a: { genome: hex.decode(GENOME), level: 54, item: 3 }, b: { genome: hex.decode(OTHER), level: 76, item: GEAR.length }, rounds: MAX_ROUNDS },
   ];
   for (const link of links) {
     const text = fightPath(link);
@@ -44,7 +43,7 @@ test("a malformed fight link names the field that is wrong", () => {
     [query({ ...good, b: "wild.1.41" }), "b"],
     [query({ ...good, b: "wild.1" }), "b"],
     [query({ ...good, rounds: "0" }), "rounds"],
-    [query({ ...good, rounds: String(ROUND_CAP + 1) }), "rounds"],
+    [query({ ...good, rounds: String(MAX_ROUNDS + 1) }), "rounds"],
     [query({ ...good, rounds: "4.5" }), "rounds"],
     [query({ ...good, rounds: " 4" }), "rounds"],
     [query({ ...good, rounds: "1e1" }), "rounds"],

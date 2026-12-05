@@ -6,9 +6,12 @@ import { base64, hex } from "@scure/base";
 import { CSVMultisigTapscript, EmulatorPacket, Extension, Transaction, asset } from "@arkade-os/sdk";
 import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
 import fixture from "../../test/vm/testdata/death-match.json" with { type: "json" };
-import { block, fight } from "../engine/fight.ts";
+import duel from "../../test/vm/testdata/duel.json" with { type: "json" };
+import { FIRST_DUEL_ROUND_CAP } from "../engine/duel.ts";
+import { block, fight, levelOf } from "../engine/fight.ts";
 import { p2tr } from "./address.ts";
-import { HISTORY_READS, fateOf, historyOf } from "./graves.ts";
+import { ran, type Pair } from "./duel.ts";
+import { HISTORY_READS, fateOf, historyOf, type History } from "./graves.ts";
 import { BASE, eggSheet, eggState } from "./kernel.ts";
 import { unitsAt } from "./ledger.ts";
 import { instantiate, type Contract, type Deps } from "./world.ts";
@@ -25,13 +28,14 @@ const deps: Deps = {
 const world = await instantiate({
   network: "regtest", operator: "http://graves", signer: "02" + hex.encode(key), genesis: "41".repeat(32), publisher: hex.encode(key),
   renewWindow: 43_200, lanes: [{ id: 3n, seqSupply: 1000n, treasury: hex.encode(key), price: 10_000n, script: "", breedPrice: 2_000n }],
-  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400 }, deathMatch: { poolWindow: 68_400 },
+  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400, roundCap: FIRST_DUEL_ROUND_CAP }, deathMatch: { poolWindow: 68_400 },
 }, deps);
 
 const NOW = Math.floor(Date.now() / 1000), DIED = NOW - 600;
 const owner = new Uint8Array(32).fill(7);
 const packet = (type: number, bytes: Uint8Array) => ({ type: () => type, serialize: () => bytes });
 const raw = (xs: readonly string[]) => xs.map((x) => hex.decode(x));
+const sessionStates = (xs: readonly string[], contract: Contract) => raw(xs).map((state) => encode(State, { ...decode(State, state), sessionModule: contract.pkScript.slice(2) }));
 let inputs = 0;
 
 interface Out { readonly script: Uint8Array; readonly units?: bigint; readonly amount?: bigint }
@@ -142,7 +146,7 @@ test("a buried hero's survivor is the partner its records name and the burial ke
   for (const [kind, b] of Object.entries(fixture.burials)) {
     const winner = serials[b.winner]!, loser = serials[1 - b.winner]!;
     const kept = (s: bigint) => ({ script: world.heroScript(s), units: s, amount: value });
-    const decided = txOf([pool, ...serials.map(kept)], { [Sheet.type]: sheets, [State.type]: raw(b.states), [Roll.type]: raw(b.decided) }, [world.deathMatch, "run"]);
+    const decided = txOf([pool, ...serials.map(kept)], { [Sheet.type]: sheets, [State.type]: sessionStates(b.states, world.deathMatch), [Roll.type]: raw(b.decided) }, [world.deathMatch, "run"]);
     const bury = txOf([pool, ...serials.map((s) => (s === winner ? kept(s) : { script: p2tr(owner), amount: value - BigInt(b.stake) }))],
       { [Sheet.type]: [sheets[b.winner]!], [State.type]: raw([b.cleared[b.winner]!]) }, [world.deathMatch, "bury"]);
     serve(t, [{ tx: decided, vout: 1, spentBy: bury }, { tx: decided, vout: 2, spentBy: bury }, { tx: bury, createdAt: DIED }, { tx: bury, vout: 1 + b.winner }]);
@@ -159,6 +163,24 @@ test("a buried hero's survivor is the partner its records name and the burial ke
     serve(t, [{ tx: decided, vout: 2 - b.winner, spentBy: other }]);
     await assert.rejects(fateOf(world, loser), /does not keep hero/, kind);
   }
+});
+
+test("a zero-stake duel the acceptor's held Swift Boots decided is won by the side the module's run settles for, and its replay arms that item", async (t) => {
+  const b = duel.gear.boots, sheets = raw(duel.heroes.map((h) => h.sheet)), records = raw(b.revealed) as [Uint8Array, Uint8Array];
+  const pair = sheets.map((s, slot) => ({ serial: decode(Sheet, s).serial, slot, sheet: decode(Sheet, s), state: decode(State, hex.decode(b.states[slot]!)) })) as unknown as Pair;
+  let o = ran(pair, records, duel.roundCap);
+  while (!o.over) o = ran(pair, o.next.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array], duel.roundCap);
+  const bare = pair.map((h) => block(h.sheet.genome as Uint8Array, levelOf(h.state.xp as bigint)));
+  assert.notEqual(fight(records[0].subarray(41, 73), bare[0]!, bare[1]!, duel.roundCap).winner, o.winner, "fought bare, the other side wins");
+  // At its value floor a coin stakes nothing, so only the fight can say who won.
+  const floor = pair[0].state.valueFloor as bigint, pool = { script: world.duel.pkScript };
+  const kept = (h: Pair[number]) => ({ script: world.heroScript(h.serial), units: h.serial, amount: floor });
+  const revealed = txOf([pool, ...pair.map(kept)], { [Sheet.type]: sheets, [State.type]: sessionStates(b.states, world.duel), [Roll.type]: records }, [world.duel, "reveal"]);
+  const settled = txOf([pool, ...pair.map(kept)], { [Sheet.type]: sheets, [State.type]: raw(b.cleared) }, [world.duel, "run"]);
+  serve(t, [{ tx: revealed, vout: 1, spentBy: settled }, { tx: revealed, vout: 2, spentBy: settled }, { tx: settled, vout: 1 }, { tx: settled, vout: 2 }]);
+  const told = (h: History) => h.outings.map((x) => x.kind === "duel" && [x.how, x.stake, x.won, x.fight && "genome" in x.fight.b && [x.fight.a.item, x.fight.b.item]]);
+  const histories = await Promise.all(pair.map((h) => historyOf(world, h.serial)));
+  assert.deepEqual(histories.map(told), [[["fight", 0n, o.winner === 0, [0, 3]]], [["fight", 0n, o.winner === 1, [0, 3]]]], "challenger, then acceptor");
 });
 
 function hunts(serial: bigint, n: number): Row[] {

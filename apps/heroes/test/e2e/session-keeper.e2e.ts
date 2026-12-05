@@ -142,7 +142,7 @@ test("a staked duel left alone is driven by the server through reveal and run, t
   const [challenger, acceptor] = [pair[c], pair[1 - c]!];
   const want = resolveDuel(
     { genome: challenger.sheet.genome as Uint8Array, xp: challenger.state.xp as bigint, terms: D.duelTerms(FULL.low, FULL.high), sessionId: challenger.state.sessionId as Uint8Array },
-    { genome: acceptor.sheet.genome as Uint8Array, xp: acceptor.state.xp as bigint }, await D.beaconAt(duelRound(challenger.state.sessionStart as bigint)));
+    { genome: acceptor.sheet.genome as Uint8Array, xp: acceptor.state.xp as bigint }, await D.beaconAt(duelRound(challenger.state.sessionStart as bigint)), world.manifest.duel.roundCap);
   const winner = want.winner === 0 ? challenger : acceptor;
   const steps: Stepped[] = [];
   for (let next = from, over = false; !over;) {
@@ -150,7 +150,7 @@ test("a staked duel left alone is driven by the server through reveal and run, t
     steps.push(step);
     next = n;
     over = (await readHero(world, await coin(url, step.arkTxid, 1))).state.mode === Mode.IDLE;
-    assert.ok(steps.length <= 1 + D.ROUND_CAP / D.RUN_ROUNDS, `${steps.length} steps`);
+    assert.ok(steps.length <= 1 + world.manifest.duel.roundCap / D.RUN_ROUNDS, `${steps.length} steps`);
   }
   record("duel", { steps, rounds: want.fight.rounds, winner: winner.serial });
   assert.deepEqual(steps.map((s) => s.fn), ["reveal", ...Array<string>(Math.ceil(want.fight.rounds / D.RUN_ROUNDS)).fill("run")]);

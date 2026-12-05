@@ -7,19 +7,22 @@ import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
+import { listing } from "../../test/listing.ts";
 import { resolveDuel } from "../engine/duel.ts";
 import { encodeBlock } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import * as DM from "../world/death-match.ts";
 import { MIN_LENGTH, duelTerms, orderDuel, ran, type Pair } from "../world/duel.ts";
 import { kindId } from "../world/forge.ts";
+import { CATALOG } from "../world/genesis.ts";
 import * as K from "../world/kernel.ts";
 import type { Coin, Hero } from "../world/ledger.ts";
 import { postedOf } from "../world/orders.ts";
 import { MARGIN } from "../world/sessions.ts";
 import type { World } from "../world/world.ts";
 import {
-  GRACE, RENEW_FIRST, challenge, concession, decided, entryRefusal, freedNow, itemsOf, liveOf, openUntil, postRefusal, ratingOf, rememberDuel, replayOf, settledOf,
+  GRACE, ITEM_GONE, RENEW_FIRST, challenge, concession, decided, declaredOf, entryRefusal, freedNow, itemLine, itemsOf, liveOf, openUntil, postRefusal, ratingOf, rememberDuel,
+  replayOf, settledOf,
 } from "./duels.ts";
 import { parseFightLink, type FightLink } from "./fight-link.ts";
 import { replay } from "./fight-replay.ts";
@@ -27,11 +30,11 @@ import { replay } from "./fight-replay.ts";
 const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/duel.json", import.meta.url), "utf8"));
 const dm = JSON.parse(readFileSync(new URL("../../test/vm/testdata/death-match.json", import.meta.url), "utf8"));
 const OP = "http://operator.test";
-const world = {
+const world = listing({
   worldId: hex.decode(f.worldId), duel: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(f.module)) },
   deathMatch: { pkScript: new Uint8Array(34).fill(4) }, wilds: { pkScript: new Uint8Array(34).fill(5) }, manifest: { renewWindow: f.renewWindow, operator: OP },
   assets: { hero: "hero" }, hero: () => ({}), heroScript: (serial: bigint) => Uint8Array.of(Number(serial & 0xffn)),
-} as unknown as World;
+});
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
 });
@@ -59,11 +62,11 @@ function beacon(t: TestContext, signature: string = f.friendly.signature) {
 }
 
 const staked = pairOf(f.staked);
-const seen = { heroes: staked, rolls: f.staked.rolls.map((r: string) => hex.decode(r)), stock: [], pool: [coin({ expiresAt: deadline + f.renewWindow })] };
+const seen = { heroes: staked, rolls: f.staked.rolls.map((r: string) => hex.decode(r)), stock: [], pool: [coin({ script: hex.encode(world.duel.pkScript), expiresAt: deadline + f.renewWindow })] };
 const step = { fn: "beacon", round } as const;
 const beaconLoser = (p: Pair) => {
   const w = resolveDuel({ genome: p[0].sheet.genome as Uint8Array, xp: p[0].state.xp as bigint, terms: duelTerms(0, 0xffff_ffff), sessionId: p[0].state.sessionId as Uint8Array },
-    { genome: p[1].sheet.genome as Uint8Array, xp: p[1].state.xp as bigint }, sig).winner;
+    { genome: p[1].sheet.genome as Uint8Array, xp: p[1].state.xp as bigint }, sig, f.roundCap).winner;
   return w === 0 ? 1 : 0;
 };
 const loser = beaconLoser(staked);
@@ -146,11 +149,11 @@ test("a settled duel reads conceded or fought from the records before its last s
 
 test("the beacon's verdict reads the same once revealed, when the rolls hold the fight where the terms were, and names the ledger's loser", () => {
   const revealed = pairOf({ states: f.friendly.states, rolls: f.friendly.revealed });
-  assert.equal(decided(world, revealed, sig).loser, decided(world, pairOf(f.friendly), sig).loser);
-  for (const k of ["knockout", "cap", "tie"]) assert.equal(decided(world, pairOf(f.runs[k]), sig).loser, f.runs[k].winner === 0 ? 1 : 0, k);
+  assert.equal(decided(world, revealed, sig, f.roundCap).loser, decided(world, pairOf(f.friendly), sig, f.roundCap).loser);
+  for (const k of ["knockout", "cap", "tie"]) assert.equal(decided(world, pairOf(f.runs[k]), sig, f.roundCap).loser, f.runs[k].winner === 0 ? 1 : 0, k);
 });
 
-const gear = { txid: "ee".repeat(32), kinds: [{}, {}, {}, {}] };
+const gear = { txid: "ee".repeat(32), kinds: CATALOG };
 const armed = { ...world, manifest: { ...world.manifest, gear } } as unknown as World;
 /** Kinds `k` declared in the entry rolls and kinds `held` on the coins, [challenger, acceptor]; both fixtures open with the challenger first. */
 const declaring = (p: Pair, k: readonly [number, number], held: readonly (readonly number[])[]): Pair => p.map((h, i) => ({
@@ -158,8 +161,8 @@ const declaring = (p: Pair, k: readonly [number, number], held: readonly (readon
   roll: { ...h.roll!, data: Uint8Array.from(h.roll!.data as Uint8Array, (b, j) => (j === (i === 0 ? 9 : 1) ? k[i]! : b)) },
 })) as unknown as Pair;
 const moduleLoser = (p: Pair, records: readonly string[]) => {
-  let o = ran(p, [hex.decode(records[0]!), hex.decode(records[1]!)]);
-  while (!o.over) o = ran(p, o.next.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array]);
+  let o = ran(p, [hex.decode(records[0]!), hex.decode(records[1]!)], f.roundCap);
+  while (!o.over) o = ran(p, o.next.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array], f.roundCap);
   return o.winner === 0 ? 1 : 0;
 };
 const buriedLoser = (p: Pair, records: readonly string[]) => {
@@ -167,7 +170,7 @@ const buriedLoser = (p: Pair, records: readonly string[]) => {
   for (let s = DM.nextStep(p, rolls); s.fn === "run"; s = DM.nextStep(p, rolls)) rolls = s.next.map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
   return DM.loserOf(p, rolls);
 };
-const replayed = (p: Pair, s: Uint8Array) => replay(parseFightLink(replayOf(armed, p, s).slice(1)) as FightLink).corners.map((c) => hex.encode(encodeBlock(c.block)));
+const replayed = (p: Pair, s: Uint8Array) => replay(parseFightLink(replayOf(armed, p, s, f.roundCap).slice(1)) as FightLink).corners.map((c) => hex.encode(encodeBlock(c.block)));
 
 test("the page's loser and replay are the records the module writes: a declared item counts while its hero holds it, in a duel and a death match", () => {
   const matches = [[f.heroes, f.friendly, f.gear.revealed, f.friendly.signature, moduleLoser], [dm.heroes, dm.reveal, dm.gear.revealed, dm.signature, buriedLoser]] as const;
@@ -180,7 +183,7 @@ test("the page's loser and replay are the records the module writes: a declared 
       const kinds = [mine.length ? 3 : 0, theirs.length ? 4 : 0], blocks = records.map((r: string) => r.slice(20, 70));
       assert.deepEqual([itemsOf(armed, p), itemsOf(armed, after)], [kinds, kinds], `${kinds}: before the reveal, and read back after it`);
       assert.deepEqual([replayed(p, s), replayed(after, s)], [blocks, blocks], `${kinds}`);
-      assert.deepEqual([decided(armed, p, s).loser, decided(armed, after, s).loser], [loserBy(p, records), loserBy(p, records)], `${kinds}`);
+      assert.deepEqual([decided(armed, p, s, f.roundCap).loser, decided(armed, after, s, f.roundCap).loser], [loserBy(p, records), loserBy(p, records)], `${kinds}`);
     }
   }
 });
@@ -189,7 +192,7 @@ test("where the acceptor's held Swift Boots turn a fight its challenger loses ba
   beacon(t);
   const b = f.gear.boots, seenBy = (p: Pair) => ({ ...seen, heroes: p, rolls: p.map((h) => encode(Roll, h.roll!)) });
   const bare = declaring(pairOf(b), [0, 3], [[], []]), shod = declaring(pairOf(b), [0, 3], [[], [3]]);
-  assert.deepEqual([decided(armed, bare, sig).loser, decided(armed, shod, sig).loser, moduleLoser(shod, b.revealed)], [0, 1, 1]);
+  assert.deepEqual([decided(armed, bare, sig, f.roundCap).loser, decided(armed, shod, sig, f.roundCap).loser, moduleLoser(shod, b.revealed)], [0, 1, 1]);
   const { signed, sign } = signs();
   assert.equal(await concession(armed, seenBy(shod), step, drawn + 2, (h) => h === shod[0], sign, () => true), "wait", "the challenger wins");
   const turns = [await concession(armed, seenBy(shod), step, drawn + 2, (h) => h === shod[1], sign, () => true), await concession(armed, seenBy(bare), step, drawn + 2, (h) => h === bare[0], sign, () => true)];
@@ -202,7 +205,15 @@ test("a held item moves the acceptor into the challenger's band as the module ra
   assert.deepEqual(liveOf(armed, out, rollsOf(out), f.t), { kind: "forfeit", rating: f.acceptorRating, ...f.forfeit.band });
   assert.deepEqual(liveOf(armed, lifted, rollsOf(lifted), f.t), { kind: "waiting", round, at: drawn });
   assert.deepEqual([out, lifted].map((p) => settledOf(armed, p, idleAs(p[1], f.value - 500)).how), ["forfeited", "conceded"]);
-  assert.equal(decided(armed, out, sig).loser, 1);
+  assert.equal(decided(armed, out, sig, f.roundCap).loser, 1);
+});
+
+test("the session panel names each side's declared item, held or no longer held once its hero unstashed it, and after the reveal the item the module applied", () => {
+  const lines = (p: Pair) => declaredOf(armed, p).filter((d) => d.kind).map((d) => itemLine(armed, d));
+  assert.deepEqual(lines(declaring(pairOf(f.friendly), [3, 4], [[3], [4]])), ["Swift Boots, held", "Lucky Charm, held"]);
+  assert.deepEqual(lines(declaring(pairOf(f.friendly), [3, 4], [[], [4]])), ["Swift Boots declared, no longer held: fights with none", "Lucky Charm, held"]);
+  assert.deepEqual(lines(declaring(pairOf(f.friendly), [0, 0], [[3], [4]])), [], "holding an item declares none");
+  assert.deepEqual(lines(pairOf({ states: f.friendly.states, rolls: f.gear.revealed["0,4"] })), ["Lucky Charm, held"]);
 });
 
 const ownerPriv = (n: number) => sha256(Uint8Array.of(0x6b, n));
@@ -238,6 +249,13 @@ test("a challenge the page will not post says why: the stake, the length, the ra
   assert.equal(await refused({ low: 9, high: 8 }), "The lowest rating is above the highest.");
   assert.equal(await refused({}, { ...hero, coin: { ...hero.coin, value: 430 } }), "This hero's purse holds 100 sat, less than the 500 sat stake. Deposit into its purse first.");
   assert.equal(await refused({}, { ...hero, coin: { ...hero.coin, expiresAt: Number(now) + f.renewWindow - 1 } }), RENEW_FIRST);
+});
+
+test("a challenge declaring an item its hero no longer holds is refused in a sentence, and one its hero holds posts", async () => {
+  const now = 1_850_000_000n, hero = idleHero(1n, 5_330n, now);
+  const terms = { stake: 500n, length: MIN_LENGTH, low: 0, high: 0xffff_ffff, expiry: now + 600n, item: 3 };
+  assert.equal(await postRefusal(armed, hero, terms, now), ITEM_GONE);
+  assert.equal(await postRefusal(armed, { ...hero, coin: { ...hero.coin, assets: [{ assetId: kindId(gear, 3), amount: "1" }] } }, terms, now), undefined);
 });
 
 test("a challenge stays open a day, or only until the latest start its hero's coin allows, so a fresh hero can post one", async () => {

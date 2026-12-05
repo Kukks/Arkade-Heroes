@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
-import { DUEL_LEAD, ROUND_CAP, rating, resolveDuel } from "../../src/engine/duel.ts";
+import { DUEL_LEAD, FIRST_DUEL_ROUND_CAP, rating, resolveDuel } from "../../src/engine/duel.ts";
 import { block, encodeBlock, equip, levelOf } from "../../src/engine/fight.ts";
 import { Locus } from "../../src/engine/genome.ts";
 import * as D from "../../src/world/duel.ts";
@@ -47,11 +47,11 @@ const KINDS = ["continues", "knockout", "cap", "tie"] as const;
 const sid = (nonce: bigint) => K.sessionId(C, nonce);
 
 function kindsOf(genomes: { c: Uint8Array; a: Uint8Array }, nonce: bigint): Kind[] {
-  const r = resolveDuel({ genome: genomes.c, xp: idle.c.xp, terms: D.duelTerms(FULL.low, FULL.high), sessionId: sid(nonce) }, { genome: genomes.a, xp: idle.a.xp }, sig);
+  const r = resolveDuel({ genome: genomes.c, xp: idle.c.xp, terms: D.duelTerms(FULL.low, FULL.high), sessionId: sid(nonce) }, { genome: genomes.a, xp: idle.a.xp }, sig, FIRST_DUEL_ROUND_CAP);
   const [sa, sb] = r.fight.state;
   const end: Kind = r.fight.over ? "knockout" : sa.hp * r.b.hp === sb.hp * r.a.hp ? "tie" : "cap";
   // A knockout before the cap's step, so only the knockout settles it; a cap the acceptor wins, so the decision picks it.
-  const wanted = end === "knockout" ? r.fight.rounds <= ROUND_CAP - D.RUN_ROUNDS : end === "tie" || r.winner === 1;
+  const wanted = end === "knockout" ? r.fight.rounds <= FIRST_DUEL_ROUND_CAP - D.RUN_ROUNDS : end === "tie" || r.winner === 1;
   return [...(r.fight.rounds > D.RUN_ROUNDS ? ["continues" as const] : []), ...(wanted ? [end] : [])];
 }
 
@@ -110,11 +110,11 @@ export function geared(pair: D.Pair, sig: Uint8Array, kinds: readonly [number, n
 export const GEARED = [[3, 0], [0, 4], [3, 4]] as const;
 
 /** The step a run row starts from: the first for `continues`, the settling one otherwise. */
-function runRow(kind: Kind, nonce: bigint, kinds: readonly [number, number] = [0, 0]) {
+function runRow(kind: Kind, nonce: bigint, roundCap: number, kinds: readonly [number, number] = [0, 0]) {
   const s = session(nonce, STAKE, FULL);
   let rolls = enc(D.revealed(s.pair, sig, kinds));
   for (let stage = 1; ; stage++) {
-    const o = D.ran(s.pair, rolls);
+    const o = D.ran(s.pair, rolls, roundCap);
     if (kind === "continues" || o.over) {
       return { kind, ...s.json, stage, rolls: rolls.map(hex), ...(o.over ? { winner: o.winner } : { next: enc(o.next).map(hex) }) };
     }
@@ -122,9 +122,9 @@ function runRow(kind: Kind, nonce: bigint, kinds: readonly [number, number] = [0
   }
 }
 
-const loserOf = (pair: D.Pair, kinds: readonly [number, number]) => {
-  let o = D.ran(pair, enc(D.revealed(pair, sig, kinds)));
-  while (!o.over) o = D.ran(pair, enc(o.next));
+const loserOf = (pair: D.Pair, kinds: readonly [number, number], roundCap: number) => {
+  let o = D.ran(pair, enc(D.revealed(pair, sig, kinds)), roundCap);
+  while (!o.over) o = D.ran(pair, enc(o.next), roundCap);
   return o.winner === 0 ? "acceptor" : "challenger";
 };
 
@@ -132,7 +132,7 @@ const loserOf = (pair: D.Pair, kinds: readonly [number, number]) => {
 function bootsSession() {
   for (let nonce = 4n; nonce < 4_004n; nonce++) {
     const s = session(nonce, STAKE, FULL);
-    if (loserOf(s.pair, [0, 0]) === "challenger" && loserOf(s.pair, [0, 3]) === "acceptor") return { ...s.json, revealed: geared(s.pair, sig, [0, 3]) };
+    if (loserOf(s.pair, [0, 0], FIRST_DUEL_ROUND_CAP) === "challenger" && loserOf(s.pair, [0, 3], FIRST_DUEL_ROUND_CAP) === "acceptor") return { ...s.json, revealed: geared(s.pair, sig, [0, 3]) };
   }
   throw new Error("duel fixture: no session where the acceptor's Swift Boots change the loser");
 }
@@ -140,7 +140,7 @@ function bootsSession() {
 const friendly = session(4n, 0n, FULL);
 const fixture = {
   worldId: hex(worldId), module: hex(module), t: Number(t), length: Number(LENGTH), value: Number(VALUE),
-  renewWindow: 43_200, poolWindow: 43_200 + D.MAX_DUEL + 3_600, roundCap: ROUND_CAP, runRounds: D.RUN_ROUNDS,
+  renewWindow: 43_200, poolWindow: 43_200 + D.MAX_DUEL + 3_600, roundCap: FIRST_DUEL_ROUND_CAP, runRounds: D.RUN_ROUNDS,
   heroes: [
     { serial: C.toString(), sheet: hex(encode(Sheet, sheets.c)) },
     { serial: A.toString(), sheet: hex(encode(Sheet, sheets.a)) },
@@ -149,10 +149,11 @@ const fixture = {
   friendly: { ...friendly.json, round: vector.round, signature: vector.signature, revealed: enc(D.revealed(friendly.pair, sig)).map(hex) },
   staked: session(5n, STAKE, FULL).json,
   forfeit: session(6n, STAKE, { low: acceptorRating + 1, high: acceptorRating + 100 }).json,
-  runs: Object.fromEntries(KINDS.map((kind) => [kind, runRow(kind, found.get(kind)!)])),
+  runs: Object.fromEntries(KINDS.map((kind) => [kind, runRow(kind, found.get(kind)!, FIRST_DUEL_ROUND_CAP)])),
+  capFour: runRow("cap", found.get("continues")!, 4),
   gear: {
     revealed: Object.fromEntries(GEARED.map((k) => [k.join(","), geared(friendly.pair, sig, k)])),
-    run: runRow("continues", 4n, GEARED[2]),
+    run: runRow("continues", 4n, FIRST_DUEL_ROUND_CAP, GEARED[2]),
     boots: bootsSession(),
   },
 };

@@ -188,6 +188,6 @@ export async function forgeItem(world: World, f: Forging, identity: Pick<Identit
   return s;
 }
 
-export const renewForge = (world: World, coin: Coin, sign: Signer): Renewal => ({
-  legs: [{ coin, contract: forgeOf(world).forge, fn: "renew", signer: sign }],
+export const renewForge = (contract: Contract, coin: Coin, sign: Signer): Renewal => ({
+  legs: [{ coin, contract, fn: "renew", signer: sign }],
 });

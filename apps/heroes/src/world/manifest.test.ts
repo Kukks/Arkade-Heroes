@@ -4,7 +4,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript } from "@arkade-os/sdk";
 import { BREED_PRICE, planManifest } from "./genesis.ts";
-import { MIN_RENEW_WINDOW, parseManifest, serializeManifest, type GearSection, type Manifest } from "./manifest.ts";
+import { MIN_RENEW_WINDOW, WORLD_WIDE, parseManifest, serializeManifest, type GearSection, type Manifest } from "./manifest.ts";
 import { MAX_HUNT } from "./wilds.ts";
 import { openWorld, type Deps } from "./world.ts";
 
@@ -20,7 +20,7 @@ const m: Manifest = {
     { id: 1n, seqSupply: 18_446_744_073_709_551_615n, treasury: "dd".repeat(32), price: 1n, script: "5120" + "ee".repeat(32), breedPrice: 330n },
   ],
   wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 86_400 },
-  duel: { poolWindow: 68_400 },
+  duel: { poolWindow: 68_400, roundCap: 20 },
   deathMatch: { poolWindow: 68_400 },
 };
 const json = () => JSON.parse(serializeManifest(m));
@@ -86,6 +86,18 @@ test("the manifest requires a Wilds section whose stock window covers the renewa
   assert.throws(() => parseManifest({ ...json(), wilds: { ...m.wilds, trophy: "ab".repeat(32) } }), /manifest.wilds.trophy/);
 });
 
+test("a duel section with roundCap 6 is refused for ending between runs", () => {
+  const j = json();
+  j.duel.roundCap = 6;
+  assert.throws(() => parseManifest(j), /manifest\.duel\.roundCap: expected a positive multiple of 4 of at most 20/);
+});
+
+test("a duel section with roundCap 24 is refused for exceeding the replay ceiling", () => {
+  const j = json();
+  j.duel.roundCap = 24;
+  assert.throws(() => parseManifest(j), /manifest\.duel\.roundCap: expected a positive multiple of 4 of at most 20/);
+});
+
 test("each lane carries a breed price of at least a carrier, committed in its script", async () => {
   const j = json();
   delete j.lanes[0].breedPrice;
@@ -135,4 +147,89 @@ test("a gear section is optional, round-trips, and holds four named kinds priced
     mutate(j.gear);
     assert.throws(() => parseManifest(j), refusal);
   }
+});
+
+const duelHash = "sha256:" + "6e".repeat(32);
+const listed: Manifest = {
+  ...m,
+  modules: [
+    { id: "duel.1", kind: "duel", artifact: "duel", codeHash: duelHash, args: m.duel, script: "5120" + "d1".repeat(32), pool: { coins: 2, sats: 330n }, status: "open" },
+    { id: "duel.2", kind: "duel", artifact: "duel", codeHash: duelHash, args: { poolWindow: 68_400, roundCap: 4 }, script: "5120" + "d2".repeat(32), pool: { coins: 2, sats: 330n }, status: "closing" },
+    { id: "wilds.2", kind: "wilds", artifact: "wilds", codeHash: "sha256:" + "9c".repeat(32), args: { stockWindow: 86_400, trophy: m.wilds.trophy }, script: "5120" + "a2".repeat(32), pool: { coins: 2, sats: 11_550n, trophy: 100n }, status: "closed" },
+  ],
+};
+const listedJson = () => JSON.parse(serializeManifest(listed));
+
+test("a manifest listing modules reads back as written, to the same bytes whatever the key order it was read in", () => {
+  const text = serializeManifest(listed);
+  assert.deepEqual(parseManifest(JSON.parse(text)), listed);
+  const reversed = (o: object) => Object.fromEntries(Object.entries(o).reverse());
+  const j = JSON.parse(text);
+  j.modules = j.modules.map((e: Record<string, object>) => reversed({ ...e, args: reversed(e.args!), pool: reversed(e.pool!) }));
+  assert.equal(serializeManifest(parseManifest(j)), text);
+});
+
+test("an entry whose args name a world-wide field is refused", () => {
+  for (const field of WORLD_WIDE) {
+    const j = listedJson();
+    j.modules[1].args[field] = 1;
+    assert.throws(() => parseManifest(j), new RegExp(String.raw`manifest.modules\[1\].args.${field}: a world-wide field`));
+  }
+});
+
+test("a duplicate id is refused, and so is a second entry at one script", () => {
+  const j = listedJson();
+  j.modules[2] = { ...j.modules[1], script: "5120" + "d3".repeat(32) };
+  assert.throws(() => parseManifest(j), /manifest.modules\[2\].id: duel.2 is listed twice/);
+  const k = listedJson();
+  k.modules[1].script = k.modules[0].script;
+  assert.throws(() => parseManifest(k), /manifest.modules\[1\].script: also the script of duel.1/);
+});
+
+test("a duel entry's roundCap that is not a positive multiple of 4, or is above 20, is refused", () => {
+  const withCap = (roundCap: unknown) => {
+    const j = listedJson();
+    j.modules[1].args.roundCap = roundCap;
+    return parseManifest(j);
+  };
+  for (const roundCap of [0, -4, 2, 6, 18, 24, 4.5, "4", null]) assert.throws(() => withCap(roundCap), /manifest.modules\[1\].args.roundCap: expected a positive multiple of 4 of at most 20/);
+  for (const roundCap of [4, 12, 20]) assert.equal(withCap(roundCap).modules![1]!.args.roundCap, roundCap);
+});
+
+test("a manifest whose section and listed entry of the same id hold different args is refused", () => {
+  const j = listedJson();
+  j.modules[0].args.poolWindow = 68_401;
+  assert.throws(() => parseManifest(j), /manifest.modules\[0\].args: not the manifest.duel section duel.1 is made from/);
+  const k = listedJson();
+  k.duel.poolWindow = 68_401;
+  assert.throws(() => parseManifest(k), /manifest.modules\[0\].args: not the manifest.duel section duel.1 is made from/);
+});
+
+test("each field of a listed entry is checked", () => {
+  const refusals: [(e: Record<string, any>) => void, RegExp][] = [
+    [(e) => (e.colour = "red"), /manifest.modules\[1\]: unknown field colour/],
+    [(e) => delete e.pool, /manifest.modules\[1\]: missing field pool/],
+    [(e) => (e.id = "duel.02"), /manifest.modules\[1\].id: not duel.<n>/],
+    [(e) => (e.id = "wilds.2"), /manifest.modules\[1\].id: not duel.<n>/],
+    [(e) => (e.kind = "duel-match"), /manifest.modules\[1\].kind: not a name of letters and digits/],
+    [(e) => (e.artifact = "../duel"), /manifest.modules\[1\].artifact: not an artifact name/],
+    [(e) => (e.codeHash = "6e".repeat(32)), /manifest.modules\[1\].codeHash: not sha256:/],
+    [(e) => (e.args = []), /manifest.modules\[1\].args: not an object/],
+    [(e) => (e.args.poolWindow = 43_199 + 21_600), /manifest.modules\[1\].args.poolWindow: expected an integer/],
+    [(e) => delete e.args.roundCap, /manifest.modules\[1\].args.roundCap: expected a positive multiple of 4 of at most 20/],
+    [(e) => (e.script = "0020" + "d2".repeat(32)), /manifest.modules\[1\].script: not a taproot output script/],
+    [(e) => (e.script = "5120" + "d2".repeat(31)), /manifest.modules\[1\].script: not 34 bytes/],
+    [(e) => (e.pool.coins = -1), /manifest.modules\[1\].pool.coins: not a count of coins/],
+    [(e) => (e.pool.sats = 330), /manifest.modules\[1\].pool.sats: not a string/],
+    [(e) => (e.status = "retired"), /manifest.modules\[1\].status: not open, closing or closed/],
+  ];
+  for (const [mutate, refusal] of refusals) {
+    const j = listedJson();
+    mutate(j.modules[1]);
+    assert.throws(() => parseManifest(j), refusal);
+  }
+  const j = listedJson();
+  j.modules[2].args.stockWindow = m.renewWindow;
+  assert.throws(() => parseManifest(j), /manifest.modules\[2\].args.stockWindow: expected an integer/);
+  assert.throws(() => parseManifest({ ...listedJson(), modules: {} }), /manifest.modules: not an array/);
 });

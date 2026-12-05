@@ -6,6 +6,7 @@ import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
+import { listing } from "../../test/listing.ts";
 import { duelRound, rating } from "../engine/duel.ts";
 import { block, levelOf } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
@@ -13,28 +14,28 @@ import { duelTerms, ran, revealed, type Pair } from "./duel.ts";
 import { kindId } from "./forge.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
-import { MARGIN, needs, nextStep, withPartner, type Seen, type Step } from "./sessions.ts";
+import { MARGIN, coinLists, needs, nextStep, withPartner, type Seen, type Step } from "./sessions.ts";
 import type { Stock } from "./wilds.ts";
-import type { World } from "./world.ts";
+import { duelCap, moduleAt, moduleMap, type Derived, type World } from "./world.ts";
 
 const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/wilds.json", import.meta.url), "utf8"));
 const dm = JSON.parse(readFileSync(new URL("../../test/vm/testdata/death-match.json", import.meta.url), "utf8"));
 const RENEW = 43_200;
 const huntState = decode(State, hex.decode(f.won.state));
-const world = {
+const world = listing({
   manifest: { renewWindow: RENEW },
   wilds: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), huntState.sessionModule as Uint8Array) },
-  duel: { pkScript: new Uint8Array(34).fill(6) },
+  duel: { pkScript: hex.decode("5120" + "06".repeat(32)) },
   deathMatch: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(dm.module)) },
   assets: { hero: "" }, hero: () => ({}), heroScript: () => new Uint8Array(34),
-} as unknown as World;
+});
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: 330, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
 });
 
 const deadline = Number(huntState.sessionExpiry);
 const hunter: Hero = { serial: BigInt(f.serial), slot: 0, coin: coin({ value: f.value, expiresAt: deadline + 2 * RENEW }), sheet: decode(Sheet, hex.decode(f.sheet)), state: huntState };
-const stock = (over: Partial<Stock> = {}): Stock => ({ ...coin({ value: 2_000, expiresAt: deadline + RENEW }), trophy: 100n, ...over });
+const stock = (over: Partial<Stock> = {}): Stock => ({ ...coin({ script: hex.encode(world.wilds.pkScript), value: 2_000, expiresAt: deadline + RENEW }), trophy: 100n, ...over });
 const hunt = (entry: string, over: Partial<Seen> = {}): Seen => ({ heroes: [hunter], rolls: [hex.decode(entry)], stock: [stock()], pool: [], ...over });
 const due = timeOfRound(f.round, EVMNET) + 2;
 const sig = hex.decode(f.signatures.hunt);
@@ -52,6 +53,31 @@ test("a hunt waits for its round, asks for the beacon, then settles on a stock c
   for (const poor of [stock({ trophy: 4n }), stock({ value: 659 })]) {
     assert.equal(nextStep(world, hunt(f.won.entry, { stock: [poor], beacon: sig }), due), undefined, "a win the stock cannot pay");
   }
+});
+
+test("a hunt at a second Wilds script pays the trophy named by its own entry", async (t) => {
+  const first = moduleAt(world, world.wilds.pkScript.slice(2));
+  assert.ok(first?.contract);
+  const firstTrophy = "aa".repeat(32) + "0000", trophy = "bb".repeat(32) + "0000";
+  const script = "5120" + "08".repeat(32), pkScript = Uint8Array.from(hex.decode(script));
+  const alternate = listing({ wilds: { pkScript } });
+  const second: Derived = { ...first, id: "wilds.2", script, args: { trophy }, contract: alternate.wilds };
+  const versioned = {
+    ...world, manifest: { ...world.manifest, operator: "http://operator", wilds: { trophy: firstTrophy, stockWindow: RENEW * 2 } },
+    modules: moduleMap([{ ...first, args: { trophy: firstTrophy } }, second]),
+  };
+  const c = coin({ script, value: 2_000, expiresAt: deadline + RENEW, assets: [{ assetId: trophy, amount: "20" }] });
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    vtxos: [{ ...c, amount: c.value, outpoint: { txid: c.txid, vout: c.vout } }],
+  }));
+  const inventory = await coinLists(versioned)(second);
+  assert.equal(inventory.stock[0]?.trophy, 20n);
+  const heroes = [{ ...hunter, state: { ...huntState, sessionModule: pkScript.slice(2) } }];
+  const step = nextStep(versioned, hunt(f.won.entry, { ...inventory, heroes, beacon: sig }), due);
+  assert.ok(step?.fn === "hunt");
+  assert.deepEqual(step.spends()[0]?.spec.assets?.find((a) => a.assetId === trophy)?.outputs, [
+    { vout: 0, amount: 15n }, { vout: 2, amount: 5n },
+  ]);
 });
 
 test("a hunt with no stock coin outliving it by the renewal window asks for no beacon and is aborted after its deadline", () => {
@@ -109,7 +135,7 @@ function duelist(minted: bigint, slot: number, module = world.duel.pkScript.slic
 }
 const challenger = duelist(1n, 0), acceptor = duelist(2n, 1);
 const pair: Pair = [challenger, acceptor];
-const pool = coin({ expiresAt: end + RENEW });
+const pool = coin({ script: hex.encode(world.duel.pkScript), expiresAt: end + RENEW });
 const entry = (band: Uint8Array) => [encode(Roll, K.entryRoll(challenger.serial, 0, band)), encode(Roll, K.entryRoll(acceptor.serial, 1, new Uint8Array(32)))];
 const duel = (rolls: Uint8Array[], over: Partial<Seen> = {}): Seen => ({ heroes: pair, rolls, stock: [], pool: [pool], ...over });
 const full = entry(duelTerms(0, 0xffff_ffff));
@@ -123,7 +149,46 @@ test("a duel before its reveal waits for the round, asks for the beacon, then re
   assert.ok(step?.fn === "reveal");
   assert.equal(step.coin, pool);
   assert.deepEqual(step.heroes, pair);
-  assert.equal(nextStep(world, duel(full, { beacon: sig, pool: [coin({ expiresAt: end + RENEW - 1 })] }), revealAt), undefined);
+  assert.equal(nextStep(world, duel(full, { beacon: sig, pool: [{ ...pool, expiresAt: end + RENEW - 1 }] }), revealAt), undefined);
+});
+
+test("two listed duels at different scripts each choose only a pool coin at their own script", async (t) => {
+  const first = moduleAt(world, world.duel.pkScript.slice(2));
+  assert.ok(first?.contract);
+  const script = "5120" + "07".repeat(32);
+  const pkScript = Uint8Array.from(hex.decode(script));
+  const alternate = listing({ duel: { pkScript } });
+  const second: Derived = { ...first, id: "duel.2", script, contract: alternate.duel };
+  const versioned = { ...world, manifest: { ...world.manifest, operator: "http://operator" }, modules: moduleMap([...world.modules.values(), second]) };
+  const firstCoin = { ...pool, script: first.script };
+  const secondCoin = { ...pool, script, vout: 1, expiresAt: end + RENEW + 1 };
+  const secondPair: Pair = [duelist(1n, 0, pkScript.slice(2)), duelist(2n, 1, pkScript.slice(2))];
+  for (const [heroes, own, other, entry] of [[pair, firstCoin, secondCoin, first], [secondPair, secondCoin, firstCoin, second]] as const) {
+    const seen = duel(full, { heroes, beacon: sig, pool: [other] });
+    assert.equal(nextStep(versioned, seen, revealAt), undefined, entry.id);
+    const chosen = nextStep(versioned, { ...seen, pool: [other, own] }, revealAt);
+    assert.ok(chosen?.fn === "reveal", entry.id);
+    assert.equal(chosen.coin, own);
+    const [spend] = chosen.spends();
+    assert.equal(spend?.legs[0]?.contract, entry.contract);
+    assert.equal(hex.encode(spend!.spec.outputs[0]!.script), entry.script);
+  }
+
+  const asked: string[] = [];
+  const held = { ...firstCoin, vout: 2 };
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    asked.push(new URL(url).searchParams.get("scripts")!);
+    return Response.json({ vtxos: [firstCoin, secondCoin, held].map((c) => ({ ...c, amount: c.value, outpoint: { txid: c.txid, vout: c.vout } })) });
+  });
+  const listed = coinLists(versioned, new Set([`${held.txid}:${held.vout}`]));
+  const inventories = await Promise.all([listed(first), listed(second), listed(first)]);
+  assert.deepEqual(inventories.map((i) => i.pool.map((c) => c.vout)), [[0], [1], [0]]);
+  assert.deepEqual(asked, [first.script, second.script]);
+
+  const life = end + RENEW + 600;
+  const heroes = secondPair.map((h) => ({ ...h, coin: { ...h.coin, expiresAt: life } }));
+  const rolls = revealed(secondPair, sig).map((r) => encode(Roll, r));
+  assert.deepEqual(needs(versioned, duel(rolls, { heroes })), { script: second.script, from: end + RENEW, to: life });
 });
 
 test("an acceptor outside the challenger's band forfeits from the start", () => {
@@ -133,12 +198,13 @@ test("an acceptor outside the challenger's band forfeits from the start", () => 
 });
 
 test("after the reveal and mid-fight a duel runs until it settles; a settled pair gets nothing", () => {
+  const roundCap = duelCap(moduleAt(world, world.duel.pkScript.slice(2))!);
   let midFight = 0;
   for (let i = 0; i < 20 && !midFight; i++) {
     let rolls = revealed(pair, sha256(Uint8Array.of(i))).map((x) => encode(Roll, x)) as [Uint8Array, Uint8Array];
     for (;;) {
       assert.equal(nextStep(world, duel(rolls), revealAt + 60)?.fn, "run", `stage ${rolls[0][8]}`);
-      const o = ran(pair, rolls);
+      const o = ran(pair, rolls, roundCap);
       if (o.over) break;
       rolls = o.next.map((x) => encode(Roll, x)) as [Uint8Array, Uint8Array];
       midFight = rolls[0][8]!;
@@ -180,13 +246,16 @@ test("a partner joins its hero in slot order only while they share the session",
 
 test("the session keeper steps a death match as it steps a duel, instead of leaving it to the abort at its deadline", () => {
   const step = (module: Uint8Array<ArrayBuffer>, death: bigint, at: number) =>
-    nextStep(world, duel(full, { heroes: [duelist(1n, 0, module, death), duelist(2n, 1, module, death)] }), at)?.fn;
+    nextStep(world, duel(full, {
+      heroes: [duelist(1n, 0, module, death), duelist(2n, 1, module, death)],
+      pool: [{ ...pool, script: "5120" + hex.encode(module) }],
+    }), at)?.fn;
   const match = world.deathMatch.pkScript.slice(2);
   assert.deepEqual([step(world.duel.pkScript.slice(2), 0n, revealAt), step(match, 1n, revealAt), step(match, 1n, end + MARGIN)], ["beacon", "beacon", "abort"]);
 });
 
 const matchEnd = dm.t + dm.length;
-const matchPool = coin({ expiresAt: matchEnd + RENEW });
+const matchPool = coin({ script: hex.encode(world.deathMatch.pkScript), expiresAt: matchEnd + RENEW });
 const matchAt = timeOfRound(dm.round, EVMNET) + 2;
 const fighters = (s: { states: string[] }): Pair => [0, 1].map((i) => ({
   serial: BigInt(dm.heroes[i].serial), slot: i, coin: coin({ value: dm.value, expiresAt: matchEnd + 2 * RENEW }),
@@ -211,7 +280,7 @@ test("a death match waits for its round, asks for the beacon, then reveals, runs
       assert.deepEqual(sent(step), [[fn, true, 3]]);
     }
   }
-  assert.equal(nextStep(world, match(reveal, reveal.rolls, { pool: [coin({ expiresAt: matchEnd + RENEW - 1 })] }), matchAt), undefined);
+  assert.equal(nextStep(world, match(reveal, reveal.rolls, { pool: [{ ...matchPool, expiresAt: matchEnd + RENEW - 1 }] }), matchAt), undefined);
 });
 
 test("a death match forfeits an acceptor outside the challenger's range from the start; past its deadline both heroes are aborted; renewal due aborts only what cannot settle", () => {
@@ -232,7 +301,7 @@ test("past the reveal, once the clock is within MAX_SESSION and the renewal wind
   const stageOne = revealed(pair, sig).map((x) => encode(Roll, x));
   const life = Number(START) + 1_800 + Number(K.MAX_SESSION) + RENEW;
   const heroes = pair.map((h) => ({ ...h, coin: coin({ expiresAt: life }) }));
-  const within = coin({ vout: 1, expiresAt: life }), longer = coin({ vout: 2, expiresAt: life + 1 });
+  const within = { ...pool, vout: 1, expiresAt: life }, longer = { ...pool, vout: 2, expiresAt: life + 1 };
   const led = (now: number) => {
     const s = nextStep(world, duel(stageOne, { heroes, pool: [within, longer] }), now);
     return s && "coin" in s ? s.coin : undefined;

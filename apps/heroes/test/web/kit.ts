@@ -23,6 +23,7 @@ export type Act = (kit: Kit) => Promise<void>;
 
 export interface Player {
   readonly name: string;
+  readonly base: string;
   readonly phrase: string;
   readonly ctx: BrowserContext;
   readonly page: Page;
@@ -82,27 +83,27 @@ export class Kit {
     }
   }
 
-  async player(name: string): Promise<Player> {
+  async player(name: string, base = this.base): Promise<Player> {
     const ctx = await this.browser.newContext({ viewport: WIDE, reducedMotion: "no-preference" });
-    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(this.base).origin });
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(base).origin });
     if (!this.served) {
       const body = serializeManifest(this.world.manifest);
       await ctx.route("**/world.json", (r) => r.fulfill({ contentType: "application/json", body }));
     }
     const page = await ctx.newPage();
-    const seen = watch(page, `${this.name}/${name}`, this.base);
+    const seen = watch(page, `${this.name}/${name}`, base);
     this.watches.push(seen);
     const phrase = newPhrase();
-    await page.goto(this.base);
+    await page.goto(base);
     await page.getByLabel("Recovery phrase").fill(phrase);
     await page.getByRole("button", { name: "Restore" }).click();
     await page.locator('nav[aria-label="Main"]').waitFor(LONG);
     const id = MnemonicIdentity.fromMnemonic(phrase, { isMainnet: false });
-    return { name, phrase, ctx, page, seen, key: await id.xOnlyPublicKey(), sign: (m) => id.signMessage(m, "schnorr") };
+    return { name, base, phrase, ctx, page, seen, key: await id.xOnlyPublicKey(), sign: (m) => id.signMessage(m, "schnorr") };
   }
 
   async fund(p: Player, sats: number) {
-    await p.page.goto(`${this.base}#/wallet`);
+    await p.page.goto(`${p.base}#/wallet`);
     await p.page.locator(".pill .bal").filter({ hasText: /\d/ }).waitFor(LONG);
     const before = await balance(p.page);
     await p.page.getByLabel("Note").fill(mintNote(sats));
@@ -114,7 +115,7 @@ export class Kit {
   /** Pays for a summon on the summon page and returns the egg's serial once the ledger holds the egg. */
   async summon(p: Player): Promise<bigint> {
     const before = new Set((await heroesOf(this.world, p.key)).map((h) => h.serial));
-    await p.page.goto(`${this.base}#/summon`);
+    await p.page.goto(`${p.base}#/summon`);
     await p.page.getByRole("button", { name: /^Pay / }).click();
     await text(p.page, /Your egg waits for drand round \d+/);
     const egg = (await heroesOf(this.world, p.key)).find((h) => !before.has(h.serial));

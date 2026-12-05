@@ -1,7 +1,4 @@
-// Creates a one-lane development world, with the default gear catalog, on a regtest operator and writes its manifest, its own publisher key and the funding wallet's key.
-// pnpm --filter @heroes/app genesis -- --stack <stack.json> --out <dir> [--stock-coins <n>] [--stock-sats <sats>] [--stock-trophy <units>]
-// funding.key is the funding wallet's private key in hex, which also holds the lane's treasury: a development key, mode 0600 where supported; the server never reads it.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { hex } from "@scure/base";
 import { schnorr } from "@noble/curves/secp256k1.js";
@@ -11,22 +8,30 @@ import { STOCK, createWorld, stockSats } from "../src/world/genesis.ts";
 import { coinsAt } from "../src/world/ledger.ts";
 import { parseManifest, serializeManifest } from "../src/world/manifest.ts";
 import { openWorld } from "../src/world/world.ts";
-import { fundedWallet, keySigner, providers, readStack } from "./regtest.ts";
-
-function arg(name: string): string {
-  const i = process.argv.indexOf(name);
-  const v = i < 0 ? undefined : process.argv[i + 1];
-  if (!v) throw new Error(`usage: genesis --stack <stack.json> --out <dir> (missing ${name})`);
-  return resolve(process.env.INIT_CWD ?? process.cwd(), v);
-}
+import { waitForGenesisFunds } from "./genesis-funding.ts";
+import { fundedWallet, keySigner, keyWallet, providers, readStack, type FundedWallet } from "./regtest.ts";
 
 const option = (name: string) => {
   const i = process.argv.indexOf(name);
-  return i < 0 ? undefined : process.argv[i + 1];
+  if (i < 0) return undefined;
+  const value = process.argv[i + 1];
+  if (!value || value.startsWith("--")) throw new Error(`Missing value for ${name}.`);
+  return value;
 };
 
-const stack = readStack(arg("--stack"));
-const out = arg("--out");
+const required = (name: string) => {
+  const value = option(name);
+  if (!value) throw new Error(`Missing ${name}. Usage: genesis --stack <stack.json> --out <dir>, or genesis --operator <url> --esplora <url> --wallet-key <file> --out <dir>.`);
+  return value;
+};
+const pathArg = (name: string) => resolve(process.env.INIT_CWD ?? process.cwd(), required(name));
+
+const operator = option("--operator");
+if (operator && option("--stack")) throw new Error("Choose either --stack or --operator.");
+const stack = operator ? { arkdUrl: operator, esploraUrl: required("--esplora") } : readStack(pathArg("--stack"));
+const out = pathArg("--out");
+const manifestPath = join(out, "manifest.json");
+const publisherPath = join(out, "publisher.key");
 const trophy = BigInt(option("--stock-trophy") ?? STOCK.trophy);
 const stock = {
   coins: Number(option("--stock-coins") ?? STOCK.coins),
@@ -35,11 +40,34 @@ const stock = {
 };
 const deps = providers(stack);
 const info = await deps.operator.getInfo();
-if (info.network !== "regtest") throw new Error(`refusing a ${info.network} operator: genesis funds itself from regtest notes`);
+const regtest = info.network === "regtest";
+let wallet: FundedWallet;
+if (regtest) {
+  if (!("containerPrefix" in stack)) throw new Error("Regtest genesis needs --stack to fund through an operator note.");
+  wallet = await fundedWallet(stack, 20_000 + stock.coins * Number(stock.sats));
+} else {
+  if (existsSync(manifestPath) || existsSync(publisherPath)) throw new Error("Choose an output directory without a manifest or publisher key.");
+  if (!Number.isSafeInteger(stock.coins) || stock.coins < 1 || stock.trophy < 0n || stock.sats < stockSats(stock.trophy)) {
+    throw new Error("Genesis needs a positive stock coin count, a nonnegative trophy amount and enough sats per stock coin.");
+  }
+  const requiredSats = 20_000n + BigInt(stock.coins) * stock.sats;
+  if (requiredSats > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("The requested stock needs too many sats.");
+  const timeoutMs = Number(option("--funding-timeout") ?? 3_600) * 1_000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error("--funding-timeout needs a positive number of seconds.");
+  const key = readFileSync(pathArg("--wallet-key"), "utf8").trim();
+  if (!/^[\da-f]{64}$/i.test(key)) throw new Error("--wallet-key needs a file containing a 32-byte hex key.");
+  wallet = await keyWallet(stack, hex.decode(key));
+  await waitForGenesisFunds(wallet, requiredSats, timeoutMs);
+}
 
-const wallet = await fundedWallet(stack, 20_000 + stock.coins * Number(stock.sats));
 const walletScript = ArkAddress.decode(await wallet.getOwnAddress()).pkScript;
 const publisher = schnorr.utils.randomSecretKey();
+const publisherHex = hex.encode(publisher) + "\n";
+if (!regtest) {
+  mkdirSync(out, { recursive: true });
+  writeFileSync(publisherPath, publisherHex, { mode: 0o600, flag: "wx" });
+  console.log(`wrote ${publisherPath} (the server renews with it)`);
+}
 const manifest = await createWorld(deps, {
   operator: stack.arkdUrl,
   wallet,
@@ -51,14 +79,18 @@ const manifest = await createWorld(deps, {
 });
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, "manifest.json"), serializeManifest(manifest));
-writeFileSync(join(out, "publisher.key"), hex.encode(publisher) + "\n", { mode: 0o600 });
-writeFileSync(join(out, "funding.key"), hex.encode(wallet.privateKey) + "\n", { mode: 0o600 });
-console.log(`world ${manifest.genesis}\nwrote ${join(out, "manifest.json")}\nwrote ${join(out, "publisher.key")} (development only; the server renews with it)\nwrote ${join(out, "funding.key")} (development only; the server never reads it)`);
+writeFileSync(manifestPath, serializeManifest(manifest), regtest ? undefined : { flag: "wx" });
+if (regtest) {
+  writeFileSync(publisherPath, publisherHex, { mode: 0o600 });
+  writeFileSync(join(out, "funding.key"), hex.encode(wallet.privateKey) + "\n", { mode: 0o600 });
+  console.log(`world ${manifest.genesis}\nwrote ${manifestPath}\nwrote ${publisherPath} (development only; the server renews with it)\nwrote ${join(out, "funding.key")} (development only; the server never reads it)`);
+} else {
+  console.log(`world ${manifest.genesis}\nwrote ${manifestPath}`);
+}
 const kept = await coinsAt(stack.arkdUrl, [hex.encode(walletScript)], true);
-console.log(`the funding wallet, also the lane's treasury, keeps ${kept.reduce((s, c) => s + c.value, 0)} sats and ${JSON.stringify(kept.flatMap((c) => c.assets))}; its key is in funding.key`);
+console.log(`the funding wallet, also the lane's treasury, keeps ${kept.reduce((s, c) => s + c.value, 0)} sats and ${JSON.stringify(kept.flatMap((c) => c.assets))}${regtest ? "; its key is in funding.key" : ""}`);
 
-const world = await openWorld(parseManifest(JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"))), deps);
+const world = await openWorld(parseManifest(JSON.parse(readFileSync(manifestPath, "utf8"))), deps);
 await audit(world);
 console.log("audit passed on the written manifest");
 process.exit(0);

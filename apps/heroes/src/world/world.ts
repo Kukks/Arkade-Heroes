@@ -15,9 +15,15 @@ import forgeArtifact from "../../contracts/artifacts/forge.json" with { type: "j
 import buyOfferArtifact from "../../contracts/artifacts/buy_offer.json" with { type: "json" };
 import { heroConstants, heroOutput, serialBytes, type LaneConstants } from "./address.ts";
 import { bidTerms, serialOf } from "./kernel.ts";
-import { validateRenewWindow, validateStockWindow, type Manifest } from "./manifest.ts";
+import { canonical, validateRenewWindow, validateRoundCap, validateStockWindow, type Manifest, type ModuleEntry, type WORLD_WIDE } from "./manifest.ts";
 
 export type Contract = arkade.ArkadeContract;
+
+export type ModuleKind = "wilds" | "duel" | "deathMatch";
+
+/** A listed entry, with the contract this build derives for it; one without is never offered, signed into or stepped. */
+export type Module = ModuleEntry & ({ readonly kind: ModuleKind; readonly contract: Contract } | { readonly contract?: undefined });
+export type Derived = Extract<Module, { readonly contract: Contract }>;
 
 export interface Programs {
   readonly hero: arkade.Program;
@@ -47,6 +53,8 @@ export interface World {
   readonly wilds: Contract;
   readonly duel: Contract;
   readonly deathMatch: Contract;
+  /** Each kind's `.1`, then every other listed entry in listed order, keyed by program; `wilds`, `duel` and `deathMatch` are each kind's `.1`. */
+  readonly modules: ReadonlyMap<string, Module>;
   readonly forge?: Contract;
   readonly heroConstants: LaneConstants;
   readonly client: arkade.Arkade;
@@ -127,6 +135,82 @@ const DEATH_MATCH = program(deathMatchArtifact);
 const FORGE = program(forgeArtifact);
 const BUY_OFFER = program(buyOfferArtifact);
 
+interface Built {
+  readonly artifact: {
+    readonly contractName: string; readonly codeHash: string; readonly constructorInputs: readonly { readonly name: string; readonly type: string }[];
+    readonly functions: readonly { readonly name: string; readonly arkade?: unknown; readonly leaves: readonly { readonly asm: readonly string[] }[] }[];
+  };
+  readonly program: arkade.Program;
+}
+
+/** Every leaf of a module must be a covenant function on the operator's key, or a module coin could be spent outside its covenant. */
+export function covenantOnly(artifact: Pick<Built["artifact"], "contractName" | "functions">): void {
+  for (const f of artifact.functions) {
+    if (f.arkade === undefined || f.leaves.some((l) => l.asm.join(" ") !== `<OPERATOR_KEY:${f.name}> OP_CHECKSIG`)) {
+      throw new Error(`${artifact.contractName}.${f.name}: not a covenant function on the operator's key`);
+    }
+  }
+}
+
+/** This build's module artifacts by file name; an entry naming another is listed but not derivable. */
+const BUILT: Readonly<Record<string, Built>> = {
+  wilds: { artifact: wildsArtifact, program: WILDS },
+  duel: { artifact: duelArtifact, program: DUEL },
+  death_match: { artifact: deathMatchArtifact, program: DEATH_MATCH },
+};
+const SECTIONS: Readonly<Record<ModuleKind, string>> = { wilds: "wilds", duel: "duel", deathMatch: "death_match" };
+
+/** The map `moduleAt` reads; two entries at one script would leave a session's version ambiguous. */
+export function moduleMap(modules: readonly Module[]): ReadonlyMap<string, Module> {
+  const map = new Map<string, Module>();
+  for (const m of modules) {
+    const other = map.get(m.script.slice(4));
+    if (other) throw new Error(`${m.id}: the script of ${other.id}`);
+    map.set(m.script.slice(4), m);
+  }
+  return map;
+}
+
+/** The listed entry whose program, the 32 bytes a hero's `sessionModule` holds, is `program`. */
+export const moduleAt = (world: Pick<World, "modules">, program: Uint8Array): Module | undefined => world.modules.get(hex.encode(program));
+
+export const derivedModules = (world: World): Derived[] => [...world.modules.values()].filter((m): m is Derived => m.contract !== undefined);
+
+/** Each kind's first entry, as used for new orders. */
+export const served = (world: World): Derived[] => [...world.modules.values()].filter((m): m is Derived => m.contract !== undefined && m.contract === world[m.kind]);
+
+export function servedKind(world: World, program: Uint8Array): ModuleKind | undefined {
+  const m = moduleAt(world, program);
+  return m?.contract && m.contract === world[m.kind] ? m.kind : undefined;
+}
+
+export const duelCap = (entry: ModuleEntry): number => validateRoundCap(entry.args.roundCap, `${entry.id}: args.roundCap`);
+
+/** A kind's `.1`, listed or made from its section, with the section's args either way; an unlisted one's script is recomputed and nothing checks it. */
+const sectionEntry = (manifest: Manifest, kind: ModuleKind, listed?: ModuleEntry): ModuleEntry => ({
+  id: `${kind}.1`, kind, artifact: SECTIONS[kind], codeHash: BUILT[SECTIONS[kind]]!.artifact.codeHash, script: "", status: "open", ...listed, args: canonical(manifest[kind]) as Record<string, unknown>,
+});
+
+function derive(client: arkade.Arkade, e: ModuleEntry, worldWide: Readonly<Record<string, arkade.ArkadeNestedValue>>): Module {
+  if (!Object.hasOwn(BUILT, e.artifact)) return { ...e, contract: undefined };
+  const { artifact, program } = BUILT[e.artifact]!;
+  if (e.codeHash !== artifact.codeHash) throw new Error(`${e.id}: this build's ${e.artifact} artifact is ${artifact.codeHash}, not ${e.codeHash}`);
+  if (artifact.contractName !== e.kind.charAt(0).toUpperCase() + e.kind.slice(1)) throw new Error(`${e.id}: the ${e.artifact} artifact is a ${artifact.contractName}, not a ${e.kind}`);
+  covenantOnly(artifact);
+  const inputs = artifact.constructorInputs;
+  for (const k of Object.keys(e.args)) if (!inputs.some((i) => i.name === k)) throw new Error(`${e.id}: this build's ${e.artifact} artifact takes no ${k}`);
+  const arg = ({ name, type }: { name: string; type: string }): arkade.ArkadeNestedValue => {
+    if (Object.hasOwn(worldWide, name)) return worldWide[name]!;
+    if (name === "roundCap") return BigInt(duelCap(e));
+    const v = e.args[name];
+    if (type === "int" && typeof v === "number") return BigInt(v);
+    if (type === "AssetId" && typeof v === "string") return assetArg(v);
+    throw new Error(`${e.id}: args.${name} is not a ${type}`);
+  };
+  const contract = client.contract(program, Object.fromEntries(inputs.map((i) => [i.name, arg(i)])));
+  return { ...e, kind: e.kind as ModuleKind, script: hex.encode(contract.pkScript), contract };
+}
+
 /** The Forge of a world whose TROPHY is `trophy`, selling kind k for `prices[k - 1]`. */
 export const forgeContract = (client: arkade.Arkade, trophy: string, prices: readonly bigint[], publisher: Uint8Array): Contract =>
   client.contract(FORGE, { trophy: assetArg(trophy), prices: [...prices], publisher });
@@ -151,9 +235,13 @@ export function assetArg(id: string) {
   return { txid: a.txid.slice().reverse(), gidx: BigInt(a.groupIndex) };
 }
 
+/** A lane that takes no immigrant: its serial range is empty, so no serial is one its source mints. */
+const NO_SOURCE = { srcHero: { txid: new Uint8Array(32), gidx: 0n }, srcRetire: new Uint8Array(32), srcFloor: 1n, srcCeil: 0n };
+
 /** The world's contracts, with no check against the operator or the manifest's lane scripts. */
 export async function instantiate(manifest: Manifest, deps: Deps): Promise<World> {
   const renewWindow = BigInt(validateRenewWindow(manifest.renewWindow));
+  validateRoundCap(manifest.duel?.roundCap, "manifest.duel.roundCap");
   const client = await connect(deps, manifest.network);
   const p = programsOf(deps);
   const worldId = hex.decode(manifest.genesis);
@@ -210,17 +298,25 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
     heroAsset, heroCtrl: assetArg(assets.heroCtrl), seqAsset, gen0Asset: assetArg(assets.gen0),
     worldId, laneId: l.id, seqSupply: l.seqSupply, treasury: hex.decode(l.treasury), price: l.price, publisher,
     beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), ...constants,
-    breedHash, breedPrice: l.breedPrice, ...pieces,
+    breedHash, breedPrice: l.breedPrice, ...pieces, ...NO_SOURCE,
   })]));
   const lane = (id: bigint) => {
     const c = lanes.get(id);
     if (!c) throw new Error(`no lane ${id} in the manifest`);
     return c;
   };
-  const wilds = client.contract(WILDS, {
-    heroAsset, trophy: assetArg(manifest.wilds.trophy), beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
-    renewWindow, stockWindow: BigInt(validateStockWindow(manifest.wilds.stockWindow, manifest.renewWindow)), publisher,
-  });
+  validateStockWindow(manifest.wilds.stockWindow, manifest.renewWindow);
+  const worldWide: Record<(typeof WORLD_WIDE)[number], arkade.ArkadeNestedValue> = {
+    heroAsset, worldId, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), renewWindow, publisher, gear,
+  };
+  const listed = manifest.modules ?? [];
+  const firsts = (["wilds", "duel", "deathMatch"] as const).map((kind) => sectionEntry(manifest, kind, listed.find((e) => e.id === `${kind}.1`)));
+  const modules = moduleMap([...firsts, ...listed.filter((e) => !firsts.some((f) => f.id === e.id))].map((e) => derive(client, e, worldWide)));
+  const first = (kind: ModuleKind) => {
+    const m = [...modules.values()].find((x) => x.id === `${kind}.1`);
+    if (!m?.contract) throw new Error(`${kind}.1: this build cannot derive the world's first ${kind}`);
+    return m.contract;
+  };
 
   const buyOffer = (bid: Uint8Array, buyerKey: Uint8Array, buyerProgram: Uint8Array) => {
     const c = bidAt(bid, buyerKey, buyerProgram);
@@ -229,17 +325,9 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
   };
 
   return {
-    manifest, worldId, assets, hero, heroScript, lane, wilds, offer, buyOffer,
+    manifest, worldId, assets, hero, heroScript, lane, offer, buyOffer, modules, wilds: first("wilds"), duel: first("duel"), deathMatch: first("deathMatch"),
     fund: (ownerKey) => client.contract(FUND, { heroAsset, ownerKey }),
     vault: client.contract(p.vault, { publisherKey: publisher }),
-    duel: client.contract(DUEL, {
-      heroAsset, worldId, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
-      renewWindow, poolWindow: BigInt(manifest.duel.poolWindow), publisher, gear,
-    }),
-    deathMatch: client.contract(DEATH_MATCH, {
-      heroAsset, beacon, beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period),
-      renewWindow, poolWindow: BigInt(manifest.deathMatch.poolWindow), publisher, gear,
-    }),
     ...(manifest.gear && { forge: forgeContract(client, manifest.wilds.trophy, manifest.gear.kinds.map((k) => k.price), publisher) }),
     heroConstants: constants, client, operator: deps.operator, indexer: deps.indexer,
   };
@@ -260,6 +348,10 @@ export async function openWorld(manifest: Manifest, deps: Deps): Promise<World> 
     if (gear.ctrl !== ctrl) throw new Error(`gear: control asset ${gear.ctrl} is not group 0 of ${gear.txid}`);
     const script = hex.encode(world.forge.pkScript);
     if (script !== gear.script) throw new Error(`forge: recomputed script ${script} is not the manifest's ${gear.script}`);
+  }
+  for (const e of manifest.modules ?? []) {
+    const m = [...world.modules.values()].find((x) => x.id === e.id);
+    if (m?.contract && m.script !== e.script) throw new Error(`${e.id}: recomputed script ${m.script} is not the manifest's ${e.script}`);
   }
   return world;
 }

@@ -7,8 +7,8 @@ import { nowSeconds } from "../game.ts";
 import { go, sats } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
-import { ArenaBoard, ArenaTabs, useArena, type Posting } from "./ArenaBoard.tsx";
-import { clock, hours, opponentLines, type Accepting } from "./challenges.ts";
+import { ArenaBoard, ArenaTabs, ItemChoice, useArena, type Posting } from "./ArenaBoard.tsx";
+import { choicesOf, choosing, clock, declares, hours, opponentLines, type Accepting } from "./challenges.ts";
 
 interface Post extends Posting { readonly kind: "post"; readonly auto: boolean }
 interface Accept extends Accepting { readonly kind: "accept"; readonly auto: boolean }
@@ -26,7 +26,7 @@ export function Arena({ route }: { route: string }) {
       setSheet(null);
       return say(s.row.text, "bad", "This sheet was open for more than a minute, so its signature could no longer start the duel. Accept again.");
     }
-    const acceptance = await acceptDuel(world, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()));
+    const acceptance = await acceptDuel(world, s.row.order, s.orderer, s.acceptor, s.acceptNotAfter, sign, BigInt(nowSeconds()), s.item);
     setAutoConcede(sessionId(s.orderer.serial, s.row.order.nonce), s.auto);
     void engageInBackground(game, engageDuel(world, s.orderer, s.acceptor, s.row.order, acceptance, BigInt(nowSeconds() - 2)), s.orderer, s.acceptor);
     go(`/hero/${s.acceptor.serial}`);
@@ -67,6 +67,7 @@ export function Arena({ route }: { route: string }) {
             lines={[
               `${who} can start this duel with ${n} until ${when(sheet.expiry)}, until ${n} enters any session, or until you withdraw.`,
               `Once started, ${n} is locked up to ${hours(sheet.length)}. ${staked} ${n} cannot die. It spends no energy.`,
+              ...declares(world, n, sheet.item),
               ...(sheet.auto ? [`Auto-concede: your page signs ${n}'s concession without asking again, only if its own check of the drand round says ${n} lost.`] : []),
             ]}
             onConfirm={(sign) => post(sheet, sign)} onCancel={() => setSheet(null)} />
@@ -80,11 +81,14 @@ export function Arena({ route }: { route: string }) {
             lines={[
               ...opponentLines(serialLabel(sheet.orderer.serial), k, sheet),
               stake > 0n ? `${k} accepts: stake ${sats(stake)} from ${k}'s purse.` : `${k} accepts: nothing is staked.`,
+              ...declares(world, k, sheet.item),
               `${k} is locked until ${when(ends)}.`,
               `Anyone holding both signatures can start it until ${clock(sheet.acceptNotAfter)}; this page starts it now.`,
               ...(sheet.auto ? [`Auto-concede: your page signs ${k}'s concession without asking again, only if its own check of the drand round says ${k} lost.`] : []),
             ]}
-            onConfirm={(sign) => accept(sheet, sign)} onCancel={() => setSheet(null)} />
+            onConfirm={(sign) => accept(sheet, sign)} onCancel={() => setSheet(null)}>
+            <ItemChoice choices={choicesOf(world, sheet.acceptor, sheet.row.order.terms.terms)} value={sheet.item} onChange={(item) => setSheet({ ...sheet, ...choosing(world, sheet, item) })} />
+          </SignSheet>
         );
       })()}
     </>

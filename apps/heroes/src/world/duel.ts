@@ -4,7 +4,8 @@ import { hex } from "@scure/base";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, type RecordData } from "@arkade/packet-state";
 import { DOMAIN, Kind } from "@arkade/signed-actions";
-import { ROUND_CAP, bandOf, duelRound, duelSeed, matchup, rating, type Band } from "../engine/duel.ts";
+import { DEATH_MATCH_ROUND_CAP } from "../engine/death-match.ts";
+import { bandOf, duelRound, duelSeed, matchup, rating, type Band } from "../engine/duel.ts";
 import { block, decodeBlock, decodeState, encodeBlock, encodeState, equip, fight, initialState, levelOf, type Side } from "../engine/fight.ts";
 import { checkEntryLife, engage, moduleStep, type Renewal, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
@@ -13,9 +14,9 @@ import { CARRIER, MAX_SESSION, acceptDigest, orderDigest, type SessionTerms } fr
 import { coin, coinsAt, held, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
 import { checkOrder, postedOf } from "./orders.ts";
 import { spend, type Sent, type Signer } from "./tx.ts";
-import type { Contract, World } from "./world.ts";
+import { duelCap, moduleAt, type Contract, type World } from "./world.ts";
 
-export { DUEL_LEAD, ROUND_CAP } from "../engine/duel.ts";
+export { DUEL_LEAD } from "../engine/duel.ts";
 export const CONCEDE = 0x40;
 export const MIN_LENGTH = 3_600;
 /** The longest duel session the client offers, in seconds. */
@@ -30,6 +31,13 @@ export type Pair = readonly [Hero, Hero];
 
 const le = (v: bigint, n: number) => Uint8Array.from({ length: n }, (_, i) => Number((v >> BigInt(8 * i)) & 0xffn));
 const bytes = (v: unknown) => v as Uint8Array;
+
+export function fightRoundCap(world: World, program: Uint8Array): number {
+  const entry = moduleAt(world, program);
+  if (entry?.contract && entry.kind === "duel") return duelCap(entry);
+  if (entry?.contract && entry.kind === "deathMatch") return DEATH_MATCH_ROUND_CAP;
+  throw new Error(`no derived fight module at ${hex.encode(program)}`);
+}
 
 export function duelTerms(low: number, high: number, item = 0): Uint8Array {
   if (!Number.isSafeInteger(low) || !Number.isSafeInteger(high) || low < 0 || low > high || high > 0xffff_ffff) throw new RangeError("band well-formed");
@@ -144,14 +152,14 @@ export function revealed(heroes: Pair, sig: Uint8Array, kinds: readonly [number,
 export type Outcome = { readonly over: false; readonly next: [RecordData, RecordData] } | { readonly over: true; readonly winner: Side };
 
 /** What `run` does with these stage records (raw, in input order): the next records, or the settled winner (0 the challenger). */
-export function ran(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Outcome {
+export function ran(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array], roundCap: number): Outcome {
   const c = challengerOf(heroes);
   const rc = rolls[c]!, ra = rolls[1 - c]!;
   const a = decodeBlock(rc.subarray(10, 35)), b = decodeBlock(ra.subarray(10, 35));
   const round = rc[40]!;
   const seed = rc.subarray(41, 73);
-  const f = fight(seed, a, b, Math.min(RUN_ROUNDS, ROUND_CAP - round), decodeState(concatBytes(rc.subarray(35, 40), ra.subarray(35, 40))), round);
-  if (f.over || round + RUN_ROUNDS >= ROUND_CAP) return { over: true, winner: f.winner };
+  const f = fight(seed, a, b, Math.min(RUN_ROUNDS, roundCap - round), decodeState(concatBytes(rc.subarray(35, 40), ra.subarray(35, 40))), round);
+  if (f.over || round + RUN_ROUNDS >= roundCap) return { over: true, winner: f.winner };
   const state = encodeState(f.state);
   const at = (i: 0 | 1): RecordData => {
     const r = rolls[i]!;
@@ -161,8 +169,8 @@ export function ran(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Out
   return { over: false, next: [at(0), at(1)] };
 }
 
-const lead = (world: World, pool: Coin, fn: string, args: readonly unknown[]) => ({ coin: pool, contract: world.duel, fn, args });
-const continued = (world: World, pool: Coin) => ({ script: world.duel.pkScript, amount: BigInt(pool.value) });
+const lead = (contract: Contract, pool: Coin, fn: string, args: readonly unknown[]) => ({ coin: pool, contract, fn, args });
+const continued = (contract: Contract, pool: Coin) => ({ script: contract.pkScript, amount: BigInt(pool.value) });
 const slots = (heroes: Pair) => [BigInt(heroes[0].slot), BigInt(heroes[1].slot)];
 const least = (...v: bigint[]) => v.reduce((x, y) => (y < x ? y : x));
 
@@ -179,31 +187,31 @@ export function carried(world: World, pool: Coin, heroes: Pair): Record<number, 
 }
 
 /** `loser` is 0 or 1 in input order; the stake goes to the winner's payout program at output 3. */
-function settled(world: World, pool: Coin, heroes: Pair, fn: string, args: readonly unknown[], loser: 0 | 1): Spend {
+function settled(world: World, contract: Contract, pool: Coin, heroes: Pair, fn: string, args: readonly unknown[], loser: 0 | 1): Spend {
   const lost = heroes[loser]!;
   const floor = lost.state.valueFloor as bigint;
   const stake = BigInt(lost.coin.value) - floor;
   const payout = stake > 0n ? [{ script: p2tr(bytes(heroes[1 - loser]!.sheet.ownerProgram)), amount: stake }] : [];
-  return moduleStep(world, lead(world, pool, fn, args), { outputs: [continued(world, pool), ...payout] },
+  return moduleStep(world, lead(contract, pool, fn, args), { outputs: [continued(contract, pool), ...payout] },
     heroes.map((hero, i) => ({ hero, amount: i === loser ? floor : BigInt(hero.coin.value), clear: true })));
 }
 
 /** `who` is the conceding hero's input, 1 or 2; `sig` is its owner's over `concessionDigest`. */
 export const concede = (world: World, pool: Coin, heroes: Pair, who: 1 | 2, sig: Uint8Array): Spend =>
-  settled(world, pool, heroes, "concede", [...slots(heroes), BigInt(who), sig], who === 1 ? 0 : 1);
+  settled(world, world.duel, pool, heroes, "concede", [...slots(heroes), BigInt(who), sig], who === 1 ? 0 : 1);
 
-export const forfeit = (world: World, pool: Coin, heroes: Pair): Spend =>
-  settled(world, pool, heroes, "forfeit", slots(heroes), challengerOf(heroes) === 0 ? 1 : 0);
+export const forfeit = (world: World, pool: Coin, heroes: Pair, contract = world.duel): Spend =>
+  settled(world, contract, pool, heroes, "forfeit", slots(heroes), challengerOf(heroes) === 0 ? 1 : 0);
 
-export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array, rolls: readonly [Uint8Array, Uint8Array]): Spend =>
-  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) },
+export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array, rolls: readonly [Uint8Array, Uint8Array], contract = world.duel): Spend =>
+  moduleStep(world, lead(contract, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(contract, pool)], packets: carried(world, pool, heroes) },
     heroes.map((hero) => ({ hero })), revealed(heroes, sig, wielded(world, heroes, rolls)));
 
-export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Spend {
-  const o = ran(heroes, rolls);
-  if (!o.over) return moduleStep(world, lead(world, pool, "run", slots(heroes)), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), o.next);
+export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array], roundCap: number, contract = world.duel): Spend {
+  const o = ran(heroes, rolls, roundCap);
+  if (!o.over) return moduleStep(world, lead(contract, pool, "run", slots(heroes)), { outputs: [continued(contract, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), o.next);
   const c = challengerOf(heroes);
-  return settled(world, pool, heroes, "run", slots(heroes), (o.winner === 0 ? 1 - c : c) as 0 | 1);
+  return settled(world, contract, pool, heroes, "run", slots(heroes), (o.winner === 0 ? 1 - c : c) as 0 | 1);
 }
 
 export async function rollsOf(world: World, heroes: Pair): Promise<[Uint8Array, Uint8Array]> {
@@ -215,8 +223,10 @@ export async function rollsOf(world: World, heroes: Pair): Promise<[Uint8Array, 
   return [await at(heroes[0]), await at(heroes[1])];
 }
 
-export const duelCoins = async (world: World): Promise<Coin[]> =>
-  (await coinsAt(world.manifest.operator, [hex.encode(world.duel.pkScript)])).filter((c) => !c.isSpent);
+export async function duelCoins(world: World, contract = world.duel): Promise<Coin[]> {
+  const script = hex.encode(contract.pkScript);
+  return (await coinsAt(world.manifest.operator, [script])).filter((c) => c.script === script && !c.isSpent);
+}
 
 /** A pool coin that outlives a session ending at `deadline` by the renewal window, as every step requires; once the clock, `at` at
  * the latest, is within MAX_SESSION and the renewal window of the heroes' `life`, only one living no longer than that life. */
@@ -248,19 +258,24 @@ export async function beaconAt(round: number, tries = 30): Promise<Uint8Array> {
 }
 
 /** Drives `forfeit`, or `reveal` and `run`, from the duel's current coins until both heroes are idle. */
-export async function settleDuel(world: World, start: Pair, o: { pool?: Coin; beacon?: (round: number) => Promise<Uint8Array> } = {}) {
+export async function settleDuel(world: World, start: Pair, roundCap: number, o: { pool?: Coin; beacon?: (round: number) => Promise<Uint8Array> } = {}) {
   const url = world.manifest.operator;
+  const entry = moduleAt(world, bytes(start[0].state.sessionModule));
+  if (!entry?.contract || entry.kind !== "duel" || moduleAt(world, bytes(start[1].state.sessionModule)) !== entry) throw new Error("no shared Duel for this session");
+  if (roundCap !== duelCap(entry)) throw new Error(`${entry.id}: wrong roundCap for the session`);
+  const contract = entry.contract;
+  if (o.pool && o.pool.script !== entry.script) throw new Error(`${entry.id}: pool coin is at another script`);
   let heroes = start;
-  let pool = o.pool ?? usableDuelCoin(world, await duelCoins(world), heroes[0].state.sessionExpiry as bigint, lifeOf(world, heroes));
+  let pool = o.pool ?? usableDuelCoin(world, await duelCoins(world, contract), heroes[0].state.sessionExpiry as bigint, lifeOf(world, heroes));
   if (!pool) throw new Error("no pool coin lives long enough for this duel");
   const steps: Step[] = [];
   while (heroes[0].state.mode === Mode.SESSION) {
     const c = challengerOf(heroes);
     const rolls = await rollsOf(world, heroes);
     let s: Spend;
-    if (rolls[0][8] !== 0) s = run(world, pool, heroes, rolls);
-    else if (inBand(rolls[c]!.subarray(10, 42), heroes[1 - c]!, wielded(world, heroes, rolls)[1 - c])) s = reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)), rolls);
-    else s = forfeit(world, pool, heroes);
+    if (rolls[0][8] !== 0) s = run(world, pool, heroes, rolls, roundCap, contract);
+    else if (inBand(rolls[c]!.subarray(10, 42), heroes[1 - c]!, wielded(world, heroes, rolls)[1 - c])) s = reveal(world, pool, heroes, await (o.beacon ?? beaconAt)(duelRound(heroes[0].state.sessionStart as bigint)), rolls, contract);
+    else s = forfeit(world, pool, heroes, contract);
     const sent = await spend(world, s.legs, s.spec);
     steps.push({ fn: s.legs[0]!.fn, ...sent });
     pool = await coin(url, sent.arkTxid, 0);

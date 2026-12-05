@@ -2,12 +2,11 @@
 import assert from "node:assert/strict";
 import { hex } from "@scure/base";
 import type { Locator, Page } from "playwright-core";
-import { ROUND_CAP } from "../../../src/engine/duel.ts";
 import vectors from "../../../src/engine/fight-vectors.json" with { type: "json" };
 import { heroBySerial } from "../../../src/world/heroes.ts";
 import { spend } from "../../../src/world/tx.ts";
 import { enterHunt } from "../../../src/world/wilds.ts";
-import { fightPath } from "../../../src/web/fight-link.ts";
+import { MAX_ROUNDS, fightPath } from "../../../src/web/fight-link.ts";
 import { LONG, NARROW, SHORT, WIDE, label, text, type Act } from "../kit.ts";
 
 export const server = true;
@@ -70,7 +69,7 @@ const act: Act = async (kit) => {
 
   const v = vectors[32]!;
   const fight = fightPath({
-    seed: hex.decode(v.seed), a: { genome: hex.decode(v.a.genome), level: v.a.level }, b: { genome: hex.decode(v.b.genome), level: v.b.level }, rounds: ROUND_CAP,
+    seed: hex.decode(v.seed), a: { genome: hex.decode(v.a.genome), level: v.a.level }, b: { genome: hex.decode(v.b.genome), level: v.b.level }, rounds: MAX_ROUNDS,
   });
   const none = serial + 1n;
   const routes: readonly [string, string, string, (p: Page) => Locator][] = [
@@ -88,7 +87,7 @@ const act: Act = async (kit) => {
     [`/grave/${none}`, "grave", "Play", grave],
     [`/hero/${serial}`, "hero-hunting", "Roster", heading("Sixteen loci")],
     [`/hero/${none}`, "hero-no-coin", "Roster", grave],
-    [fight, `fight-${ROUND_CAP}-rounds`, "Play", heading("Fight replay")],
+    [fight, `fight-${MAX_ROUNDS}-rounds`, "Play", heading("Fight replay")],
     ["/gallery", "gallery", "Roster", heading("Hero gallery")],
   ];
   for (const [route, name, tab, ready] of routes) {

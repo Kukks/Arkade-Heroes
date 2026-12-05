@@ -1,21 +1,32 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript, asset } from "@arkade-os/sdk";
-import { CATALOG, planManifest } from "./genesis.ts";
+import deathMatchArtifact from "../../contracts/artifacts/death_match.json" with { type: "json" };
+import duelArtifact from "../../contracts/artifacts/duel.json" with { type: "json" };
+import heroArtifact from "../../contracts/artifacts/hero.json" with { type: "json" };
+import offerArtifact from "../../contracts/artifacts/offer.json" with { type: "json" };
+import wildsArtifact from "../../contracts/artifacts/wilds.json" with { type: "json" };
+import { POOL_COINS, POOL_SATS } from "./duel.ts";
+import { CATALOG, STOCK, planManifest } from "./genesis.ts";
 import { bidTerms, serialOf } from "./kernel.ts";
-import { bidPieces, instantiate, openWorld, type Contract, type Deps } from "./world.ts";
+import { parseManifest, serializeManifest, type Manifest, type ModuleEntry } from "./manifest.ts";
+import { bidPieces, covenantOnly, instantiate, moduleAt, openWorld, served, servedKind, type Contract, type Deps, type ModuleKind } from "./world.ts";
 
 const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
-const on = (network: string): Deps => ({
+const on = (network: string, timelock: { type: "seconds" | "blocks"; value: bigint } = { type: "seconds", value: 1024n }): Deps => ({
   operator: { getInfo: async () => ({
-    signerPubkey: "02" + hex.encode(key), network, unilateralExitDelay: 1024n,
-    checkpointTapscript: hex.encode(CSVMultisigTapscript.encode({ timelock: { type: "seconds", value: 1024n }, pubkeys: [key] }).script),
+    signerPubkey: "02" + hex.encode(key), network, unilateralExitDelay: timelock.value,
+    checkpointTapscript: hex.encode(CSVMultisigTapscript.encode({ timelock, pubkeys: [key] }).script),
   }) } as Deps["operator"],
   indexer: {} as Deps["indexer"],
 });
+const plan = (deps: Deps) => planManifest(deps, "http://operator", "41".repeat(32), key, [{ seqSupply: 1000n, gen0: 1000n, treasury: key, price: 10_000n }], 43_200,
+  { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 });
+const adding = (manifest: Manifest, ...more: ModuleEntry[]): Manifest => ({ ...manifest, modules: [...manifest.modules!, ...more] });
 
 test("a world's addresses are built for its manifest's network, and an operator on another network is refused", async () => {
   const manifest = await planManifest(on("regtest"), "http://operator", "41".repeat(32), key, [{ seqSupply: 1000n, gen0: 1000n, treasury: key, price: 10_000n }], 43_200, { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 });
@@ -46,4 +57,88 @@ test("a BuyOffer for a bid and buyer outside the three its pieces were checked o
   assert.doesNotThrow(() => world.buyOffer(bidTerms(serialOf(9n, 77n), 123_456n, 1_987_654_321n), buyer, program));
   const twice = (bid: Uint8Array, k: Uint8Array, p: Uint8Array) => ({ vtxoScript: { functionByName: () => ({ arkadeScript: concatBytes(p, p, k, bid) }) } }) as unknown as Contract;
   assert.throws(() => bidPieces(twice), /must hold its buyer's program, then key, then bid, once each/);
+});
+
+test("a manifest from before the Duel constructor cap is refused naming roundCap", async () => {
+  const prior = JSON.parse(readFileSync(new URL("../../test/manifests/pre-modules.json", import.meta.url), "utf8"));
+  assert.throws(() => parseManifest(prior), /manifest\.duel: missing field roundCap/);
+  await assert.rejects(openWorld(prior, on("regtest")), /manifest\.duel\.roundCap/);
+});
+
+test("a manifest with roundCap and no module list opens with each kind's first script", async () => {
+  const text = readFileSync(new URL("../../test/manifests/no-module-list.json", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const manifest = parseManifest(JSON.parse(text));
+  assert.equal(manifest.modules, undefined);
+  assert.equal(serializeManifest(manifest), text);
+  const world = await openWorld(manifest, on("regtest", { type: "blocks", value: 10n }));
+  assert.deepEqual([...world.modules.values()].map((m) => [m.id, m.script, m.contract === world[m.kind as ModuleKind]]), [
+    ["wilds.1", "512069ea5931c3f501dbad6aa4d8d47bbd9d22fd0c2ed3ebe6160dc29cdf13d76562", true],
+    ["duel.1", "5120f68c80524bd6744e6e782c0a003108b6e501ac6c03b44635963da7ab9c39ba22", true],
+    ["deathMatch.1", "5120b4408de67c6dc15b40a51fb5fb50f65ec8bcc7828d84741427c604e7ef206069", true],
+  ]);
+});
+
+test("planManifest lists each kind's .1 at the script it derives, with its pool, and the list reads back to the same bytes", async () => {
+  const deps = on("regtest");
+  const manifest = await plan(deps);
+  const world = await openWorld(manifest, deps);
+  assert.equal(manifest.duel.roundCap, 20);
+  assert.deepEqual(manifest.modules!.find((m) => m.id === "duel.1")?.args, manifest.duel);
+  assert.deepEqual(manifest.modules!.map((e) => [e.id, e.script, e.pool, e.status]), [
+    ["wilds.1", hex.encode(world.wilds.pkScript), { coins: STOCK.coins, sats: STOCK.sats, trophy: STOCK.trophy }, "open"],
+    ["duel.1", hex.encode(world.duel.pkScript), { coins: POOL_COINS, sats: POOL_SATS }, "open"],
+    ["deathMatch.1", hex.encode(world.deathMatch.pkScript), { coins: POOL_COINS, sats: POOL_SATS }, "open"],
+  ]);
+  const text = serializeManifest(manifest);
+  assert.equal(serializeManifest(parseManifest(JSON.parse(text))), text);
+});
+
+test("a listed module whose script is not the one this build derives is refused at open", async () => {
+  const deps = on("regtest");
+  const manifest = await plan(deps);
+  const [wilds, duel, deathMatch] = manifest.modules!;
+  const nowhere = "5120" + "00".repeat(32);
+  await assert.rejects(openWorld({ ...manifest, modules: [wilds!, { ...duel!, script: nowhere }, deathMatch!] }, deps), /duel.1: recomputed script [0-9a-f]+ is not the manifest's 5120(00){32}/);
+  await assert.rejects(openWorld({ ...manifest, duel: { ...manifest.duel, poolWindow: 68_401 } }, deps), new RegExp(`duel.1: recomputed script [0-9a-f]+ is not the manifest's ${duel!.script}`));
+  const second = { ...duel!, id: "duel.2", args: { ...duel!.args, poolWindow: 68_401 }, script: nowhere };
+  await assert.rejects(openWorld(adding(manifest, second), deps), /duel.2: recomputed script [0-9a-f]+ is not the manifest's 5120(00){32}/);
+  const script = [...(await instantiate(adding(manifest, second), deps)).modules.values()].find((m) => m.id === "duel.2")!.script;
+  const world = await openWorld(parseManifest(JSON.parse(serializeManifest(adding(manifest, { ...second, script })))), deps);
+  const m = moduleAt(world, hex.decode(script.slice(4)));
+  assert.deepEqual([m?.id, m?.contract && hex.encode(m.contract.pkScript)], ["duel.2", script]);
+  assert.notEqual(script, duel!.script);
+});
+
+test("a listed module whose artifact this build lacks opens, known by its script alone and never derived", async () => {
+  const deps = on("regtest");
+  const manifest = await plan(deps);
+  const later: ModuleEntry = {
+    id: "duel.2", kind: "duel", artifact: "duel_v2", codeHash: "sha256:" + "00".repeat(32), args: { poolWindow: 68_400, roundCap: 4 },
+    script: "5120" + "77".repeat(32), pool: { coins: 2, sats: 330n }, status: "open",
+  };
+  const world = await openWorld(parseManifest(JSON.parse(serializeManifest(adding(manifest, later)))), deps);
+  const program = new Uint8Array(32).fill(0x77);
+  assert.deepEqual({ ...moduleAt(world, program) }, { ...later, contract: undefined });
+  assert.equal(servedKind(world, program), undefined);
+  assert.deepEqual(served(world).map((m) => m.id), ["wilds.1", "duel.1", "deathMatch.1"]);
+  assert.deepEqual([...(await openWorld({ ...manifest, modules: [later] }, deps)).modules.values()].map((m) => m.id), ["wilds.1", "duel.1", "deathMatch.1", "duel.2"]);
+  const [wilds, duel, deathMatch] = manifest.modules!;
+  await assert.rejects(openWorld({ ...manifest, modules: [wilds!, { ...duel!, artifact: "duel_v2" }, deathMatch!] }, deps), /duel.1: this build cannot derive the world's first duel/);
+});
+
+test("a listed module of this build's artifact must carry its codeHash, be of its kind and take only its fields", async () => {
+  const deps = on("regtest");
+  const manifest = await plan(deps);
+  const duel = manifest.modules![1]!;
+  const open = (e: Partial<ModuleEntry>) => openWorld(adding(manifest, { ...duel, id: "duel.2", ...e }), deps);
+  await assert.rejects(open({ codeHash: "sha256:" + "00".repeat(32) }), new RegExp(`duel.2: this build's duel artifact is ${duel.codeHash}, not sha256:(00){32}`));
+  await assert.rejects(open({ id: "wilds.2", kind: "wilds", args: { stockWindow: 50_400, trophy: manifest.wilds.trophy } }), /wilds.2: the duel artifact is a Duel, not a wilds/);
+  await assert.rejects(open({ args: { ...duel.args, stockWindow: 86_400 } }), /duel.2: this build's duel artifact takes no stockWindow/);
+  await assert.rejects(open({ args: { ...duel.args, roundCap: 6 } }), /duel.2: args.roundCap: expected a positive multiple of 4 of at most 20/);
+});
+
+test("every leaf of a module artifact is a covenant function on the operator's key, which Offer's exit and Hero's tag are not", () => {
+  for (const artifact of [wildsArtifact, duelArtifact, deathMatchArtifact]) covenantOnly(artifact);
+  assert.throws(() => covenantOnly(offerArtifact), /Offer.exit: not a covenant function on the operator's key/);
+  assert.throws(() => covenantOnly(heroArtifact), /Hero.tag: not a covenant function on the operator's key/);
 });

@@ -24,7 +24,7 @@ const deps: Deps = {
 const world = await instantiate({
   network: "regtest", operator: "http://localhost:7070", signer: "02" + hex.encode(op), genesis: hex.encode(base.worldId), publisher: hex.encode(op),
   renewWindow: 43_200, lanes: [{ id: 0n, seqSupply: 1000n, treasury: "bb".repeat(32), price: 10_000n, script: "", breedPrice: FEE }],
-  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400 }, deathMatch: { poolWindow: 68_400 },
+  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400, roundCap: 20 }, deathMatch: { poolWindow: 68_400 },
 }, deps);
 const lane: Coin = {
   txid: "00".repeat(32), vout: 0, value: 1_000, script: hex.encode(world.lane(0n).pkScript), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: now + 86_400, commitmentTxids: [],

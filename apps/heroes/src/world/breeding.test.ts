@@ -124,7 +124,7 @@ const treasury = fill(32, 0xbb);
 const world = await instantiate({
   network: "regtest", operator: "http://localhost:7070", signer: "02" + hex.encode(key), genesis: "41".repeat(32), publisher: hex.encode(key),
   renewWindow: 43_200, lanes: [{ id: 3n, seqSupply: 1000n, treasury: hex.encode(treasury), price: 10_000n, script: "", breedPrice: 2_000n }],
-  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400 }, deathMatch: { poolWindow: 68_400 },
+  wilds: { trophy: "ab".repeat(32) + "0000", stockWindow: 50_400 }, duel: { poolWindow: 68_400, roundCap: 20 }, deathMatch: { poolWindow: 68_400 },
 }, deps);
 const coin = (script: Uint8Array, value: number, assets: Record<string, bigint>): Coin => ({
   txid: "00".repeat(32), vout: 0, value, script: hex.encode(script), isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 0, commitmentTxids: [],

@@ -7,6 +7,7 @@ import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { EVMNET, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
+import { listing } from "../../test/listing.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import { autoConcede, concession, decided, setAutoConcede } from "./duels.ts";
 import { MIN_LENGTH, orderDuel, type Pair } from "../world/duel.ts";
@@ -17,12 +18,12 @@ import type { Signer } from "../world/tx.ts";
 import type { World } from "../world/world.ts";
 
 const f = JSON.parse(readFileSync(new URL("../../test/vm/testdata/duel.json", import.meta.url), "utf8"));
-const world = {
+const world = listing({
   worldId: hex.decode(f.worldId), duel: { pkScript: concatBytes(Uint8Array.of(0x51, 0x20), hex.decode(f.module)) },
   deathMatch: { pkScript: new Uint8Array(34).fill(4) }, wilds: { pkScript: new Uint8Array(34).fill(5) },
   manifest: { renewWindow: f.renewWindow, operator: "http://operator.test" },
   assets: { hero: "hero" }, hero: () => ({}), heroScript: (serial: bigint) => Uint8Array.of(Number(serial & 0xffn)),
-} as unknown as World;
+});
 const coin = (over: Partial<Coin> = {}): Coin => ({
   txid: "00".repeat(32), vout: 0, value: f.value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: undefined, assets: [], commitmentTxids: [], ...over,
 });
@@ -64,7 +65,7 @@ test("so when that first challenge is the one accepted and its hero loses, the p
   }));
   const pair = [staked[0], { ...staked[1], state: { ...staked[1].state, xp: 5_000n } }] as unknown as Pair;
   const challenger = pair[0];
-  assert.equal(decided(world, pair, hex.decode(f.friendly.signature)).loser, 0, "the challenger loses this pair's fight");
+  assert.equal(decided(world, pair, hex.decode(f.friendly.signature), f.roundCap).loser, 0, "the challenger loses this pair's fight");
 
   const before: Hero = {
     ...challenger, coin: { ...challenger.coin, expiresAt: f.t + f.length + 600 + 2 * f.renewWindow },
@@ -78,7 +79,7 @@ test("so when that first challenge is the one accepted and its hero loses, the p
 
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ round: f.friendly.round, signature: f.friendly.signature })));
   const signed: string[] = [];
-  const seen = { heroes: pair, rolls: f.staked.rolls.map((r: string) => hex.decode(r)), stock: [], pool: [coin({ expiresAt: f.t + f.length + f.renewWindow })] };
+  const seen = { heroes: pair, rolls: f.staked.rolls.map((r: string) => hex.decode(r)), stock: [], pool: [coin({ script: hex.encode(world.duel.pkScript), expiresAt: f.t + f.length + f.renewWindow })] };
   await concession(world, seen, { fn: "beacon", round: f.friendly.round }, timeOfRound(f.friendly.round, EVMNET) + 2,
     (h) => h === challenger, async (d) => { signed.push(hex.encode(d)); return new Uint8Array(64); });
   assert.deepEqual(signed, [], `the fixture's concession digest for the challenger is ${f.staked.concessions[0]}`);

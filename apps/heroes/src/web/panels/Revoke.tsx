@@ -33,7 +33,7 @@ export function Revoke({ hero }: { hero: Hero }) {
       <h2 id="revoke-title">Withdraw all</h2>
       {hero.state.mode === Mode.IDLE ? (
         <>
-          <p className="muted">Voids every challenge and stud offer you signed for hero {label}, on the board or sent as a link. Ones you sign after this still work.</p>
+          <p className="muted">Ends every challenge, stud offer and sale listing you signed for hero {label}. Sign again to post new ones.</p>
           <div className="btn-row">
             <button type="button" className="btn" disabled={busy} onClick={onWithdraw}>Withdraw all for {label}</button>
           </div>
@@ -44,6 +44,7 @@ export function Revoke({ hero }: { hero: Hero }) {
         <SignSheet action="Withdraw all for" serial={hero.serial} expected={sheet.expected} failed="Nothing was withdrawn"
           lines={[
             `Withdraws every open challenge and stud offer of ${label} at once.`,
+            `Also ends this hero’s sale listing.`,
             `The signature works until ${until(sheet.notAfter)}, for this withdrawal only.`,
           ]}
           onConfirm={withdrawNow(sheet)} onCancel={() => setSheet(null)} />

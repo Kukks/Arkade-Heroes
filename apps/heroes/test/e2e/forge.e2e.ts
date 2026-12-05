@@ -185,7 +185,7 @@ test("a hunt wins TROPHY, its owner forges an item at the test price and stashes
 test("the publisher renews a Forge coin in a batch to the same script, value and control unit", async () => {
   const [old] = await forgeCoins(world);
   assert.ok(old);
-  const batch = await renewInBatch(world, renewForge(world, old, keySigner(publisher.privateKey)).legs);
+  const batch = await renewInBatch(world, renewForge(world.forge!, old, keySigner(publisher.privateKey)).legs);
   record("forge renewal", batch);
   assert.ok(batch.commitmentTxid, `batch: ${batch.error} ${JSON.stringify(batch.events)}`);
   const renewed = await until("the renewed Forge coin", async () =>

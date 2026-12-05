@@ -133,8 +133,8 @@ type world struct {
 	owner, receiver, stranger, publisher, buyer party
 	heroArt, laneArt, offerArt, vaultArt        *vmtest.Artifact
 	buyOfferArt                                 *vmtest.Artifact
-	heroes                                      map[int64]*vmtest.Instance
-	lanes                                       map[[2]int64]*vmtest.Instance
+	heroes                                      map[string]*vmtest.Instance
+	lanes                                       map[string]*vmtest.Instance
 	offer, vault                                *vmtest.Instance
 	price                                       int64
 }
@@ -158,7 +158,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{heroes: map[int64]*vmtest.Instance{}, lanes: map[[2]int64]*vmtest.Instance{}}
+	w := &world{heroes: map[string]*vmtest.Instance{}, lanes: map[string]*vmtest.Instance{}}
 	if err := json.Unmarshal(raw, &w.f); err != nil {
 		t.Fatal(err)
 	}
@@ -233,15 +233,21 @@ func (w *world) bidPieces(t *testing.T) map[string][]byte {
 }
 
 func (w *world) heroTree(t *testing.T, serial int64) *vmtest.Instance {
-	if inst, ok := w.heroes[serial]; ok {
+	return w.heroTreeIn(t, w.worldID, w.hero, serial)
+}
+
+// heroTreeIn is one world's Hero tree: its id, its HERO asset and the serial.
+func (w *world) heroTreeIn(t *testing.T, worldID []byte, heroAsset asset.AssetId, serial int64) *vmtest.Instance {
+	key := fmt.Sprintf("%x/%x/%d/%d", worldID, heroAsset.Txid, heroAsset.Index, serial)
+	if inst, ok := w.heroes[key]; ok {
 		return inst
 	}
 	values := map[string][]byte{
-		"worldId": w.worldID, "serial": le(serial, 32), "engageHash": make([]byte, 32),
+		"worldId": worldID, "serial": le(serial, 32), "engageHash": make([]byte, 32),
 		"renewWindow": vmtest.ScriptInt(t, heroRenewWindow), "breedHash": make([]byte, 32),
 	}
 	maps.Copy(values, w.bidPieces(t))
-	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
+	vmtest.PutAssetID(t, values, "heroAsset", heroAsset)
 	vmtest.PutAssetID(t, values, "seqAsset", w.seq)
 	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
 		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
@@ -261,7 +267,7 @@ func (w *world) heroTree(t *testing.T, serial int64) *vmtest.Instance {
 	if !bytes.Equal(arkade.ArkadeScriptHash(inst.Scripts["breed"]), breedHash) {
 		t.Fatal("breed hash changed after instantiation")
 	}
-	w.heroes[serial] = inst
+	w.heroes[key] = inst
 	return inst
 }
 
@@ -287,8 +293,22 @@ func (w *world) laneConstants(t *testing.T, serial int64) map[string][]byte {
 	}
 }
 
+// source is the one world a lane takes immigrants from: its HERO asset, the hash of its Hero.retire
+// and the serials it mints. noSource's range is empty, so no serial is one a source mints.
+type source struct {
+	hero        asset.AssetId
+	retire      []byte
+	floor, ceil int64
+}
+
+func noSource() source { return source{retire: make([]byte, 32), floor: 1, ceil: 0} }
+
 func (w *world) lane(t *testing.T, laneID, supply int64) *vmtest.Instance {
-	key := [2]int64{laneID, supply}
+	return w.laneFrom(t, laneID, supply, noSource())
+}
+
+func (w *world) laneFrom(t *testing.T, laneID, supply int64, src source) *vmtest.Instance {
+	key := fmt.Sprintf("%d/%d/%x/%d/%x/%d/%d", laneID, supply, src.hero.Txid, src.hero.Index, src.retire, src.floor, src.ceil)
 	if inst, ok := w.lanes[key]; ok {
 		return inst
 	}
@@ -307,6 +327,10 @@ func (w *world) lane(t *testing.T, laneID, supply int64) *vmtest.Instance {
 	values["breedHash"] = arkade.ArkadeScriptHash(w.heroTree(t, base).Scripts["breed"])
 	values["breedPrice"] = vmtest.ScriptInt(t, breedPrice)
 	maps.Copy(values, w.offerPieces(t))
+	vmtest.PutAssetID(t, values, "srcHero", src.hero)
+	values["srcRetire"] = src.retire
+	values["srcFloor"] = vmtest.ScriptInt(t, src.floor)
+	values["srcCeil"] = vmtest.ScriptInt(t, src.ceil)
 	inst := vmtest.Tree(t, w.laneArt, values, w.server, w.emu.PubKey())
 	w.lanes[key] = inst
 	return inst
