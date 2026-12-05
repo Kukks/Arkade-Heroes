@@ -206,7 +206,7 @@ export function App() {
       : path === "/graveyard" ? <Graveyard route={route} />
       : path === "/forge" ? <Forge />
       : path === "/market" ? <Market route={route} />
-      : <Roster />;
+      : <Roster showMoves={game.world.sources.length > 0} />;
   }
 
   return (

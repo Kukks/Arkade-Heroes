@@ -51,7 +51,9 @@ const t = {
     return { txid, amount: Number(f.amount), ...(await t.tuple()) };
   },
   async summon(txid: string) {
-    const offer = (await coinsAt(world.manifest.operator, [hex.encode(world.offer(p.key, p.program).pkScript)])).find((c) => c.txid === txid && !c.isSpent);
+    const listed = async () => (await coinsAt(world.manifest.operator, [hex.encode(world.offer(p.key, p.program).pkScript)])).find((c) => c.txid === txid && !c.isSpent);
+    let offer = await listed();
+    for (const end = Date.now() + 20_000; !offer && Date.now() < end; offer = await listed()) await new Promise((r) => setTimeout(r, 500));
     if (!offer) throw new Error(`offer ${txid} not listed`);
     const latest = await fetchLatest();
     const round = A.nextRound(timeOfRound(latest.round, EVMNET));

@@ -8,8 +8,9 @@ import {
 } from "../world/actions.ts";
 import { UNCHECKED, isStray, runningCheck, type ClosedLanes, type Live } from "../world/audit.ts";
 import type { Destination } from "../world/card.ts";
+import { heroBySerial } from "../world/heroes.ts";
 import { CARRIER } from "../world/kernel.ts";
-import { coin, coinAt, coinsAt, heroesOf, laneCoin, type Coin, type Hero } from "../world/ledger.ts";
+import { coin, coinAt, coinsAt, held, heroesOf, holders, laneCoin, type Coin, type Hero } from "../world/ledger.ts";
 import { finishPending } from "../world/pending.ts";
 import { coinLists, look, nextStep, withBeacon, withPartner } from "../world/sessions.ts";
 import { renewInBatch, spend, type Signer } from "../world/tx.ts";
@@ -20,6 +21,7 @@ import { concession } from "./duels.ts";
 import { finishForges } from "./forges.ts";
 import { HeroRenewals } from "./hero-renewal.ts";
 import { MarketLedger } from "./market.ts";
+import { moveChoice, type MoveLane, type MoveSource } from "./move.ts";
 import { plain, startupReason } from "./plain.ts";
 import type { PinnedExecutor, Player } from "./wallet.ts";
 
@@ -37,6 +39,7 @@ export interface Snapshot {
   readonly problems: ReadonlyMap<bigint, string>;
   /** The audit's sentence once two refreshes running found a control unit out of place; nothing that pays the world goes out until a live check passes. */
   readonly halted: string | null;
+  readonly moves?: { readonly sources: readonly MoveSource[]; readonly lanes: readonly MoveLane[]; readonly error?: string };
 }
 
 export const POLL_MS = 3_000;
@@ -78,6 +81,7 @@ export class Game {
   private readonly heroRenewals: HeroRenewals | undefined;
   private readonly nextCheck: (hints: readonly string[]) => Promise<Live>;
   private ticking: Promise<void> | null = null;
+  private readingMoves: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   /** `unaudited` opens the world for the player's own sats alone: its audit failed, so nothing that pays the world goes out until a reload passes it. */
@@ -188,6 +192,7 @@ export class Game {
   }
 
   async refresh() {
+    this.refreshMoves();
     const url = this.world.manifest.operator;
     const offerScript = hex.encode(this.world.offer(this.player.key, this.player.program).pkScript);
     try {
@@ -217,6 +222,44 @@ export class Game {
       this.set({ refreshError: plain("Could not refresh", e) });
       return false;
     }
+  }
+
+  private async moveLanes(): Promise<MoveLane[]> {
+    const { manifest, assets } = this.world;
+    const coins = await holders(manifest.operator, assets.heroCtrl);
+    return manifest.lanes.filter((lane) => lane.source).map((lane) => {
+      const coin = !this.live.closed.has(lane.id) && coins.find((c) => c.script === lane.script && !c.isSpent && !c.isSwept && held(c, assets.heroCtrl) === 1n);
+      return coin ? { lane, coin } : { lane };
+    });
+  }
+
+  private refreshMoves() {
+    if (this.unaudited || !this.world.sources?.length || this.readingMoves) return;
+    const sources = this.world.sources.map(async (source): Promise<MoveSource> => {
+      try {
+        const heroes = await heroesOf(source, this.player.key);
+        return { source, heroes: heroes.sort(bySerial), ...(heroes.skipped.length && { error: "Some records in this source could not be read." }) };
+      } catch (e) {
+        return { source, heroes: [], error: plain("Could not read the source world", e) };
+      }
+    });
+    const lanes = this.moveLanes().then(
+      (lanes) => ({ lanes }),
+      (e: unknown) => ({ lanes: this.world.manifest.lanes.filter((lane) => lane.source).map((lane) => ({ lane })), error: plain("Could not read the receiving lanes", e) }),
+    );
+    this.readingMoves = Promise.all([Promise.all(sources), lanes]).then(([sources, receiving]) => {
+      this.set({ moves: { sources, ...receiving } });
+    }).finally(() => { this.readingMoves = null; });
+  }
+
+  get movesPaused() { return this.unaudited || this.snap.halted !== null; }
+
+  async prepareMove(source: World, serial: bigint) {
+    if (this.movesPaused || !this.world.sources.includes(source)) return "This world cannot receive heroes right now.";
+    const [hero, lanes] = await Promise.all([heroBySerial(source, serial), this.moveLanes()]);
+    if (!hero || hex.encode(hero.sheet.ownerKey as Uint8Array) !== hex.encode(this.player.key)) return "This hero is no longer in your wallet.";
+    const choice = moveChoice(source, hero, lanes, nowSeconds());
+    return typeof choice === "string" ? choice : { hero, ...choice };
   }
 
   /** The live check: a unit it cannot locate, mid-spend or unread, changes nothing until three checks running cannot; one out of place on two checks running halts the page until a check passes. */

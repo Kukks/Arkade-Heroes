@@ -137,6 +137,22 @@ function bootsSession() {
   throw new Error("duel fixture: no session where the acceptor's Swift Boots change the loser");
 }
 
+function capWinners() {
+  const s = session(8n, STAKE, FULL);
+  const first = enc(D.revealed(s.pair, sig));
+  const four = D.ran(s.pair, first, 4);
+  if (!four.over || four.winner !== 1) throw new Error("duel fixture: cap 4 must pay the acceptor");
+  const runs = [first];
+  let twenty = D.ran(s.pair, first, FIRST_DUEL_ROUND_CAP);
+  while (!twenty.over) {
+    const next = enc(twenty.next);
+    runs.push(next);
+    twenty = D.ran(s.pair, next, FIRST_DUEL_ROUND_CAP);
+  }
+  if (twenty.winner !== 0 || runs.length * D.RUN_ROUNDS !== FIRST_DUEL_ROUND_CAP) throw new Error("duel fixture: cap 20 must pay the challenger at round 20");
+  return { ...s.json, runs: runs.map((r) => r.map(hex)) };
+}
+
 const friendly = session(4n, 0n, FULL);
 const fixture = {
   worldId: hex(worldId), module: hex(module), t: Number(t), length: Number(LENGTH), value: Number(VALUE),
@@ -151,6 +167,7 @@ const fixture = {
   forfeit: session(6n, STAKE, { low: acceptorRating + 1, high: acceptorRating + 100 }).json,
   runs: Object.fromEntries(KINDS.map((kind) => [kind, runRow(kind, found.get(kind)!, FIRST_DUEL_ROUND_CAP)])),
   capFour: runRow("cap", found.get("continues")!, 4),
+  capWinners: capWinners(),
   gear: {
     revealed: Object.fromEntries(GEARED.map((k) => [k.join(","), geared(friendly.pair, sig, k)])),
     run: runRow("continues", 4n, FIRST_DUEL_ROUND_CAP, GEARED[2]),

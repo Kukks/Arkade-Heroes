@@ -1,29 +1,31 @@
 import { Suspense, lazy, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArkAddress, ArkNote } from "@arkade-os/sdk";
+import { hex } from "@scure/base";
 import { encodeDestination, type Destination } from "../../world/card.ts";
 import { handleMethod, publishHandle, resolveHandle } from "../../world/handles.ts";
+import type { Game } from "../game.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
 import { addressOf, arkadeExplorer, assetLabel, isHandle, keyTail, lightningEnabled, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
 import "../ui/SignSheet.css";
+import { Copy, WalletReceive, type ReceiveState } from "./WalletReceive.tsx";
+
+export { Copy } from "./WalletReceive.tsx";
 
 const DIRECTORY: string | undefined = import.meta.env.VITE_LNURL;
 const SOLVER = pinnedSolver(import.meta.env);
 const EXPLORER = arkadeExplorer(import.meta.env.VITE_EXPLORER);
 const Lightning = lazy(() => import("../panels/Lightning.tsx"));
 
-export function Copy({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState<string | null>(null);
-  const copy = () => navigator.clipboard.writeText(text).then(() => "Copied", () => "Select and copy").then((s) => {
-    setDone(s);
-    setTimeout(() => setDone(null), 1400);
-  });
-  return (
-    <>
-      <button type="button" className="btn sm" onClick={() => void copy()} aria-label={label}>{done ?? "Copy"}</button>
-      <span className="sr-only" role="status">{done}</span>
-    </>
-  );
+const receiveInFlight = new WeakMap<Game, Promise<string>>();
+
+function receiveAddress(game: Game, directory: string, preferred: string | undefined) {
+  const pending = receiveInFlight.get(game);
+  if (pending) return pending;
+  const claim = publishHandle({ baseUrl: directory }, game.player.wallet, game.world, game.dest, preferred)
+    .finally(() => receiveInFlight.delete(game));
+  receiveInFlight.set(game, claim);
+  return claim;
 }
 
 type Said = { readonly ok?: string | undefined; readonly error?: string | undefined; readonly wait?: string | undefined };
@@ -139,44 +141,39 @@ function Assets() {
   );
 }
 
-function Handle({ directory }: { directory: string }) {
+function Handle({ directory, ready, handle, onClaimed }: {
+  directory: string;
+  ready: boolean;
+  handle: string | null;
+  onClaimed: (address: string) => void;
+}) {
   const game = useGame();
-  const stored = `heroes.handle.${handleMethod(game.world.worldId)}.${directory}`;
-  const [handle, setHandle] = useState(() => localStorage.getItem(stored));
   const [name, setName] = useState("");
   const [claim, runClaim] = useAction("The handle was not claimed");
 
   const onClaim = (e: FormEvent) => {
     e.preventDefault();
+    if (!ready || claim.busy || !name.trim()) return;
     void runClaim(async () => {
       const h = await publishHandle({ baseUrl: directory }, game.player.wallet, game.world, name.trim().toLowerCase(), game.dest);
-      localStorage.setItem(stored, h);
-      setHandle(h);
+      onClaimed(h);
       return "Claimed. Anyone can send you sats and heroes at this handle.";
     });
   };
 
   return (
-    <section className="card">
-      <h2 className="hud">Your handle</h2>
-      {handle ? (
-        <>
-          <div className="addr-box"><span className="addr mono" data-testid="handle">{handle}</span><Copy text={handle} label="Copy handle" /></div>
-          <p className="muted">
-            Your key ends <b className="mono" data-testid="key-tail">{keyTail(game.player.key)}</b>. Someone sending to your handle for the first time is asked to check this with you.
-          </p>
-        </>
-      ) : (
+    <>
+      {!handle && (
         <form className="form" onSubmit={onClaim}>
-          <p className="muted">A short name others can send sats and heroes to, instead of an address or a hero code.</p>
+          <p className="muted">Choose a name for your address.</p>
           <label className="field"><span>Name</span>
             <input className="wallet-input" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
-          <div className="btn-row"><button type="submit" className="btn" disabled={claim.busy || !name.trim()}>{claim.busy ? "Claiming…" : "Claim handle"}</button></div>
+          <div className="btn-row"><button type="submit" className="btn" disabled={!ready || claim.busy || !name.trim()}>{claim.busy ? "Claiming…" : "Claim handle"}</button></div>
         </form>
       )}
       <Outcome {...claim} />
-    </section>
+    </>
   );
 }
 
@@ -186,6 +183,9 @@ export function WalletPage() {
   const game = useGame();
   const snap = useSnapshot(game);
   const [address, setAddress] = useState("");
+  const [receive, setReceive] = useState<ReceiveState | undefined>(DIRECTORY ? { kind: "loading" } : undefined);
+  const [receiveAttempt, retryReceive] = useState(0);
+  const [handle, setHandle] = useState<string | null>(null);
   const [renewal, setRenewal] = useState<Renewal | undefined>(undefined);
   const [note, setNote] = useState("");
   const [to, setTo] = useState("");
@@ -197,6 +197,23 @@ export function WalletPage() {
   const [recover, runRecover] = useAction("The sats were not recovered");
   const code = encodeDestination(game.dest);
   const mainnet = game.world.manifest.network === "bitcoin";
+  const previousHandleKey = `heroes.handle.${handleMethod(game.world.worldId)}.${DIRECTORY}`;
+  const handleKey = `${previousHandleKey}.${hex.encode(game.player.key)}`;
+
+  useEffect(() => {
+    if (!DIRECTORY) return;
+    let live = true;
+    const preferred = localStorage.getItem(handleKey) ?? localStorage.getItem(previousHandleKey) ?? undefined;
+    setReceive({ kind: "loading" });
+    void receiveAddress(game, DIRECTORY, preferred).then((address) => {
+      if (!live) return;
+      setHandle(preferred === address ? address : null);
+      setReceive({ kind: "ready", address });
+    }, (e: unknown) => {
+      if (live) setReceive({ kind: "failed", error: plain("Could not get your Lightning address", e) });
+    });
+    return () => { live = false; };
+  }, [game, handleKey, previousHandleKey, receiveAttempt]);
 
   useEffect(() => {
     void game.player.wallet.getAddress().then(setAddress);
@@ -264,10 +281,14 @@ export function WalletPage() {
             </div>
           )}
           <Outcome ok={recover.ok} error={recover.error} />
-          <h2 className="hud">Your Arkade address</h2>
-          <div className="addr-box"><span className="addr mono" data-testid="address">{address || "…"}</span>{address && <Copy text={address} label="Copy address" />}</div>
+          <WalletReceive state={receive} arkadeAddress={address} onRetry={() => retryReceive((n) => n + 1)}
+            preferred={handle ? { address: handle, keyTail: keyTail(game.player.key) } : undefined} />
           <p className="muted" data-testid="renewal">{renewalLine(renewal)}</p>
           {EXPLORER && <a className="btn sm ghost" href={EXPLORER} target="_blank" rel="noopener">Open Arkade Explorer</a>}
+          {DIRECTORY && <Handle directory={DIRECTORY} ready={receive?.kind === "ready"} handle={handle} onClaimed={(address) => {
+            setHandle(address);
+            localStorage.setItem(handleKey, address);
+          }} />}
         </section>
 
         <section className="card">
@@ -276,7 +297,6 @@ export function WalletPage() {
           <div className="addr-box"><span className="addr mono" data-testid="hero-code">{code}</span><Copy text={code} label="Copy hero code" /></div>
         </section>
 
-        {DIRECTORY && <Handle directory={DIRECTORY} />}
         <Assets />
 
         {!mainnet && (

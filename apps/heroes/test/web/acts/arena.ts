@@ -286,10 +286,11 @@ const act: Act = async (kit) => {
     await modes(kit, [ha, hb], Mode.SESSION);
     await a.page.goto(`${kit.base}#/hero/${ha}`);
     await panel(b).getByText(/^Waiting for drand round \d+/).waitFor(LONG);
-    const steps = panel(b).getByRole("list", { name: "Steps on the ledger" });
-    await steps.getByText("Reveal").waitFor({ timeout: DUEL });
-    await steps.getByText(/^Run step \d+$/).first().waitFor(SHORT);
-    await kit.shot(b.page, "duel-running");
+    const steps = (p: Player) => panel(p).getByRole("list", { name: "Steps on the ledger" });
+    const stepper = await Promise.any([a, b].map((p) => steps(p).getByText("Reveal").waitFor({ timeout: DUEL }).then(() => p)))
+      .catch((e: AggregateError) => { throw e.errors[0]; });
+    await steps(stepper).getByText(/^Run step \d+$/).first().waitFor(SHORT);
+    await kit.shot(stepper.page, "duel-running");
     await modes(kit, [ha, hb], Mode.IDLE);
   });
   await panel(b).getByText(/^(Won|Lost) the fight\.$/).waitFor({ timeout: DUEL });

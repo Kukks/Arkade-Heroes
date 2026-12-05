@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { hex } from "@scure/base";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { ArkAddress, SingleKey } from "@arkade-os/sdk";
+import { deriveSessionToken } from "@arkade-os/lnurl-client";
 import { encodeDestination, signCard } from "./card.ts";
 import { handleMethod, publishHandle, resolveHandle } from "./handles.ts";
 
@@ -73,7 +74,7 @@ test("publishing binds the wallet's own address, never its delegated twin, and r
   const fetch = async (url: string, init?: RequestInit) => {
     if (url === "http://example.test/lnurl/address" && !init?.method) {
       return json([{
-        username: "alice", domain: "example.test", status: "active", handle: "alice",
+        username: "alice", domain: "example.test", status: "active", handle: "alice", lightningAddress: "alice@example.test",
         paymentMethods: [{ type: "heroes-0808080808080808", destination: "hero1other" }, { type: method, destination: "hero1old" }],
       }]);
     }
@@ -86,4 +87,61 @@ test("publishing binds the wallet's own address, never its delegated twin, and r
     arkadeAddress, claimPublicKey: hex.encode(await owner.identity.compressedPublicKey()), domain: "example.test",
     methods: [{ type: "heroes-0808080808080808", destination: "hero1other" }, { type: method, destination: encodeDestination(d) }],
   }]);
+});
+
+const baseUrl = "http://example.test";
+const addressUrl = `${baseUrl}/lnurl/address`;
+const ownAddress = new ArkAddress(new Uint8Array(32).fill(2), new Uint8Array(32).fill(3), "tark").encode();
+const makeOwner = () => ({ identity: SingleKey.fromHex("01".repeat(32)), getOwnAddress: async () => ownAddress });
+const addressEntry = (username: string, createdAt: number, status = "active", domain = "example.test") => ({
+  username, createdAt, status, domain, lightningAddress: `${username}@${domain}`,
+});
+
+test("without a name or an active address, publishing omits the username and returns the server's address", async () => {
+  const owner = makeOwner();
+  const d = await destination(key(1));
+  const token = deriveSessionToken("01".repeat(32), "example.test");
+  const bound: unknown[] = [];
+  const fetch = async (url: string, init?: RequestInit) => {
+    if (url === addressUrl && !init?.method) {
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${token}`);
+      return json([]);
+    }
+    if (url === addressUrl && init?.method === "POST") {
+      assert.deepEqual(JSON.parse(init.body as string), { token, domain: "example.test" });
+      return json(addressEntry("copper-fern", 1));
+    }
+    assert.equal(url, `${addressUrl}/copper-fern/arkade`);
+    bound.push(JSON.parse(init!.body as string));
+    return json({ ok: true });
+  };
+  assert.equal(await publishHandle({ baseUrl, fetch }, owner, world, undefined, d), "copper-fern@example.test");
+  assert.deepEqual(bound, [{
+    arkadeAddress: ownAddress, claimPublicKey: hex.encode(await owner.identity.compressedPublicKey()), domain: "example.test",
+    methods: [{ type: method, destination: encodeDestination(d) }],
+  }]);
+});
+
+test("with active addresses on a restored wallet, publishing reuses the first eligible address without another claim", async () => {
+  const d = await destination(key(1));
+  const token = deriveSessionToken("01".repeat(32), "example.test");
+  const requests: string[] = [];
+  const fetch = async (url: string, init?: RequestInit) => {
+    requests.push(`${init?.method ?? "GET"} ${url}`);
+    if (url === addressUrl && !init?.method) {
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${token}`);
+      return json([
+        addressEntry("other", 1, "active", "other.test"),
+        addressEntry("retired", 2, "revoked"),
+        { ...addressEntry("session", 3), username: null, lightningAddress: null },
+        addressEntry("chosen-later", 5),
+        addressEntry("copper-fern", 4),
+      ]);
+    }
+    assert.equal(url, `${addressUrl}/copper-fern/arkade`);
+    assert.deepEqual(JSON.parse(init!.body as string).methods, [{ type: method, destination: encodeDestination(d) }]);
+    return json({ ok: true });
+  };
+  assert.equal(await publishHandle({ baseUrl, fetch }, makeOwner(), world, undefined, d), "copper-fern@example.test");
+  assert.deepEqual(requests, [`GET ${addressUrl}`, `POST ${addressUrl}/copper-fern/arkade`]);
 });

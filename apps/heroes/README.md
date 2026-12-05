@@ -30,7 +30,7 @@ The Arkade Script sources are in `contracts/`:
 | `Fund` | `kernel/fund.ark` | A funder's sats and the units of at most one asset, spendable only into a hero the funder owns; the funder can cancel. |
 | `BuyOffer` | `kernel/buy_offer.ark` | A buyer's bid: sats for one hero at no more than a set price until a set time, spendable only beside that hero into a sheet naming the buyer, with the rest back to the buyer and no units to the seller; the buyer can cancel. |
 | `Wilds` | `modules/wilds.ark` | Stock coins of sats and TROPHY: each hunt spends one beside the hero and pays a win's TROPHY to the hero's owner. |
-| `Duel` | `modules/duel.ark` | Pool coins, 330 sats each at genesis. A duel step spends and recreates a coin at its module entry's script. The `roundCap` constructor value sets the last round, and settlement pays the stake to the winner. |
+| `Duel` | `modules/duel.ark` | Per-version pool coins, 330 sats each by default. `reveal` sets the fight seed, and each `run` advances four rounds. The run settles when the fight is decided or reaches the constructor's `roundCap`, paying the stake to the winner. |
 | `DeathMatch` | `modules/death_match.ark` | Pool coins like the Duel's, for a duel whose owners both signed death: the loser of a decided fight is buried. |
 | `Forge` | `modules/forge.ark` | Two per world that sells gear, each holding one GEAR_CTRL unit: a forge spends one beside the buyer's coins, mints one item of the kind asked for and burns that kind's price in TROPHY. |
 | `ItemOffer` | `modules/item_offer.ark` | One per standing offer, holding exactly the units of one asset it gives (an ask) or sats alone (a bid): before `notAfter`, `fill` spends it beside exactly one other input and pays its maker at least the sats and exactly the units it wants at the output of its own index, and its maker can cancel at any time. |
@@ -77,15 +77,19 @@ pnpm artifacts:check    # compile and fail, one DRIFT line per file, on any diff
 
 Both run the compiler that `ARKADEC` names, or `arkadec` on the `PATH`. CI builds `arkadec` at the commit pinned as `ARKADEC_REV` in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), the compiler the committed artifacts come from; another compiler revision can produce other artifacts, and so other addresses. Inside the app the same scripts are `pnpm --filter @heroes/app artifacts` and `artifacts:check`.
 
+The module artifacts embed `contracts/lib/fight.ark`. Keep it and `src/engine/fight.ts` in step so predictions match the rules of the artifacts this build serves. Use `pnpm artifacts:check` and `pnpm fixture:check` to check the generated files.
+
 ### The manifest
 
-`planManifest` writes `duel.roundCap` as 20 for `duel.1`. The value is a required integer constructor argument of `Duel`. A manifest lacking `duel.roundCap` is refused with an error naming the field. The cap must be a positive multiple of four, up to 20, because each run plays up to four rounds and fight links replay up to 20.
+The manifest identifies the world by its `genesis` and describes its operator, lanes, and [module list](#the-module-list). `planManifest` lists `wilds.1`, `duel.1`, and `deathMatch.1` with their initial pool plans, and `createWorld` funds those plans. The manifest requires `duel.roundCap`, which `planManifest` sets to 20 for `duel.1`. Each duel version's cap is a positive multiple of four through 20, so it ends on a run boundary and fits in a fight link.
 
 ### Moving a hero between worlds
 
 A lane plan can set an explicit `id` and name a source world's manifest as `source`. The id sets the lane's native serial range; genesis still places the vaults in lane-plan order, and `instantiate` refuses two lanes with one id. `planManifest` writes the lane's `source` as the four values its script commits to, which `sourceOf(world)` reads from the source: its HERO asset id (`hero`), its `Hero.retire` script hash (`retireHash`), and the inclusive bounds `floor` and `ceil`, which cover every lane of the source and every range the source's own lanes admit. The manifest's `sources` array embeds the manifests those lanes name, for reading only. `openWorld` opens each embedded manifest with the same Arkade client and checks it as it checks its own, and the opened sources are `world.sources`. It refuses a lane whose source has no embedded manifest or whose embedded manifest does not reproduce its four values, an embedded manifest no lane names or listed twice, and one that names another operator.
 
 Audit check 8 runs checks 1 to 4 of each source against its own manifest, and requires the source's HERO asset id, world id and serial range to be disjoint from this world's and from every other source's; a source's own sources are checked the same way. `auditFixed` runs it at start with checks 1, 2, 3, 5 and 6.
+
+Open the receiving world's page with the wallet that owns the hero. **Move a hero here** on the roster lists that wallet's heroes from each embedded source. The panel gives the reason when a hero must hatch, finish a session, empty its bag, meet the purse limit or wait for a receiving lane. The retire signature names the receiving lane and the destination Hero program that receives the full coin value. The payout card signature authorizes the wallet's payout program in the receiving world. After the move the hero appears on the receiving roster with the same serial. Its source grave page says “Moved to another world.” The opener currently requires every embedded source to use the operator's live signer.
 
 For a move under one operator, pass the same Arkade client as `Deps.client` when opening both worlds. The owner signs the source world's `retireDigest`, naming the receiving lane's `immigrate` hash and the same serial's Hero program in the destination world. The owner also signs a payout card for their program in the destination world. `immigrate` in `src/world/actions.ts` builds the two-input spend with the receiving lane first and the source hero second. It keeps the lane and its assets at output 0 and puts the hero's purse, same serial and carried records at output 1 under the destination's HERO asset. The source HERO units burn, and the receiving lane's SEQ and GEN0 stay the same.
 
@@ -95,7 +99,7 @@ For a move under one operator, pass the same Arkade client as `Deps.client` when
 
 ### The module list
 
-The manifest's optional `modules` list names every version of a module the world has listed. Entries are only appended: an `id` is never reused, and of an entry only its `status` changes.
+The manifest's optional `modules` list names each published version. Append a fresh `id` for each publication and keep the old entries for history. Only `status` may change after publication.
 
 | Field | Holds |
 | --- | --- |
@@ -118,9 +122,11 @@ Each entry is in one of three states:
 - **Listed with an unavailable artifact.** `moduleAt` returns the entry without a contract. For any session program this build cannot derive from the list, the page says "In a session" and gives it no module panel, prediction, replay link or auto-concession. `nextStep` leaves the session alone until its deadline passes or a hero's coin reaches its renewal window, then returns the heroes through `abort`.
 - **Refused.** A kind's `.1` that this build cannot derive refuses the manifest in `instantiate`, since `world.wilds`, `world.duel` and `world.deathMatch` must exist.
 
-Each derived entry has its own stock or pool coin list. The keeper matches a session's program to its entry and selects coins at that entry's script. The coordination server uses that entry's renewal window and checks session needs against its pool. `liveCheck` reports open entries with empty pools. `createWorld` funds each listed entry from its pool plan.
+### Sessions across versions
 
-Select **Module version** when posting a duel or death match. The arena offers derived, open versions of the selected kind. The board and both signing sheets show the version id and its rules. A duel names its round cap, which also governs predictions, concessions and replays for that session. An order link carries the signed program, so it opens for the exact version the challenger chose.
+A signed arena order and its link carry the exact module program. After `duel.2` is listed, a valid `duel.1` order still fills under `duel.1`. At entry, the hero records the chosen program in `sessionModule`. The keeper selects stock and pool coins by entry. Every duel reveal and run uses a pool coin at that version's script as input 0 and recreates it at output 0. The coordination server renews each pool by its entry's window and checks session needs against that pool. `liveCheck` reports open entries with empty pools.
+
+Select **Module version** when posting a duel or death match. The arena offers derived, open versions of the selected kind. The board and both signing sheets show the version ID and its rules. A duel's round cap governs predictions, concessions, and replays for the session. A hero can choose a different version for its next fight while keeping its serial and Hero output script in the same world.
 
 Set an entry to `closing` to stop new posts while letting existing orders be accepted. Sessions continue stepping and the pool continues renewing. Once outstanding orders and sessions have finished, the publisher can set the entry to `closed` by hand. A closed entry receives no funding or renewals and remains in the list for history.
 
@@ -139,9 +145,11 @@ Prepare an entry file and a wallet with spendable funds for the pool. For exampl
 }
 ```
 
-1. Run `pnpm --filter @heroes/app list-module --manifest <manifest.json> --entry <entry.json> --esplora <url> --wallet-key <file>`. The tool derives the artifact hash and script, funds the new pool at that script, then writes the extended manifest.
-2. Restart the coordination server with the updated manifest. The running server serves the exact manifest bytes it read at startup.
-3. Hash the updated manifest and rebuild the page with that digest as `VITE_WORLD`. See [The page](#the-page) for the hash command.
+1. Run `pnpm --filter @heroes/app list-module --manifest <manifest.json> --entry <entry.json> --esplora <url> --wallet-key <file>`. The tool derives `codeHash` and `script`, stages the extended manifest, and funds the new pool at that script. It replaces the manifest once the indexer shows the planned outputs and the original file still matches the bytes it read.
+2. Restart the coordination server with the updated manifest. It opens the world and reads the bytes it serves as `/world.json` at startup.
+3. Hash the updated manifest and rebuild any page pinned with `VITE_WORLD` using that digest. See [The page](#the-page) for the hash command.
+
+In library code, `openWorld` can open another `World` from the extended manifest in the same process, as the module versions test does.
 
 A manual status change also requires the restart and page rebuild. If an interrupted run leaves a `.listing` file beside the manifest, check that the process has exited before removing that file and running the command again. The tool counts matching spendable pool coins already visible at the new script when it retries.
 
@@ -196,6 +204,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `dev` | Vite's dev server for the page, on `http://127.0.0.1:5300` or the next free port. | a world to load, `VITE_EXPLORER`, and `HEROES_SERVER` to reach a coordination server |
 | `server` | The coordination server; start it with `run server`. | a world and its operator, `HEROES_MANIFEST`, `HEROES_DB` |
 | `genesis` | Creates a world. | a regtest stack for operator notes, or an operator, a Bitcoin Esplora endpoint and a funding key file for [public genesis](../../deploy/README.md#create-the-mutinynet-world) |
+| `list-module` | Lists a version and funds its pool in an existing world. | the world manifest, a listing entry, a Bitcoin Esplora endpoint, and a funding key file |
 | `balance` | `balance [pairings] [rounds] [--seed seed]` measures fight outcomes, capped decisions, gear, matchmaking bands, gen-0 rarity, progression and hunts per Forge item. Defaults to 4000 pairings, the game's 20-round duels and death matches and 3-round hunts, and seed `sim`. The optional round count applies to the original fight tables. Rates include 95% intervals. | |
 | `lineage` | `lineage [children] [generations] [--seed seed]` measures rarity, hidden alleles, breeds, cooldowns, mutations and death match absorb. Defaults to 4000 children per generation, 16 generations and seed `sim`. Rates include 95% intervals. | |
 | `test:e2e` | The end-to-end suite, `test/e2e/*.e2e.ts`, one file at a time. | a regtest operator, `docker`, `ARKADEC`, `HEROES_E2E_STACK`; `HEROES_E2E_EXECUTOR` for the executor tests and `HEROES_E2E_EXECUTOR_ADMIN` to register the keep template |
@@ -221,7 +230,7 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | `HEROES_PUBLISHER_KEY`, `HEROES_PUBLISHER_KEY_FILE` | the coordination server | The publisher's secret key in hex, or a path to it; it must match the manifest's publisher. Without either, nothing is renewed and `/api/ready` says so in `warnings`. |
 | `HEROES_SERVER` | `vite.config.ts` | A coordination server's URL; Vite's dev server proxies `/api` and `/world.json` to it. |
 | `VITE_EXPLORER` | the page, when Vite serves or builds it | The Esplora URL the player's wallet uses. The Mutinynet Arkade Explorer URL also adds a wallet link and selects the SDK's Mutinynet Esplora API for Bitcoin reads. The page needs this setting to open the wallet. |
-| `VITE_LNURL` | the page | Base URL of an lnurl-server; with it the wallet page offers a handle, a name to be paid by. |
+| `VITE_LNURL` | the page | Base URL of the lnurl-server that provides the wallet's Lightning address. The domain must allow random allocation for new wallets and self allocation for chosen names. |
 | `VITE_SOLVER`, `VITE_SOLVER_CARD` | the page | A swap solver's URL and its signed card as JSON. Set both to pin the solver. Public worlds without a pin use registry discovery. Regtest shows Lightning only with a pin. |
 | `VITE_WORLD` | the page | The SHA-256, in hex, of the exact bytes of `/world.json`; with it the page opens only that world (see [The page](#the-page)). |
 | `VITE_EXECUTOR` | the page | An executor's public base URL for wallet renewal and opt-in hero renewal while the page is closed. |
@@ -303,7 +312,13 @@ In code, `auditFixed(world)` runs checks 1, 2, 3, 5, 6 and 8, and `liveCheck(wor
 
 Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches), `#/breed` (your pairs and the stud board), `#/forge` (the catalog, its forge sheet and links to your idle heroes' bags), `#/market` (hero listings) and `#/market?tab=items` (item offers), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
 
+The roster offers [hero moves](#moving-a-hero-between-worlds) whenever the opened world names a source. The page reads those heroes with the same wallet key it uses in the current world.
+
 The page takes the player's program, which hero sheets, payouts, the hero code and the player's `Offer` name, from the wallet's own address, `getOwnAddress()`. The wallet page's assets and a bag's wallet totals, both from `walletAssets`, add up the spendable coins at every script `getWalletScripts()` answers.
+
+With `VITE_LNURL` set, Wallet shows a Lightning address under **Your address**, with a copy button. It receives sats over Lightning or Arkade, and heroes in this world. Wallet looks up the addresses owned by the wallet's key and uses the oldest active Lightning address on that domain, or claims a server-assigned one when it owns none. Restoring the same wallet can recover that address from the directory. **Claim handle** adds a second address with a name you choose. This browser shows that name first while the wallet still owns it, and the original address keeps working.
+
+The Arkade address and hero code remain available. Wallet shows the Arkade address while it checks the directory, when `VITE_LNURL` is unset, and if the directory request fails. After a failure, **Retry** checks again. [`src/world/handles.ts`](src/world/handles.ts) binds the wallet's own Arkade address and this world's hero code to the Lightning address. It preserves any codes already registered for other worlds on that address.
 
 The arena has a tab for duels, `#/arena`, and one for death matches, `#/arena?mode=death`. Each lists the open challenges of its kind, your own with a copy link and Withdraw all, and a form to post one that stays open for up to 24 hours, as long as the hero's coin allows. A challenge link, `#/arena/accept?o=<order>`, opens on the tab of the challenge's kind. A death match takes only a hero with at most six kinds of assets in its bag besides HERO, and its sign sheets say what the hero can lose, that it can die, and what it can take from the loser. The hero page follows the match from its start to the burial and shows what the winner took. The page takes each step of a match while it is open, and the coordination server takes any step no page took within its grace.
 
@@ -328,7 +343,7 @@ With `VITE_EXECUTOR` set at build time to an executor's base URL, the wallet ask
 - `Renewal while you are away: off. Your sats are renewed only while this page is open.`, when the build has no `VITE_EXECUTOR`.
 - `Renewal while you are away: unavailable.`, then the reason and the second sentence of the off line, when the value is not an http or https URL or the executor did not take the registration.
 
-The SDK pays its own change and renewals of `maxFee` plus dust (330 sats on regtest) or less to the own address, since the executor cannot renew them. An open page renews a coin at the twin itself once half the window is left, to the own address unless the coin carries assets; the executor renews it after the window opens, at the latest by the coin's expiry less the executor's `EXECUTOR_RESERVE`, 15 minutes by default. A handle (`publishHandle`) names the own address, which a watch does not change; the receive address the wallet page shows is the twin while the watch is live.
+The SDK pays its own change and renewals of `maxFee` plus dust (330 sats on regtest) or less to the own address, since the executor cannot renew them. An open page renews a coin at the twin itself once half the window is left, to the own address unless the coin carries assets; the executor renews it after the window opens, at the latest by the coin's expiry less the executor's `EXECUTOR_RESERVE`, 15 minutes by default. A Lightning address (`publishHandle`) names the own address. The wallet page shows the twin under **Your Arkade address** while the watch is live.
 
 With `VITE_EXECUTOR` set, the page for a hatched hero shows its renewal line. Turn it on while the hero is idle to sign consent for its current epoch. The line shows off before you opt in, on after the executor accepts the current consent, and unavailable if the executor setup or registration fails. The browser remembers which heroes you enabled. Consent lasts 30 days. With your wallet open, the page replaces consent during its final day, after a bump, or when an enabled hero returns by transfer or sale at a new epoch. A hero you have never enabled starts off. An open page can still renew heroes directly. Without `VITE_EXECUTOR`, the hero page has no renewal control.
 
@@ -362,6 +377,7 @@ pnpm --filter @heroes/app exec tsx tools/register-keep.ts <executor-admin-url>
 The other tests need a regtest operator on this machine, the stack file that describes it in `HEROES_E2E_STACK`, and a `docker` command that reaches the operator's container. Each test file and each act creates a world of its own on the operator and funds its wallets with operator notes, so runs do not depend on each other. Eggs hatch and fights resolve on drand rounds fetched from the public drand relays, so these runs also need the internet.
 
 - **End-to-end suite** (`test:e2e`): each file in `test/e2e` drives part of the game through real Arkade transactions on the operator, one file at a time. Most files also compile the contracts with `arkadec --debug`, so that a refusal names the `require` that failed. A run writes an HTTP log and evidence JSON to `HEROES_E2E_EVIDENCE`; `server.e2e.ts` runs the coordination server as a child process, `market.e2e.ts` lists a hero, lets the server sell it to a registered bid, and cancels a second bid, and `migration.e2e.ts` moves a hero between two worlds on the one operator. Run a single file with `pnpm --filter @heroes/app exec tsx --test test/e2e/duel.e2e.ts`.
+- **Two duel versions** (`module-versions.e2e.ts`) lists `duel.2`, fills an earlier `duel.1` order, and interleaves live fights on the two pools. It checks settlement against each version's cap, checks a hero's script across versions, and records the step weights by version. Run it with `pnpm --filter @heroes/app exec tsx --test test/e2e/module-versions.e2e.ts`.
 - **Hero renewal by consent** (`keep.e2e.ts`): a proof builder renews a hero directly with the operator after the wallet closes. The test checks its later expiry, exact continuation and refusal of the previous epoch's consent after a bump. Run it with `pnpm --filter @heroes/app exec tsx --test test/e2e/keep.e2e.ts`.
 - **Executor hero renewal** (`keep-executor.e2e.ts`, in `test:e2e`) hatches a hero, gives it a bag asset, closes its wallet and checks the executor renews it with a later expiry and the same script, value, assets, sheet and state. The file registers the Hero artifact and template when `HEROES_E2E_KEEP_TEMPLATE` is unset.
 - **Executor hero renewal after a hunt** (`keep-executor-after-hunt.ts`) checks that the renewed hero has its sheet and state and omits the hunt roll. Hero's hunt entry requires its coin to outlive the session deadline by 21,600 seconds plus `renewWindow`. With the test's stock and hero setup, the after-hunt renewal window is at least 21,600 seconds away, so the case runs apart from `test:e2e`. Run it with `pnpm --filter @heroes/app test:e2e:keep-after-hunt`.
@@ -376,7 +392,8 @@ The other tests need a regtest operator on this machine, the stack file that des
   - `test:web` (`walkthrough.ts`): two players in two browser contexts create and fund wallets, summon across a reload and give a hero, then go through the cancel and the refusals; a second part runs with a coordination server.
   - `test:web:spend` (`spend.ts`): one summon and one hatch submitted from a page through the world layer.
   - `test:web:replay` (`replay.ts`): the fight replay page at 1280 and 390 pixels, against the engine; no operator.
-  - `test:web:act` (`acts/run.ts`) runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `death`, `fight`, `forge`, `graves`, `hero`, `hunt`, `keep`, `ln`, `market`, `purse`, `renewal`, `shell` and `wallet`. The `arena`, `breed`, `death`, `graves`, `market`, `shell` and `wallet` acts also start a coordination server. The `ln` and `wallet` acts need `HEROES_E2E_LN_STACK`. With `HEROES_E2E_EXECUTOR`, `renewal` checks the wallet renewal line and receives a note at the twin, and `keep` enables hero renewal, checks the on line, bumps the hero and checks that consent is renewed. The `arena` and `death` acts each add an item to their heroes, then declare it when posting and accepting a challenge. The `market` act uses two wallet origins to list and buy a hero, cancel a second bid, take an item offer and cancel an offer.
+  - `test:web:act` (`acts/run.ts`) runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `death`, `fight`, `forge`, `graves`, `hero`, `hunt`, `keep`, `ln`, `market`, `move`, `purse`, `renewal`, `shell` and `wallet`. The `arena`, `breed`, `death`, `graves`, `market`, `shell` and `wallet` acts also start a coordination server. The `ln` and `wallet` acts need `HEROES_E2E_LN_STACK`. With `HEROES_E2E_EXECUTOR`, `renewal` checks the wallet renewal line and receives a note at the twin, and `keep` enables hero renewal, checks the on line, bumps the hero and checks that consent is renewed. The `arena` and `death` acts each add an item to their heroes, then declare it when posting and accepting a challenge. The `market` act uses two wallet origins to list and buy a hero, cancel a second bid, take an item offer and cancel an offer.
+  - `pnpm --filter @heroes/app test:web:act move` creates a source world with a hatched hero and a second world with a lane that names it. One browser wallet signs both parts of the move from the receiving roster. The act checks the hero's arrival and the moved status on its source grave page at 1280 and 390 pixels.
 
 #### The stack file
 

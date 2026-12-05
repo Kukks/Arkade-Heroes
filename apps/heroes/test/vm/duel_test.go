@@ -39,7 +39,11 @@ type duelFixture struct {
 	Staked, Forfeit duelSession
 	Runs            map[string]duelRun
 	CapFour         duelRun
-	Gear            struct {
+	CapWinners      struct {
+		duelSession
+		Runs [][]string
+	}
+	Gear struct {
 		Revealed map[string][]string
 		Run      struct {
 			duelSession
@@ -338,6 +342,35 @@ func TestDuel(t *testing.T) {
 		fourRounds.settle(t, &c, r.duelSession, 1-r.Winner)
 		return c
 	}, duelRow{"D11", "a four-round cap settles on its first run", nil, ""})
+
+	t.Run("D12 one seed pays different winners at caps 4 and 20", func(t *testing.T) {
+		fight := f.CapWinners
+		if len(fight.Runs) != 5 {
+			t.Fatalf("want five run inputs, got %d", len(fight.Runs))
+		}
+		for _, r := range []struct {
+			cap          int64
+			runs, winner int
+		}{{cap: 4, runs: 1, winner: 1}, {cap: 20, runs: 5, winner: 0}} {
+			t.Run(fmt.Sprintf("cap-%d", r.cap), func(t *testing.T) {
+				version := *d
+				version.bind(t, r.cap)
+				for i, rolls := range fight.Runs[:r.runs] {
+					s := fight.duelSession
+					s.Rolls = rolls
+					c := version.step(t, "run", s, duelOrders[0].order)
+					name := "the fight continues with the next records"
+					if i+1 == r.runs {
+						name = "the fight settles and pays the winner"
+						version.settle(t, &c, s, 1-r.winner)
+					} else {
+						c.outRolls = c.inOrder(pair(fight.Runs[i+1]))
+					}
+					version.rows(t, func() duelCase { return c }, duelRow{fmt.Sprintf("run-%d", i+1), name, nil, ""})
+				}
+			})
+		}
+	})
 
 	knockoutLoser := 1 - f.Runs["knockout"].Winner
 	for _, o := range duelOrders {

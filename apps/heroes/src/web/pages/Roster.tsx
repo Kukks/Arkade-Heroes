@@ -1,10 +1,11 @@
 import { NO_LANE, roundOf } from "../game.ts";
 import { nextAction } from "../modules.ts";
+import { Move } from "../panels/Move.tsx";
 import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { HeroCard } from "../ui/HeroCard.tsx";
 import { Offers, genomeOf } from "./Summon.tsx";
 
-export function Roster() {
+export function Roster({ showMoves }: { showMoves: boolean }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const now = useNow();
@@ -17,6 +18,7 @@ export function Roster() {
         <span className="chip">{snap.heroes.length} {snap.heroes.length === 1 ? "hero" : "heroes"}</span>
       </header>
       <Offers />
+      {showMoves && <Move />}
       {!snap.loaded ? <p className="status-line"><span className="dot wait" />Reading the ledger…</p>
         : snap.heroes.length === 0 ? (
           <section className="card empty">
