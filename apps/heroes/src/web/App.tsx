@@ -12,6 +12,7 @@ import { Arena } from "./pages/Arena.tsx";
 import { ArenaDeath } from "./pages/ArenaDeath.tsx";
 import { Breed } from "./pages/Breed.tsx";
 import { Fight } from "./pages/Fight.tsx";
+import { Forge } from "./pages/Forge.tsx";
 import { Gallery } from "./pages/Gallery.tsx";
 import { Grave } from "./pages/Grave.tsx";
 import { Graveyard } from "./pages/Graveyard.tsx";
@@ -29,7 +30,7 @@ import { destinationOf, normalPhrase, openPlayer, storePhrase, storedPhrase } fr
 import "./app.css";
 
 const NAV = [["/", "Roster"], ["/play", "Play"], ["/wallet", "Wallet"]] as const;
-const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight)(\/|$)/;
+const PLAYING = /^\/(play|summon|hunt|arena|breed|graveyard|grave|fight|forge)(\/|$)/;
 
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
@@ -167,6 +168,7 @@ export function App() {
       : /^\/arena(\/|$)/.test(path) ? (query.get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
       : path === "/breed" ? <Breed route={route} />
       : path === "/graveyard" ? <Graveyard route={route} />
+      : path === "/forge" ? <Forge />
       : <Roster />;
   }
 

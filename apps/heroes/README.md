@@ -112,7 +112,7 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | --- | --- | --- |
 | `ARKADEC` | `contracts/build.mjs`, the VM tests, the end-to-end suite | Path to the `arkadec` binary; `arkadec` on the `PATH` when unset. |
 | `HEROES_MANIFEST` | the coordination server (required) | The world's manifest, as `genesis` writes it. |
-| `HEROES_DB` | the coordination server (required) | A SQLite database for registered offers, the order and stud boards, and graves; created when missing. |
+| `HEROES_DB` | the coordination server (required) | A SQLite database for registered offers, the order and stud boards, graves, and the renewals of the world's own coins; created when missing. |
 | `PORT` | the coordination server | Port to listen on: 5310 when unset, `0` for any free port. |
 | `HEROES_TICK_MS` | the coordination server | Milliseconds from the end of one round of work to the start of the next: 2000 when unset. |
 | `HEROES_WEB` | the coordination server | A built page (`dist`) to serve beside the API. |
@@ -152,11 +152,13 @@ pnpm runs the script in `apps/heroes`, so relative paths in these variables reso
 
 1. completes Arkade transactions the operator accepted and nobody completed;
 2. waits until no lane spend is pending and the world passes its audit, answering 503 with the blockers on `/api/ready` until then; a lane whose control coin can no longer be spent or renewed is closed, which the audit passes and its log line lists by id under `closed`;
-3. reads every hero coin, prunes the boards, and records as graves the heroes no longer there;
+3. reads every hero coin, prunes the boards of each item its hero no longer honours or whose hero two complete reads in a row lack, and records as graves the heroes no longer there;
 4. summons each registered offer once an open lane's price plus the 330-sat carrier sits at its Arkade address;
 5. hatches each egg once its drand round is out;
 6. takes the next step nobody else needs to sign for in each hunt, duel and death match: a hunt's beacon step, a fight's forfeit, reveal and run, a death match's burial, and the release of heroes whose session passed its deadline;
-7. with the publisher's key, renews the spendable lane, Forge, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction. Each round renews lane and Forge coins holding their control unit first, then stock coins holding TROPHY, then at most four other coins, soonest to expire first.
+7. with the publisher's key, renews the spendable lane, Forge, Wilds stock, `Duel` pool and `DeathMatch` pool coins as their renewal windows open, each in a batch swap of its own, logging its commitment transaction.
+
+A round of renewals takes, soonest to expire first within each group: the lane and Forge coins holding their control unit; the stock coins holding TROPHY; the world's own stock and pool coins; then at most four other coins at those addresses, since anyone can pay a coin to them. A coin refused in the last minute is left out before those four are chosen, so it holds no place. The world's own coins are told from the ledger alone: a coin at output 0 of a transaction whose input 0 spent, through its checkpoint, a coin at the same script, which only that module's covenant can make; or the coin a renewal of an own coin made, the one coin of that batch at that script and value, which `HEROES_DB` keeps across restarts. A round starts no further coin once it has made 60 reads, one coin taking at most three; a coin whose reads all answered is not read again, and one whose read failed is read in a later round. A coin not yet read counts as another's. A pool coin paid in when the world was created is another's until a step spends it. Each round that renews or reads logs a `round` line: the coins listed, the world's own, those still unread, and the reads and milliseconds it took.
 
 | Route | Answer |
 | --- | --- |
@@ -170,7 +172,7 @@ pnpm runs the script in `apps/heroes`, so relative paths in these variables reso
 | `GET /api/studs`, `POST /api/studs` | The board of studs offered for breeding, one per hero. |
 | `GET /api/graves` | Serials of heroes that left the ledger, newest first. |
 
-Hero reads carry `X-Heroes-Stale: 1` while the coordination server's view of the ledger is out of date.
+Hero reads carry `X-Heroes-Stale: 1` while the coordination server's view of the ledger is out of date. Every refusal is a fixed text that repeats nothing the request sent.
 
 ### The page
 
@@ -178,11 +180,13 @@ Hero reads carry `X-Heroes-Stale: 1` while the coordination server's view of the
 HEROES_SERVER=http://localhost:5310 VITE_EXPLORER=<esploraUrl> pnpm --filter @heroes/app dev
 ```
 
-The page fetches `/world.json` from its own origin, checks that world against the operator its manifest names, audits it, and only then shows the game. It summons on the first lane the audit did not find closed and shows each closed lane as closed; with every lane closed the game still opens, with nothing to summon. With `HEROES_SERVER` set, Vite proxies `/world.json` and `/api` to that coordination server, and the page registers its offers there and reads the boards. Without a coordination server, put a manifest at `apps/heroes/public/world.json`, which Vite serves as `/world.json`. On regtest, `VITE_EXPLORER` is the stack file's `esploraUrl`.
+The page fetches `/world.json` from its own origin, checks that world against the operator its manifest names, audits it, and only then shows the game. It summons on the first lane the audit did not find closed and shows each closed lane as closed; with every lane closed the game still opens, with nothing to summon. With `HEROES_SERVER` set, Vite proxies `/world.json` and `/api` to that coordination server, and the page registers its offers there and reads the boards. A registration the server answers 409, its coin too near expiry to summon with, is final: the page stops summoning that coin and asks the player, in its own words, to take the sats back and pay again. Without a coordination server, put a manifest at `apps/heroes/public/world. Without a coordination server, put a manifest at `apps/heroes/public/world.json`, which Vite serves as `/world.json`. On regtest, `VITE_EXPLORER` is the stack file's `esploraUrl`.
 
-Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches), `#/breed` (your pairs and the stud board), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
+Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches), `#/breed` (your pairs and the stud board), `#/forge` (the catalog, its forge sheet and links to your idle heroes' bags), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
 
 The arena has a tab for duels, `#/arena`, and one for death matches, `#/arena?mode=death`. Each lists the open challenges of its kind, your own with a copy link and Withdraw all, and a form to post one that stays open for up to 24 hours, as long as the hero's coin allows. A challenge link, `#/arena/accept?o=<order>`, opens on the tab of the challenge's kind. A death match takes only a hero with at most six kinds of assets in its bag besides HERO, and its sign sheets say what the hero can lose, that it can die, and what it can take from the loser. The hero page follows the match from its start to the burial and shows what the winner took. The page takes each step of a match while it is open, and the coordination server takes any step no page took within its grace.
+
+The Forge lists each kind of the catalog with its effect from the engine's `GEAR` table, its price in TROPHY from the manifest and how many your wallet holds, under your TROPHY balance and a callout that items do not change fights yet. Forge takes the fewest wallet coins that hold the price, at most `MAX_BUYER_COINS`, and its sheet shows the two digests per coin that `forgeItem` asks the wallet's key for, one for the coin's input and one for its checkpoint; the signer it hands out signs those and nothing else. The page says the Forge is busy while no Forge coin can be spent right now, and closed once every unspent Forge coin is frozen. Once your wallet holds an item, each idle hero links to its hero page's bag. A world whose manifest has no `gear` has no Forge, and its Play card says so.
 
 `pnpm --filter @heroes/app build` writes the page to `apps/heroes/dist`, with the `VITE_*` variables fixed at build time. A coordination server started with `HEROES_WEB=dist` serves that build, `/world.json` and the API from one origin.
 
@@ -213,7 +217,7 @@ The other tests need a regtest operator on this machine, the stack file that des
   - `test:web` (`walkthrough.ts`): two players in two browser contexts create and fund wallets, summon across a reload and give a hero, then go through the cancel and the refusals; a second part runs with a coordination server.
   - `test:web:spend` (`spend.ts`): one summon and one hatch submitted from a page through the world layer.
   - `test:web:replay` (`replay.ts`): the fight replay page at 1280 and 390 pixels, against the engine; no operator.
-  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `death`, `fight`, `graves`, `hero`, `hunt`, `ln`, `purse`, `shell` and `wallet`; `arena`, `breed`, `death`, `graves`, `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. One act: `pnpm --filter @heroes/app test:web:act purse`.
+  - `test:web:act` (`acts/run.ts`): runs the acts named on the command line, or all of them, each against a new world. The acts are `arena`, `breed`, `death`, `fight`, `forge`, `graves`, `hero`, `hunt`, `ln`, `purse`, `shell` and `wallet`; `arena`, `breed`, `death`, `graves`, `shell` and `wallet` also start a coordination server, and `ln` and `wallet` need `HEROES_E2E_LN_STACK`. One act: `pnpm --filter @heroes/app test:web:act purse`.
 
 #### The stack file
 

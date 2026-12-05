@@ -6,6 +6,7 @@ import {
 import { generateMnemonic, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { signCard, type Destination } from "../world/card.ts";
+import { kindId } from "../world/forge.ts";
 import type { PinStore, ResolvedHandle } from "../world/handles.ts";
 import { assetsOf, type Coin } from "../world/ledger.ts";
 import type { PinnedSolver, SolverCard } from "../world/lightning.ts";
@@ -97,5 +98,8 @@ export function assetTotals(coins: readonly Pick<Coin, "assets">[]): Map<string,
   return out;
 }
 
-export const assetLabel = (world: Pick<World, "manifest">, assetId: string) =>
-  assetId === world.manifest.wilds.trophy ? "TROPHY" : `Asset ${assetId.slice(0, 8)}…`;
+export const assetLabel = (world: Pick<World, "manifest">, assetId: string) => {
+  const { gear } = world.manifest;
+  const item = gear?.kinds.find((_, i) => kindId(gear, i + 1) === assetId);
+  return assetId === world.manifest.wilds.trophy ? "TROPHY" : item ? item.name : `Asset ${assetId.slice(0, 8)}…`;
+};

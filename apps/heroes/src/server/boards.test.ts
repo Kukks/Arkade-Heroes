@@ -77,7 +77,23 @@ test("a full board refuses a new hero's post with 503 and evicts nothing, while 
   assert.equal(b.postStud(encodeStud(signedStud(g)), heroOf, NOW), undefined);
 });
 
-test("a prune drops each item its hero no longer honours, keeps the rest, and takes no write lock when nothing moved", (t) => {
+test("an item whose hero one prune lacks stays, the next prune that lacks it too drops it, and a prune that finds the hero starts over", () => {
+  const [h, g] = [hero(1n), hero(2n)];
+  const { b, heroOf } = boards([h, g]);
+  const order = encodeOrder(signedOrder(h)), stud = encodeStud(signedStud(h));
+  assert.equal(b.postOrder(order, heroOf, NOW), undefined);
+  assert.equal(b.postStud(stud, heroOf, NOW), undefined);
+  const items = () => [b.orders(), b.studs()];
+  b.prune(byserial(g), NOW);
+  assert.deepEqual(items(), [[order], [stud]]);
+  b.prune(byserial(h, g), NOW);
+  b.prune(byserial(g), NOW);
+  assert.deepEqual(items(), [[order], [stud]]);
+  b.prune(byserial(g), NOW);
+  assert.deepEqual(items(), [[], []]);
+});
+
+test("a prune drops each item its hero no longer honours, two running drop each item whose hero both lack, and a prune takes no write lock when nothing moved", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "heroes-boards-"));
   const heroes = [1n, 2n, 3n, 4n, 5n, 6n].map((m) => hero(m));
   const { db, b, heroOf } = boards(heroes, join(dir, "server.db"));
@@ -93,9 +109,12 @@ test("a prune drops each item its hero no longer honours, keeps the rest, and ta
     assert.equal(b.postOrder(orders.get(h)!, heroOf, NOW), undefined);
     assert.equal(b.postStud(studs.get(h)!, heroOf, NOW), undefined);
   }
-  const [kept, , bumped, busy, back, spent] = heroes as [Hero, Hero, Hero, Hero, Hero, Hero];
+  const [kept, absent, bumped, busy, back, spent] = heroes as [Hero, Hero, Hero, Hero, Hero, Hero];
   const at = (h: Hero, state: Record<string, bigint>) => ({ ...h, state: { ...h.state, ...state } });
   const after = byserial(kept, at(bumped, { epoch: 1n }), at(busy, { mode: Mode.SESSION }), at(back, { sessionNonce: 1n }), at(spent, { breedsLeft: 0n }));
+  b.prune(after, NOW);
+  assert.deepEqual(b.orders(), [kept, absent, spent].map((h) => orders.get(h)));
+  assert.deepEqual(b.studs(), [kept, absent, busy, back].map((h) => studs.get(h)));
   b.prune(after, NOW);
   assert.deepEqual(b.orders(), [kept, spent].map((h) => orders.get(h)));
   assert.deepEqual(b.studs(), [kept, busy, back].map((h) => studs.get(h)));

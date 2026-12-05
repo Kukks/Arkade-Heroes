@@ -71,6 +71,8 @@ function hunt(serial: bigint, i: number): Transaction {
 interface Row {
   readonly tx: Transaction; readonly vout?: number; readonly spentBy?: Transaction; readonly settled?: boolean;
   readonly createdAt?: number; readonly expiresAt?: number; readonly isUnrolled?: boolean;
+  /** Missing from the first read of its outpoint, as a just-accepted transaction's outputs can be. */
+  readonly late?: boolean;
 }
 
 const listed = (r: Row) => {
@@ -86,7 +88,7 @@ const listed = (r: Row) => {
 /** The indexer lists `rows` and serves their transactions; the result fills with the ids of the transactions read. */
 function serve(t: TestContext, rows: readonly Row[]): string[] {
   const txs = new Map(rows.flatMap((r) => (r.spentBy ? [r.tx, r.spentBy] : [r.tx])).map((tx) => [tx.id, tx]));
-  const read: string[] = [];
+  const read: string[] = [], asked = new Map<string, number>();
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const u = new URL(input), id = u.pathname.split("/virtualTx/")[1];
     if (id !== undefined) {
@@ -95,7 +97,9 @@ function serve(t: TestContext, rows: readonly Row[]): string[] {
       return tx ? Response.json({ txs: [base64.encode(tx.toPSBT())] }) : new Response("not found", { status: 404 });
     }
     const scripts = u.searchParams.getAll("scripts"), at = u.searchParams.get("outpoints");
-    return Response.json({ vtxos: rows.map(listed).filter((v) => scripts.includes(v.script) || at === `${v.outpoint.txid}:${v.outpoint.vout}`) });
+    if (at) asked.set(at, (asked.get(at) ?? 0) + 1);
+    const shown = rows.filter((r) => !r.late || (asked.get(`${r.tx.id}:${r.vout ?? 0}`) ?? 0) > 1);
+    return Response.json({ vtxos: shown.map(listed).filter((v) => scripts.includes(v.script) || at === `${v.outpoint.txid}:${v.outpoint.vout}`) });
   });
   return read;
 }
@@ -107,6 +111,13 @@ test("a hero whose last coin retire spent is retired, at that transaction's time
   serve(t, [{ tx: born, spentBy: retire }, { tx: retire, createdAt: DIED }]);
   const fate = await fateOf(world, S);
   assert.deepEqual(fate && { ...fate, last: fate.last.serial }, { kind: "retired", txid: retire.id, at: DIED, last: S });
+});
+
+test("a fate read before the indexer lists the ending transaction's outputs still has that transaction's time", async (t) => {
+  const born = keeps(S), retire = txOf([{ script: p2tr(owner) }], {}, [world.hero(S), "retire"]);
+  serve(t, [{ tx: born, spentBy: retire }, { tx: retire, createdAt: DIED, late: true }]);
+  const fate = await fateOf(world, S);
+  assert.equal(fate?.kind === "retired" && fate.at, DIED);
 });
 
 test("an unspent last coin is lapsed past its expiry, frozen once the operator will not spend it, and otherwise no fate; no coin is no fate", async (t) => {

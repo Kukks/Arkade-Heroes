@@ -20,6 +20,7 @@ import { BASE, CARRIER, LANE_FLOOR, OFFER_FLOOR, cleared, eggSheet, eggState, en
 import { serializeManifest } from "../world/manifest.ts";
 import { connect, openWorld, programsOf, type Deps, type World } from "../world/world.ts";
 import { bindKey, signBind } from "../../test/bind-signature.ts";
+import { READS_PER_ROUND } from "./renewals.ts";
 import { start } from "./server.ts";
 
 const realFetch = globalThis.fetch;
@@ -222,6 +223,20 @@ async function operator(t: TestContext) {
       const program = keyOf(n + 50);
       const card = await signCard(world.worldId, program, async (digest) => schnorr.sign(digest, secret, new Uint8Array(32)));
       return { text: encodeDestination({ key, program, card }), script: world.offer(key, program).pkScript };
+    },
+    /** A coin at output 0 of a two-input transaction whose input 0 spent, through its checkpoint, a coin at `spent`: the world's own when that is its script. */
+    stepped(script: Uint8Array, spent: Uint8Array, n: number, extra: Partial<Vtxo> = {}): Vtxo {
+      const prev = { txid: hex.encode(sha256(Uint8Array.of(n >> 8, n & 0xff))), vout: 0 };
+      coins.push({ outpoint: prev, amount: String(CARRIER), script: hex.encode(spent), isSpent: true });
+      const checkpoint = new Transaction();
+      checkpoint.addInput({ txid: hex.decode(prev.txid), index: 0 });
+      checkpoint.addOutput({ script: spent, amount: CARRIER });
+      txs.set(checkpoint.id, base64.encode(checkpoint.toPSBT()));
+      const tx = new Transaction();
+      tx.addInput({ txid: hex.decode(checkpoint.id), index: 0 });
+      tx.addInput({ txid: hex.decode(prev.txid), index: 1 });
+      tx.addOutput({ script, amount: CARRIER });
+      return add(tx, extra);
     },
     egg(round: number): Vtxo {
       const packets = [
@@ -618,7 +633,7 @@ function gate() {
   return { closed, open: () => open() };
 }
 
-/** A duel's pair due for its reveal, and two pool coins of one batch, so of one expiry, in the pool window: the renewal (soonest first) and the keeper (longest-lived first) both take the first listed. */
+/** A duel's pair due for its reveal, and two pool coins in the pool window that could each lead it: the renewal and the keeper both take the longer-lived, the world's own, first. */
 function revealing(f: Awaited<ReturnType<typeof operator>>) {
   f.relay.body = DRAND;
   const now = nowSeconds();
@@ -628,8 +643,9 @@ function revealing(f: Awaited<ReturnType<typeof operator>>) {
     module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
   });
   const pair = f.session([duelist(a, b), duelist(b, a)], [entryRoll(a, 0, duelTerms(0, 0xffff_ffff)), entryRoll(b, 1, new Uint8Array(32))], 41);
-  const [first, second] = [42, 43].map((seed) => f.add(paying(f.world.duel.pkScript, CARRIER, seed), { expiresAt: String(now + 60_000) })) as [Vtxo, Vtxo];
-  return { pair, first, second };
+  const longer = f.stepped(f.world.duel.pkScript, f.world.duel.pkScript, 42, { expiresAt: String(now + 60_000) });
+  const shorter = f.add(paying(f.world.duel.pkScript, CARRIER, 43), { expiresAt: String(now + 50_000) });
+  return { pair, longer, shorter };
 }
 const renewed = (f: Awaited<ReturnType<typeof operator>>) => f.intents.map((p) => `${hex.encode(p.getInput(1).txid!)}:${p.getInput(1).index}`);
 
@@ -639,23 +655,23 @@ test("a renewal and a session step never hold one pool coin: the reveal leads wi
   // Registered before the server's stop, so a failing run still lets the tick it waits on finish.
   t.after(() => { intent.open(); submit.open(); });
   const f = await operator(t);
-  const { pair, first, second } = revealing(f);
+  const { pair, longer, shorter } = revealing(f);
   f.before.set("intent", () => intent.closed);
   f.before.set("submit", () => submit.closed);
   await f.start(20, "02".repeat(32));
   await f.ready();
-  await until("the first coin's renewal in flight", () => f.intents.length === 1);
+  await until("the longer-lived coin's renewal in flight", () => f.intents.length === 1, Infinity);
   t.mock.timers.tick(GRACE_MS);
   await until("the reveal sent", () => f.submitted.length === 1);
   intent.open();
-  await until("the renewal round past the coin the reveal holds", () => f.logs.some((l) => l.step === "renew" && l.coin === outpointOf(second) && l.skipped));
+  await until("the renewal round past the coin the reveal holds", () => f.logs.some((l) => l.step === "renew" && l.coin === outpointOf(shorter) && l.skipped), Infinity);
   submit.open();
   await until("the reveal accepted", () => f.logs.some((l) => l.step === "keep" && l.arkTxid));
   t.mock.timers.tick(60_000);
   await until("the refused renewal retried a minute on, its coin no longer held", () => renewed(f).length === 2);
   await f.stop();
-  assert.deepEqual(f.submitted.map((s) => s.spent), [[second, ...pair].map(outpointOf)]);
-  assert.deepEqual(renewed(f), [outpointOf(first), outpointOf(first)]);
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[shorter, ...pair].map(outpointOf)]);
+  assert.deepEqual(renewed(f), [outpointOf(longer), outpointOf(longer)]);
   assert.deepEqual(f.logs.filter((l) => l.step === "keep" && (l.refused || l.skipped)), []);
   assert.deepEqual(f.unexpected, []);
 });
@@ -665,7 +681,7 @@ test("a pool coin the renewal round takes while the keeper waits on the beacon i
   const lane = gate(), pool = gate(), relay = gate();
   t.after(() => { lane.open(); pool.open(); relay.open(); });
   const f = await operator(t);
-  const { pair, first, second } = revealing(f);
+  const { pair, longer, shorter } = revealing(f);
   delete f.lanes[0]!.expiresAt;
   const intents = [lane.closed, pool.closed];
   f.before.set("intent", () => intents.shift());
@@ -676,13 +692,73 @@ test("a pool coin the renewal round takes while the keeper waits on the beacon i
   t.mock.timers.tick(GRACE_MS);
   await until("the keeper waiting on the beacon", () => f.count("relay") > 0);
   lane.open();
-  await until("the renewal holding the coin the keeper chose", () => f.intents.length === 2);
+  await until("the renewal holding the longer-lived coin", () => f.intents.length === 2, Infinity);
   relay.open();
   await until("the reveal accepted", () => f.logs.some((l) => l.step === "keep" && l.arkTxid));
   pool.open();
   await f.stop();
-  assert.deepEqual(f.submitted.map((s) => s.spent), [[second, ...pair].map(outpointOf)]);
-  assert.deepEqual(renewed(f).slice(0, 2), [outpointOf(f.lanes[0]!), outpointOf(first)]);
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[shorter, ...pair].map(outpointOf)]);
+  assert.deepEqual(renewed(f).slice(0, 2), [outpointOf(f.lanes[0]!), outpointOf(longer)]);
   assert.deepEqual(f.logs.filter((l) => l.step === "keep" && (l.refused || l.skipped)).map((l) => [l.fn, l.skipped]), [["reveal", "its coin is being renewed"]]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+const rounds = (f: Awaited<ReturnType<typeof operator>>) => f.logs.filter((l) => l.step === "round");
+
+test("four refused coins at the pool's address keep no place: a due pool coin the server cannot tell from theirs gets one the next round", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  const now = nowSeconds();
+  const refused = [0, 1, 2, 3].map((i) => f.add(paying(f.world.duel.pkScript, CARRIER + BigInt(i), 50 + i), { expiresAt: String(now + 1_000 + i) }));
+  const pool = f.add(paying(f.world.duel.pkScript, CARRIER, 60), { expiresAt: String(now + 2_000) });
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  await until("four refusals", () => f.logs.filter((l) => l.step === "renew" && l.refused).length >= 4, Infinity);
+  const n = f.count("offers");
+  await until("two more rounds", () => f.count("offers") >= n + 2, Infinity);
+  await f.stop();
+  assert.deepEqual(renewed(f), [...refused, pool].map(outpointOf));
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("the world's own pool coins, each output 0 of a step that spent a coin at its script, are renewed ahead of the others and not counted in their four", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  const now = nowSeconds();
+  const { duel, deathMatch, wilds } = f.world;
+  const theirs = Array.from({ length: 6 }, (_, i) => f.add(paying(duel.pkScript, CARRIER + BigInt(i), 50 + i), { expiresAt: String(now + 1_000 + i) }));
+  const fromStock = f.stepped(duel.pkScript, wilds.pkScript, 1, { expiresAt: String(now + 900) });
+  const own = [f.stepped(duel.pkScript, duel.pkScript, 2, { expiresAt: String(now + 3_000) }), f.stepped(deathMatch.pkScript, deathMatch.pkScript, 3, { expiresAt: String(now + 2_000) })];
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  await until("the first round's renewals", () => f.count("offers") >= 2, Infinity);
+  await f.stop();
+  assert.deepEqual(renewed(f).slice(0, 6), [own[1]!, own[0]!, fromStock, ...theirs.slice(0, 3)].map(outpointOf));
+  assert.deepEqual(rounds(f)[0]?.own, 2);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("with 999 strangers' coins listed, a round starts no coin once it has made READS_PER_ROUND reads, no transaction is read twice, a round after them reads nothing, and the own coin read last is renewed first in its round", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = await operator(t);
+  const now = nowSeconds();
+  const elsewhere = hex.decode("5120" + hex.encode(keyOf(80)));
+  // Each costs the most reads a coin can: its transaction, that transaction's checkpoint, and the coin spent through it.
+  for (let i = 0; i < 999; i++) f.stepped(f.world.duel.pkScript, elsewhere, 100 + i, { expiresAt: String(now + 1_000 + i) });
+  const mine = f.stepped(f.world.duel.pkScript, f.world.duel.pkScript, 99, { expiresAt: String(now + 30_000) });
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  await until("every coin read", () => rounds(f).some((l) => l.unread === 0), Infinity);
+  const read = rounds(f).findIndex((l) => l.unread === 0);
+  await until("two rounds after", () => rounds(f).length >= read + 3, Infinity);
+  await f.stop();
+  const all = rounds(f);
+  const txReads = f.requests.filter((r) => r.kind.startsWith("tx ")).map((r) => r.kind);
+  t.diagnostic(`rounds to read 1,000 coins: ${read + 1}; ${JSON.stringify({ first: all[0], second: all[1], last: all[read], after: all.slice(read + 1, read + 3) })}`);
+  assert.ok(all.every((l) => Number(l.reads) <= READS_PER_ROUND + 2), JSON.stringify(all.map((l) => l.reads)));
+  assert.equal(all.reduce((s, l) => s + Number(l.reads), 0), 3 * 1_000);
+  assert.equal(txReads.length, new Set(txReads).size);
+  assert.deepEqual(all.slice(read + 1, read + 3).map((l) => l.reads), [0, 0]);
+  assert.equal(renewed(f).indexOf(outpointOf(mine)), 4 * read);
   assert.deepEqual(f.unexpected, []);
 });

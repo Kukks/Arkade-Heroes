@@ -20,12 +20,17 @@ export const worldServer = () => server ??= detectServer();
 
 export class OfferRegistration {
   // ponytail: keeps one entry per observed offer until the page closes.
-  private readonly offers = new Map<string, number | "pending" | "acknowledged">();
+  private readonly offers = new Map<string, number | "pending" | "acknowledged" | "too near">();
 
   constructor(private readonly server: Promise<boolean>, private readonly dest: Destination, private readonly lane: bigint) {}
 
   acknowledged(offer: string): boolean {
     return this.offers.get(offer) === "acknowledged";
+  }
+
+  /** The server answered 409: the paid coin is too near expiry to summon with, which no retry changes. */
+  tooNear(offer: string): boolean {
+    return this.offers.get(offer) === "too near";
   }
 
   async register(offer: string): Promise<boolean> {
@@ -45,6 +50,10 @@ export class OfferRegistration {
       if (res.ok) {
         this.offers.set(offer, "acknowledged");
         return true;
+      }
+      if (res.status === 409) {
+        this.offers.set(offer, "too near");
+        return false;
       }
     } catch {}
     this.offers.set(offer, tries + 1);

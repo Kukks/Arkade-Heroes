@@ -34,8 +34,8 @@ Integers are `bigint`; sizes, offsets and counts are `number`. Every error is a 
 | `reverseBytes` | `(b: Uint8Array) => Uint8Array` | a reversed copy | |
 | `size` | `(b: Uint8Array) => number` | `b.length` | |
 | `cat` | `(a: Uint8Array, b: Uint8Array) => Uint8Array` | `a` then `b` | `cat result over 520 bytes` |
-| `substr` | `(b: Uint8Array, offset: number, len: number) => Uint8Array` | `len` bytes from `offset` | `substr out of range` |
-| `right` | `(b: Uint8Array, count: number) => Uint8Array` | the last `count` bytes | `right out of range` |
+| `substr` | `(b: Uint8Array, offset: number, len: number) => Uint8Array` | `len` bytes from `offset` | `substr out of range` (an `offset` or `len` that is not a non-negative integer, `NaN` included, or a range past the end) |
+| `right` | `(b: Uint8Array, count: number) => Uint8Array` | the last `count` bytes | `right out of range` (a `count` that is not an integer from 0 to `b`'s length, `NaN` included) |
 
 Every function that returns a `bigint`, and `minimalBytes` and `int2bytes`, also throws `result over 520 bytes as a Script number` when the value's magnitude reaches 2^4159. Byte results are fresh `Uint8Array`s, and inputs, `Buffer`s included, are never changed.
 
@@ -47,7 +47,7 @@ From the repository root:
 pnpm --filter @arkade/script-math test
 ```
 
-12 tests against fixed vectors, among them the Script-number examples of the Arkade Script language documentation. They cover the signs of division and modulo, both shifts, minimal encodings, `int2bytes` padding and sign and its refusal of a size that is not an integer from 0 to 520, `bytes2int` against `bytes2uint`, the `cat` limit, fresh byte results, `modExp`, and the 520-byte limit on integer results.
+13 tests against fixed vectors, among them the Script-number examples of the Arkade Script language documentation. They cover the signs of division and modulo, both shifts, minimal encodings, `int2bytes` padding and sign and its refusal of a size that is not an integer from 0 to 520, the same refusal of a fractional or `NaN` offset, length or count by `substr` and `right`, `bytes2int` against `bytes2uint`, the `cat` limit, fresh byte results, `modExp`, and the 520-byte limit on integer results.
 
 ## Limits
 

@@ -135,7 +135,9 @@ const act: Act = async (kit) => {
 
   await go(`/grave/${loser}`);
   await stone.waitFor();
-  assert.equal(await stone.locator(".cause").textContent(), `Lost a death match to ${label(winner)}.`);
+  // At stake 0 the loser's owner gets its whole coin back.
+  const whole = pair.find((h) => h.serial === loser)!.coin.value;
+  assert.equal(await stone.locator(".cause").textContent(), `Lost a death match to ${label(winner)}; ${whole.toLocaleString("en-US")} sat and its bag went to your wallet.`);
   assert.match((await stone.locator(".hud").textContent())!, /^died · \d\d\/\d\d\/\d{4}, /);
   await kit.shot(page, "headstone-buried");
   await stone.getByRole("link", { name: "Replay the fight" }).click();

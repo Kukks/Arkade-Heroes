@@ -35,3 +35,20 @@ test("the page waits out the server's slowest registration answer: its coin read
   assert.equal(await r.register("aa:0"), true);
   assert.equal(r.acknowledged("aa:0"), true);
 });
+
+test("a 409, the paid coin too near expiry to summon with, is final and known as such; another refusal is still tried four times", async (t) => {
+  let status = 409;
+  const answered: number[] = [];
+  t.mock.method(globalThis, "fetch", async () => {
+    answered.push(status);
+    return Response.json({ error: "the server's text" }, { status });
+  });
+  const r = new OfferRegistration(Promise.resolve(true), { key: new Uint8Array(32).fill(1), program: new Uint8Array(32).fill(2), card: new Uint8Array(64).fill(3) }, 0n);
+  for (let i = 0; i < 3; i++) assert.equal(await r.register("aa:0"), false);
+  status = 503;
+  for (let i = 0; i < 6; i++) assert.equal(await r.register("bb:0"), false);
+  assert.deepEqual(
+    { answered, tooNear: [r.tooNear("aa:0"), r.tooNear("bb:0")], acknowledged: [r.acknowledged("aa:0"), r.acknowledged("bb:0")] },
+    { answered: [409, 503, 503, 503, 503], tooNear: [true, false], acknowledged: [false, false] },
+  );
+});

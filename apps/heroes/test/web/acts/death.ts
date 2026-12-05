@@ -180,7 +180,7 @@ const act: Act = async (kit) => {
   await loser.page.getByText("No heroes yet").waitFor();
   await go(kit, loser, `/hero/${l}`);
   const stone = loser.page.getByTestId("headstone");
-  assert.equal(await stone.locator(".cause").textContent(), `Lost a death match to ${label(w)}.`);
+  assert.equal(await stone.locator(".cause").textContent(), `Lost a death match to ${label(w)}; ${660 - STAKE} sat and its bag went to your wallet.`);
   await kit.shot(loser.page, "headstone");
   await stone.getByRole("link", { name: "Replay the fight" }).click();
   await loser.page.getByRole("button", { name: "Jump to the end" }).click();

@@ -176,7 +176,7 @@ function Won({ hero, buried }: { hero: Hero; buried: Buried }) {
 function AfterDeath({ hero }: { hero: Hero }) {
   const game = useGame();
   const [ended, setEnded] = useState<Ended | { error: string } | null>(null);
-  const [until, setUntil] = useState<bigint | undefined>(undefined);
+  const [until, setUntil] = useState<bigint | { error: string } | undefined>(undefined);
   const at = `${hero.coin.txid}:${hero.coin.vout}`;
   useEffect(() => {
     let live = true;
@@ -185,8 +185,9 @@ function AfterDeath({ hero }: { hero: Hero }) {
     return () => { live = false; };
   }, [game, at]);
   const n = serialLabel(hero.serial);
-  const listed = until !== undefined
-    && <Status tone="info">Listed: {n}'s death-match challenge is on the board until {when(until)}. <a href="#/arena?mode=death">Open the death-match tab</a></Status>;
+  const listed = until !== undefined && (typeof until === "bigint"
+    ? <Status tone="info">Listed: {n}'s death-match challenge is on the board until {when(until)}. <a href="#/arena?mode=death">Open the death-match tab</a></Status>
+    : <Status tone="bad">{until.error}, so this page cannot say whether {n} has a death-match challenge on the board.</Status>);
   if (ended && "error" in ended) return <Panel title="Death matches">{listed}<Status tone="bad">{ended.error}.</Status></Panel>;
   if (ended?.kind === "buried") return <Panel title={`Last death match: ${n} against ${serialLabel(ended.dead)}`}>{listed}<Won hero={hero} buried={ended} /></Panel>;
   if (ended?.kind === "forfeited") {

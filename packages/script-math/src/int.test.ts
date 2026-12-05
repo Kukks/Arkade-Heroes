@@ -40,6 +40,14 @@ test("int2bytes refuses a size that is not a non-negative integer with the size 
   for (const size of [NaN, 1.5, -1, 521, Infinity]) assert.throws(() => int2bytes(5n, size), { message: `size ${size} out of range` });
 });
 
+test("substr and right refuse an offset, length or count that is not a whole number with their range message", () => {
+  for (const n of [NaN, 1.5, Infinity]) {
+    assert.throws(() => substr(B(1, 2, 3, 4), n, 1), { message: "substr out of range" });
+    assert.throws(() => substr(B(1, 2, 3, 4), 0, n), { message: "substr out of range" });
+    assert.throws(() => right(B(1, 2, 3, 4), n), { message: "right out of range" });
+  }
+});
+
 test("bytes2int reads the sign bit; bytes2uint is unsigned", () => {
   assert.equal(bytes2int(B(0xff)), -127n);
   assert.equal(bytes2int(B(0x80)), 0n);

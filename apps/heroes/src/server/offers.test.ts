@@ -155,6 +155,25 @@ test("every refusal of a registration is a fixed text, read before the operator 
   assert.deepEqual([asked, offers.all()], [[], []]);
 });
 
+test("every refusal of a hero read is a fixed text that repeats nothing it was sent", async (t) => {
+  const offers = openOffers(":memory:");
+  t.after(() => offers.close());
+  const app = api(world, offers, { blockers: () => [], heroes: () => new Map(), stale: () => false });
+  const mark = "zq".repeat(200);
+  const cases = [
+    [`/api/heroes?${mark}=1`, 400, "an unknown query parameter; owner is the only one"],
+    [`/api/heroes?owner=${"ab".repeat(32)}&${mark}`, 400, "an unknown query parameter; owner is the only one"],
+    ["/api/heroes", 400, "owner is required"],
+    [`/api/heroes?owner=${mark}`, 400, "owner: not 32 bytes of lowercase hex"],
+    [`/api/heroes/${mark}`, 400, "serial: not a decimal integer"],
+    [`/api/heroes/${"9".repeat(400)}`, 404, "no live hero has this serial"],
+  ] as const;
+  for (const [path, status, error] of cases) {
+    const res = await app.request(path);
+    assert.deepEqual({ status: res.status, body: await res.json() }, { status, body: { error } }, path.slice(0, 40));
+  }
+});
+
 test("a registration whose paid coins are all within OFFER_FLOOR plus a minute of expiry, or of unknown expiry, is a 409 and watches nothing; a fresher coin beside them is accepted", async (t) => {
   const { offers, register, operator } = registrar(t);
   const d = await destination(1);

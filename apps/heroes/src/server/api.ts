@@ -9,7 +9,7 @@ import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, type Coin, type Hero } from "../world/ledger.ts";
 import { serializeManifest } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
-import { boardRoutes, type Boards } from "./boards.ts";
+import { MAX_BODY, boardRoutes, type Boards } from "./boards.ts";
 import type { Graves } from "./graves.ts";
 import type { Offers } from "./offers.ts";
 
@@ -22,7 +22,6 @@ export interface View {
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 const KEY = /^[0-9a-f]{64}$/;
-const MAX_BODY = 1_024;
 /** A registration's coin read gives up here, so the page can wait out the server's slowest answer. */
 export const OFFER_READ_MS = 10_000;
 
@@ -52,8 +51,7 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
 
   app.get("/api/heroes", (c) => {
     const q = c.req.queries();
-    const unknown = Object.keys(q).find((k) => k !== "owner");
-    if (unknown) return bad(c, `unknown query parameter ${unknown}`);
+    if (Object.keys(q).some((k) => k !== "owner")) return bad(c, "an unknown query parameter; owner is the only one");
     const owner = q.owner;
     if (!owner) return bad(c, "owner is required");
     if (owner.length !== 1 || !KEY.test(owner[0]!)) return bad(c, "owner: not 32 bytes of lowercase hex");
@@ -66,7 +64,7 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
     if (!DECIMAL.test(s)) return bad(c, "serial: not a decimal integer");
     if (view.stale()) c.header("X-Heroes-Stale", "1");
     const h = view.heroes().get(BigInt(s));
-    return h ? c.json(heroJson(h)) : c.json({ error: `no hero ${s}` }, 404);
+    return h ? c.json(heroJson(h)) : c.json({ error: "no live hero has this serial" }, 404);
   });
 
   app.post("/api/offers", bodyLimit({ maxSize: MAX_BODY, onError: (c) => bad(c, `body: over ${MAX_BODY} bytes`) }), async (c) => {

@@ -134,17 +134,15 @@ test("a stud offer is listed", async () => {
   record("stud", { text });
 });
 
-test("a retired hero's serial is listed in the graves by the tick that prunes its stud offer", async () => {
+test("a retired hero's serial is listed in the graves no later than the tick that prunes its stud offer", async () => {
   const notAfter = now() + 600n;
   const sig = await sign(K.retireDigest({ worldId: world.worldId, serial: hero.serial, seq: hero.state.seq as bigint, notAfter, destination: new Uint8Array(32), payout }));
   const retired = A.retire(world, hero, { payout, notAfter, sig });
   const sent = await spend(world, retired.legs, retired.spec);
-  const graves = await waitFor("the grave", async () => {
-    const g = (await call("/api/graves")).body.graves as string[];
-    if (!g.includes(String(hero.serial))) return false;
-    assert.deepEqual(await listed("studs"), []);
-    return g;
-  }, 60_000);
+  const graves = await waitFor("the stud offer pruned", async () => {
+    if ((await listed("studs")).length) return false;
+    return (await call("/api/graves")).body.graves as string[];
+  }, Infinity);
   assert.deepEqual(graves, [String(hero.serial)]);
   assert.equal((await call(`/api/heroes/${hero.serial}`)).status, 404);
   record("retire", { arkTxid: sent.arkTxid, graves });

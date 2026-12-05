@@ -1,22 +1,25 @@
+import type { DatabaseSync } from "node:sqlite";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { dueForRenewal, renewLane, type Renewal } from "../world/actions.ts";
 import { renewPool } from "../world/duel.ts";
 import { renewForge } from "../world/forge.ts";
 import { LANE_FLOOR } from "../world/kernel.ts";
-import { held, type Coin } from "../world/ledger.ts";
+import { coinAt, held, virtualTx, type Coin } from "../world/ledger.ts";
 import type { Signer } from "../world/tx.ts";
 import { renewStock } from "../world/wilds.ts";
 import type { World } from "../world/world.ts";
 
 /** MintLane.renew's `requireRenewal()` opens at the language's default window. */
 export const LANE_WINDOW = 86_400;
-/** How long the server skips a coin of a batch it made: its RENEWED_MS, which this must follow. */
+/** How long the server skips a coin of a batch it made, in seconds. */
 export const RENEWED_SKIP = 3_600;
 /** When the skip lapses a skipped coin still has an hour to renew in before a lane would reach its summon floor. */
 export const SKIP_MARGIN = LANE_FLOOR + 3_600;
-/** A round's stock coins without TROPHY and pool coins: the world's own two pool coins and two stock coins once their TROPHY is won; anyone can pay more. */
+/** A round's stock and pool coins that are not the world's own: anyone can pay a coin to those addresses. */
 export const OTHERS_PER_ROUND = 4;
+/** Reads after which a round starts no further coin; one coin takes at most three, and once they all answer it is not read again. */
+export const READS_PER_ROUND = 60;
 
 const BUILDERS = {
   lane: renewLane,
@@ -32,8 +35,8 @@ export interface Due {
   readonly coin: Coin;
 }
 
-/** Due at `now`, in renewal order: lanes and Forge coins with their control unit, stock with TROPHY, then OTHERS_PER_ROUND others, each soonest to expire first; a long-lived coin of a batch in `renewed` waits. */
-export function dueRenewals(world: World, coins: readonly Coin[], now: number, renewed: ReadonlySet<string> = new Set()): Due[] {
+/** Due at `now`, in renewal order: lanes and Forge coins with their control unit, stock with TROPHY, the world's `own` coins, then OTHERS_PER_ROUND others, each soonest to expire first; a long-lived coin of a batch in `renewed` waits. */
+export function dueRenewals(world: World, coins: readonly Coin[], now: number, renewed: ReadonlySet<string> = new Set(), own: (c: Coin) => boolean = () => false): Due[] {
   const { lanes, wilds, duel, gear, renewWindow } = world.manifest;
   // A lane's contract window spans a coin's whole life on a one-day operator, so it waits for the world's window, as heroes do; Forge.renew has the same window.
   const lane = Math.min(LANE_WINDOW, renewWindow);
@@ -44,7 +47,7 @@ export function dueRenewals(world: World, coins: readonly Coin[], now: number, r
     [hex.encode(world.duel.pkScript), ["pool", duel.poolWindow]],
     [hex.encode(world.deathMatch.pkScript), ["deathMatch", world.manifest.deathMatch.poolWindow]],
   ]);
-  const rank = (d: Due) => (d.kind === "lane" || d.kind === "forge" ? 0 : d.kind === "stock" && held(d.coin, wilds.trophy) > 0n ? 1 : 2);
+  const rank = (d: Due) => (d.kind === "lane" || d.kind === "forge" ? 0 : d.kind === "stock" && held(d.coin, wilds.trophy) > 0n ? 1 : own(d.coin) ? 2 : 3);
   const due = coins.flatMap((coin): Due[] => {
     const w = windows.get(coin.script);
     if (!w || coin.isSpent || !dueForRenewal({ manifest: { renewWindow: w[1] } }, coin, now)) return [];
@@ -53,9 +56,78 @@ export function dueRenewals(world: World, coins: readonly Coin[], now: number, r
     const lasts = coin.expiresAt !== undefined && coin.expiresAt - now > RENEWED_SKIP + SKIP_MARGIN;
     return lasts && coin.commitmentTxids.some((id) => renewed.has(id)) ? [] : [{ kind: w[0], coin }];
   }).toSorted((a, b) => rank(a) - rank(b) || (a.coin.expiresAt ?? 0) - (b.coin.expiresAt ?? 0));
-  const others = due.findIndex((d) => rank(d) === 2);
+  const others = due.findIndex((d) => rank(d) === 3);
   return others < 0 ? due : due.slice(0, others + OTHERS_PER_ROUND);
 }
+
+const at = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
+
+/** The world's own stock and pool coins: output 0 of a step, a transaction whose input 0 spent, through its checkpoint, a coin at its script, which only the module's covenant can make; or the coin of the batch that renewed an own coin, kept in `db`. */
+export function openOwn(db: DatabaseSync, world: World) {
+  db.exec("CREATE TABLE IF NOT EXISTS own_renewals (commitment TEXT PRIMARY KEY, script TEXT NOT NULL, value INTEGER NOT NULL, at INTEGER NOT NULL, coin TEXT)");
+  const add = db.prepare("INSERT OR IGNORE INTO own_renewals (commitment, script, value, at) VALUES (?, ?, ?, ?)");
+  const rows = db.prepare("SELECT commitment, script, value, at, coin FROM own_renewals");
+  const bind = db.prepare("UPDATE own_renewals SET coin = ? WHERE commitment = ?");
+  const drop = db.prepare("DELETE FROM own_renewals WHERE commitment = ?");
+  const url = world.manifest.operator;
+  const modules = new Set([world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript)));
+  const steps = new Map<string, boolean>();
+  let renewedInto = new Set<string>();
+  const has = (c: Coin) => renewedInto.has(at(c)) || (c.vout === 0 && modules.has(c.script) && steps.get(c.txid) === true);
+
+  return {
+    has,
+    renewed(c: Coin, commitment: string, now: number) {
+      if (has(c)) add.run(commitment, c.script, c.value, now);
+    },
+    async learn(coins: readonly Coin[], now: number): Promise<{ reads: number; unread: number }> {
+      const listed = new Set(coins.map(at));
+      const into = new Set<string>();
+      for (const r of rows.all()) {
+        const commitment = String(r.commitment), coin = r.coin === null ? undefined : String(r.coin);
+        if (coin !== undefined) {
+          if (listed.has(coin)) into.add(coin);
+          else drop.run(commitment);
+          continue;
+        }
+        const made = coins.filter((c) => c.script === r.script && c.value === Number(r.value) && c.commitmentTxids.length === 1 && c.commitmentTxids[0] === commitment);
+        // Two of that shape and neither is own, so a stranger's coin in our batch is never taken for ours.
+        if (made.length > 1 || (!made.length && now - Number(r.at) >= RENEWED_SKIP)) drop.run(commitment);
+        else if (made.length === 1) {
+          bind.run(at(made[0]!), commitment);
+          into.add(at(made[0]!));
+        }
+      }
+      renewedInto = into;
+      const txids = new Set(coins.map((c) => c.txid));
+      for (const id of steps.keys()) if (!txids.has(id)) steps.delete(id);
+      const unknown = coins.filter((c) => c.vout === 0 && modules.has(c.script) && held(c, world.manifest.wilds.trophy) === 0n && !steps.has(c.txid) && !has(c))
+        .toSorted((a, b) => (a.expiresAt ?? 0) - (b.expiresAt ?? 0));
+      let reads = 0;
+      for (const c of unknown) {
+        if (reads >= READS_PER_ROUND) break;
+        try {
+          reads++;
+          const tx = await virtualTx(url, c.txid);
+          // Every step spends a hero beside the module's coin; a batch output's transaction has one input.
+          if (tx.inputsLength < 2) {
+            steps.set(c.txid, false);
+            continue;
+          }
+          reads++;
+          const spent = (await virtualTx(url, hex.encode(tx.getInput(0).txid!))).getInput(0);
+          reads++;
+          steps.set(c.txid, (await coinAt(url, hex.encode(spent.txid!), spent.index!))?.script === c.script);
+        } catch {
+          // Unknown until a later round reads it.
+        }
+      }
+      return { reads, unread: unknown.filter((c) => !steps.has(c.txid)).length };
+    },
+  };
+}
+
+export type Own = ReturnType<typeof openOwn>;
 
 export const renewal = (world: World, d: Due, sign: Signer): Renewal => BUILDERS[d.kind](world, d.coin, sign);
 

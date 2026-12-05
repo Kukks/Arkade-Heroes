@@ -1,14 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { schnorr } from "@noble/curves/secp256k1.js";
-import { hex } from "@scure/base";
-import { CSVMultisigTapscript, asset } from "@arkade-os/sdk";
+import { base64, hex } from "@scure/base";
+import { CSVMultisigTapscript, Transaction, asset } from "@arkade-os/sdk";
 import { renewPool } from "../world/duel.ts";
 import { CATALOG, planManifest } from "../world/genesis.ts";
 import { serialOf } from "../world/kernel.ts";
 import type { Coin } from "../world/ledger.ts";
 import { openWorld, type Contract, type Deps, type World } from "../world/world.ts";
-import { LANE_WINDOW, RENEWED_SKIP, SKIP_MARGIN, dueRenewals, publisherSigner, renewal } from "./renewals.ts";
+import { LANE_WINDOW, RENEWED_SKIP, SKIP_MARGIN, dueRenewals, openOwn, publisherSigner, renewal } from "./renewals.ts";
 
 const secret = new Uint8Array(32).fill(7);
 const publisher = schnorr.getPublicKey(secret);
@@ -93,10 +97,12 @@ test("the DeathMatch pool's coins, whose renew checks the publisher's key as the
   const match = hex.encode(world.deathMatch.pkScript), pool = hex.encode(world.duel.pkScript);
   assert.ok(hex.encode(world.deathMatch.vtxoScript.functionByName("renew")!.arkadeScript!).includes(world.manifest.publisher));
   const coins = vouts([
-    at(match, 0), at(pool, duel.poolWindow), at(match, deathMatch.poolWindow - 1), at(match, deathMatch.poolWindow), at(match, duel.poolWindow), at(pool, duel.poolWindow - 1),
+    at(match, 0), at(pool, duel.poolWindow), at(match, deathMatch.poolWindow - 1), at(match, deathMatch.poolWindow), at(match, duel.poolWindow), at(pool, duel.poolWindow - 1), at(pool, 0),
   ]);
+  const kinds = (due: readonly { kind: string; coin: Coin }[]) => due.map((d) => [d.coin.script === match ? "deathMatch" : d.kind, d.coin.vout]);
   const due = dueRenewals(world, coins, now);
-  assert.deepEqual(due.map((d) => [d.coin.script === match ? "deathMatch" : d.kind, d.coin.vout]), [["deathMatch", 0], ["pool", 5], ["deathMatch", 4], ["deathMatch", 2]]);
+  assert.deepEqual(kinds(due), [["deathMatch", 0], ["pool", 6], ["pool", 5], ["deathMatch", 4]]);
+  assert.deepEqual(kinds(dueRenewals(world, coins, now, undefined, (c) => c.vout === 6)), [["pool", 6], ["deathMatch", 0], ["pool", 5], ["deathMatch", 4], ["deathMatch", 2]]);
   const sign = async () => new Uint8Array(64);
   assert.deepEqual(renewal(world, due[0]!, sign).legs, [{ coin: coins[0], contract: world.deathMatch, fn: "renew", signer: sign }]);
 });
@@ -138,6 +144,100 @@ test("a round takes the lane coins, then the stock coins holding TROPHY, then th
   ]);
   assert.deepEqual(dueRenewals(world, coins, now).map((d) => [d.kind, d.coin.vout]),
     [["lane", 3], ["stock", 5], ["stock", 4], ["stock", 11], ["stock", 1], ["pool", 2], ["pool", 10]]);
+});
+
+test("after the lane and 200 donated one-unit TROPHY coins, a round takes every one of the world's own stock and pool coins, then four of the others", async () => {
+  const world = await worldOf(43_200);
+  const lane = world.manifest.lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript), match = hex.encode(world.deathMatch.pkScript);
+  const trophy = (c: Coin): Coin => ({ ...c, assets: [{ assetId: world.manifest.wilds.trophy, amount: "1" }] });
+  const others = Array.from({ length: 6 }, (_, i) => at(pool, i));
+  const donated = Array.from({ length: 200 }, () => trophy(at(stock, 30_000)));
+  const coins = vouts([...others, at(stock, 900), at(match, 800), at(pool, 700), control(world, at(lane, 40_000)), ...donated]);
+  const own = (c: Coin) => [6, 7, 8].includes(c.vout);
+  assert.deepEqual(dueRenewals(world, coins, now, undefined, own).map((d) => d.coin.vout), [9, ...donated.map((_, i) => 10 + i), 8, 7, 6, 0, 1, 2, 3]);
+});
+
+test("the world's own coin stays its own through a renewal the server made and a restart; a stranger's coin the server renewed stays a stranger's", async (t) => {
+  const world = await worldOf(43_200);
+  const pool = world.duel.pkScript, script = hex.encode(pool);
+  const txs = new Map<string, string>(), rows: { outpoint: { txid: string; vout: number }; amount: string; script: string; isSpent: boolean }[] = [];
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const u = new URL(input);
+    asked.push(u.pathname);
+    const id = u.pathname.match(/\/virtualTx\/([0-9a-f]{64})$/)?.[1];
+    if (id) return Response.json({ txs: [txs.get(id)] });
+    return Response.json({ vtxos: rows.filter((r) => `${r.outpoint.txid}:${r.outpoint.vout}` === u.searchParams.get("outpoints")) });
+  });
+  const made = (inputs: Uint8Array[]) => {
+    const tx = new Transaction();
+    for (const txid of inputs) tx.addInput({ txid, index: 0 });
+    tx.addOutput({ script: pool, amount: 330n });
+    txs.set(tx.id, base64.encode(tx.toPSBT()));
+    return tx.id;
+  };
+  const step = (spentAt: string, seed: number) => {
+    rows.push({ outpoint: { txid: hex.encode(new Uint8Array(32).fill(seed)), vout: 0 }, amount: "330", script: spentAt, isSpent: true });
+    return made([hex.decode(made([new Uint8Array(32).fill(seed)])), new Uint8Array(32).fill(seed + 1)]);
+  };
+  const coin = (txid: string, commitment: string, vout = 0): Coin => ({ ...at(script, 100), txid, vout, commitmentTxids: [commitment] });
+  const batch = (n: number) => n.toString(16).padStart(64, "0");
+  const mine = coin(step(script, 10), batch(1)), paid = coin(made([new Uint8Array(32).fill(20)]), batch(1));
+  const elsewhere = coin(step("51" + "00".repeat(32), 30), batch(1)), second = { ...mine, vout: 1 };
+  const dir = mkdtempSync(join(tmpdir(), "heroes-own-"));
+  let db = new DatabaseSync(join(dir, "server.db"));
+  let own = openOwn(db, world);
+  const restart = () => {
+    db.close();
+    db = new DatabaseSync(join(dir, "server.db"));
+    own = openOwn(db, world);
+  };
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  assert.deepEqual(await own.learn([mine, paid, elsewhere, second], now), { reads: 7, unread: 0 });
+  assert.deepEqual([mine, paid, elsewhere, second].map(own.has), [true, false, false, false]);
+  own.renewed(mine, batch(2), now);
+  own.renewed(paid, batch(3), now);
+  // A batch's output is a leaf of one input, like a stranger's payment.
+  const mine2 = coin(made([new Uint8Array(32).fill(40)]), batch(2)), paid2 = coin(made([new Uint8Array(32).fill(41)]), batch(3));
+  await own.learn([mine2, paid2], now);
+  assert.deepEqual([mine2, paid2].map(own.has), [true, false]);
+  restart();
+  await own.learn([mine2, paid2], now);
+  assert.deepEqual([mine2, paid2].map(own.has), [true, false]);
+
+  own.renewed(mine2, batch(4), now);
+  restart();
+  const mine3 = coin(made([new Uint8Array(32).fill(42)]), batch(4));
+  await own.learn([mine3, paid2], now);
+  assert.deepEqual([mine3, paid2].map(own.has), [true, false], "a renewal kept before its coin was listed");
+
+  own.renewed(mine3, batch(5), now);
+  const twins = [43, 44].map((n) => coin(made([new Uint8Array(32).fill(n)]), batch(5)));
+  await own.learn(twins, now);
+  assert.deepEqual(twins.map(own.has), [false, false], "two coins of one batch at the script and value");
+  assert.deepEqual(asked.filter((p) => p.includes("virtualTx")).length, new Set(asked.filter((p) => p.includes("virtualTx"))).size, "each transaction read once");
+});
+
+test("a coin whose read failed is another's and unread, and is read again the next round, then never", async (t) => {
+  const world = await worldOf(43_200);
+  const tx = new Transaction();
+  tx.addInput({ txid: new Uint8Array(32).fill(90), index: 0 });
+  tx.addOutput({ script: world.duel.pkScript, amount: 330n });
+  let up = false;
+  t.mock.method(globalThis, "fetch", async () => (up ? Response.json({ txs: [base64.encode(tx.toPSBT())] }) : new Response("", { status: 503 })));
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const own = openOwn(db, world);
+  const c: Coin = { ...at(hex.encode(world.duel.pkScript), 100), txid: tx.id };
+  assert.deepEqual(await own.learn([c], now), { reads: 1, unread: 1 });
+  up = true;
+  assert.deepEqual(await own.learn([c], now), { reads: 1, unread: 0 });
+  assert.deepEqual(await own.learn([c], now), { reads: 0, unread: 0 });
+  assert.equal(own.has(c), false);
 });
 
 test("a lane a breeding tied to an older batch is due a minute from expiry, though it also descends from the keeper's last batch", async () => {

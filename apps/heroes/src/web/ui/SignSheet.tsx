@@ -16,12 +16,13 @@ export interface Facts {
 
 export interface SignSheetProps {
   readonly action: string;
-  readonly serial: bigint;
+  /** Absent when the signature acts on no hero. */
+  readonly serial?: bigint;
   /** What the signature allows, in the calling screen's plain lines. */
   readonly lines: readonly ReactNode[];
   readonly facts?: Facts;
-  /** The digest the screen computed with the kernel's own functions; the signer handed out signs it and nothing else. Absent for a payment the wallet signs itself. */
-  readonly expected?: Uint8Array;
+  /** The digest the screen computed with the kernel's own functions, or each of several; the signer handed out signs them and nothing else. Absent for a payment the wallet signs itself. */
+  readonly expected?: Uint8Array | readonly Uint8Array[];
   readonly danger?: boolean;
   /** The sentence shown when the action fails, before the HTTP status. */
   readonly failed: string;
@@ -39,7 +40,8 @@ export function SignSheet({ action, serial, lines, facts, expected, danger = fal
   const title = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = `${action} hero ${serialLabel(serial)}`;
+  const name = serial === undefined ? action : `${action} hero ${serialLabel(serial)}`;
+  const shown = expected instanceof Uint8Array ? [expected] : expected ?? [];
 
   useEffect(() => {
     const d = ref.current!;
@@ -52,7 +54,7 @@ export function SignSheet({ action, serial, lines, facts, expected, danger = fal
     setBusy(true);
     setError(null);
     try {
-      await onConfirm(expected ? game.signer(expected) : signsNothing);
+      await onConfirm(shown.length ? game.signer(shown) : signsNothing);
     } catch (e) {
       setError(plain(failed, e));
     } finally {
@@ -69,12 +71,12 @@ export function SignSheet({ action, serial, lines, facts, expected, danger = fal
       {facts && (
         <div className="kv facts" data-testid="facts">
           <div><span>Most you can lose</span><b>{facts.lose}</b></div>
-          <div><span>Can die</span>{facts.die ? <b className="dies">Yes, hero {serialLabel(serial)} can die</b> : <b>No</b>}</div>
+          <div><span>Can die</span>{facts.die ? <b className="dies">{serial === undefined ? "Yes" : `Yes, hero ${serialLabel(serial)} can die`}</b> : <b>No</b>}</div>
           <div><span>Energy</span><b>{facts.energy}</b></div>
           <div><span>Ends by</span><b className="mono">{new Date(Number(facts.endsBy) * 1000).toLocaleString("en-GB")}</b></div>
         </div>
       )}
-      {expected ? <p className="digest mono">Signs {short(hex.encode(expected))}</p> : <p className="digest">Your wallet signs this payment.</p>}
+      {shown.length ? <p className="digest mono">Signs {shown.map((d) => short(hex.encode(d))).join(", ")}</p> : <p className="digest">Your wallet signs this payment.</p>}
       {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
       <div className="btn-row">
         <button type="button" className={danger ? "btn danger" : "btn primary"} disabled={busy} onClick={() => void confirm()}>

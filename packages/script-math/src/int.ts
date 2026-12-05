@@ -113,11 +113,11 @@ export function cat(a: Uint8Array, b: Uint8Array): Uint8Array {
 }
 
 export function substr(b: Uint8Array, offset: number, len: number): Uint8Array {
-  if (offset < 0 || len < 0 || offset + len > b.length) throw new RangeError("substr out of range");
+  if (!Number.isInteger(offset) || !Number.isInteger(len) || offset < 0 || len < 0 || offset + len > b.length) throw new RangeError("substr out of range");
   return new Uint8Array(b.subarray(offset, offset + len));
 }
 
 export function right(b: Uint8Array, count: number): Uint8Array {
-  if (count < 0 || count > b.length) throw new RangeError("right out of range");
+  if (!Number.isInteger(count) || count < 0 || count > b.length) throw new RangeError("right out of range");
   return new Uint8Array(b.subarray(b.length - count));
 }

@@ -100,13 +100,14 @@ export class Game {
   }
 
   /** An offer the lane can take: exactly price + carrier, not too near expiry, not given up on. */
-  summonable = (c: Coin) => BigInt(c.value) === this.cost && !offerNearFloor(c, nowSeconds()) && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
+  summonable = (c: Coin) => BigInt(c.value) === this.cost && !offerNearFloor(c, nowSeconds()) && !this.registration.tooNear(outpoint(c)) && (this.tries.get(outpoint(c)) ?? 0) < MAX_TRIES;
 
   offerAcknowledged = (offer: Coin) =>
     BigInt(offer.value) === this.cost && !offerNearFloor(offer, nowSeconds()) && this.registration.acknowledged(outpoint(offer));
 
   /** What to tell the player about an offer no summon will take for its age; null otherwise. */
-  offerNotice = (offer: Coin): string | null => (BigInt(offer.value) === this.cost && offerNearFloor(offer, nowSeconds()) ? STALE_OFFER : null);
+  offerNotice = (offer: Coin): string | null =>
+    (BigInt(offer.value) === this.cost && (offerNearFloor(offer, nowSeconds()) || this.registration.tooNear(outpoint(offer))) ? STALE_OFFER : null);
 
   /** A payment or a summon is under way, so the page offers no second payment. */
   inFlight = (s: Snapshot) => s.unlisted.length > 0 || s.heroes.some(isEgg) || s.offers.some((c) => this.summonable(c) || this.offerAcknowledged(c));
@@ -319,11 +320,11 @@ export class Game {
     return txid;
   }
 
-  /** Signs `expected`, as it was when this was called, and refuses any other digest before the key is used. */
-  signer(expected: Uint8Array): Signer {
-    const shown = hex.encode(expected);
+  /** Signs `expected`, or each of a list, as it was when this was called, and refuses any other digest before the key is used. */
+  signer(expected: Uint8Array | readonly Uint8Array[]): Signer {
+    const shown = new Set((expected instanceof Uint8Array ? [expected] : expected).map((d) => hex.encode(d)));
     return async (digest) => {
-      if (hex.encode(digest) !== shown) throw new Error("refused: this is not the digest the page showed");
+      if (!shown.has(hex.encode(digest))) throw new Error("refused: this is not the digest the page showed");
       return this.player.sign(digest);
     };
   }

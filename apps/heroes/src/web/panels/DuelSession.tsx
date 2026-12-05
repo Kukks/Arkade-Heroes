@@ -149,10 +149,11 @@ async function afterOf(world: World, hero: Hero): Promise<After> {
   return { kind: "settled", settled: settledOf(pair, hero, sig), round, sig };
 }
 
-export async function listedUntil(world: World, hero: Hero, kind: "duel" | "deathMatch" = "duel"): Promise<bigint | undefined> {
+/** When `hero`'s open challenge of `kind` expires, the board's error when it could not be read, or undefined when it has none. */
+export async function listedUntil(world: World, hero: Hero, kind: "duel" | "deathMatch" = "duel"): Promise<bigint | { error: string } | undefined> {
   if (!(await worldServer())) return undefined;
   const listed = await listOrders();
-  if ("error" in listed) return undefined;
+  if ("error" in listed) return listed;
   for (const text of listed.items) {
     try {
       const o = decodeOrder(text);
@@ -232,7 +233,7 @@ function Result({ hero, settled: s, round, sig }: { hero: Hero; settled: Settled
 function AfterDuel({ hero }: { hero: Hero }) {
   const game = useGame();
   const [after, setAfter] = useState<After | { error: string } | null>(null);
-  const [until, setUntil] = useState<bigint | undefined>(undefined);
+  const [until, setUntil] = useState<bigint | { error: string } | undefined>(undefined);
   const at = `${hero.coin.txid}:${hero.coin.vout}`;
   useEffect(() => {
     let live = true;
@@ -240,8 +241,9 @@ function AfterDuel({ hero }: { hero: Hero }) {
     void listedUntil(game.world, hero).then((u) => live && setUntil(u));
     return () => { live = false; };
   }, [game, at]);
-  const listed = until !== undefined
-    && <Status tone="info">Listed: {serialLabel(hero.serial)}'s challenge is on the board until {when(until)}. <a href="#/arena">Open the arena</a></Status>;
+  const listed = until !== undefined && (typeof until === "bigint"
+    ? <Status tone="info">Listed: {serialLabel(hero.serial)}'s challenge is on the board until {when(until)}. <a href="#/arena">Open the arena</a></Status>
+    : <Status tone="bad">{until.error}, so this page cannot say whether {serialLabel(hero.serial)} has a challenge on the board.</Status>);
   if (after && "error" in after) return <Panel title="Duels">{listed}<Status tone="bad">{after.error}.</Status></Panel>;
   if (after?.kind === "settled") {
     const other = after.settled.pair.find((h) => h.serial !== hero.serial)!;

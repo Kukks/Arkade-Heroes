@@ -3,7 +3,7 @@ import { EmulatorPacket, Extension, ExtensionNotFoundError, arkade, type Extensi
 import { Mode, Sheet, State, decode } from "@arkade/packet-state";
 import { ROUND_CAP } from "../engine/duel.ts";
 import { block, fight, levelOf } from "../engine/fight.ts";
-import { coinAt, coinsAt, held, packetsOf, readHero, unitsAt, virtualTx, type Coin, type Hero } from "./ledger.ts";
+import { coin, coinsAt, held, packetsOf, readHero, unitsAt, virtualTx, type Coin, type Hero } from "./ledger.ts";
 import { HUNT_ROUNDS } from "./wilds.ts";
 import { functionHash, type Contract, type World } from "./world.ts";
 
@@ -119,7 +119,7 @@ export async function fateOf(world: World, serial: bigint): Promise<Fate | undef
   if (outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === serial)) throw new Error(`${txid} keeps hero ${serial}`);
   const lead = leadOf(leads(world, serial), tx);
   if (lead !== "retire" && lead !== "deathMatch.bury") throw new Error(`${txid} spent hero ${serial}'s last coin and is neither a burial nor a retirement`);
-  const at = (await coinAt(url, txid, 0))?.createdAt;
+  const at = (await coin(url, txid, 0).catch(() => undefined))?.createdAt;
   if (lead === "retire") return { kind: "retired", txid, at, last };
   const by = last.state.partner as bigint;
   if (!outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === by && hex.encode(tx.getOutput(v).script!) === hex.encode(world.heroScript(by)))) {

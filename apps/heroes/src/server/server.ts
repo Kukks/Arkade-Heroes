@@ -22,7 +22,7 @@ import { api } from "./api.ts";
 import { openBoards } from "./boards.ts";
 import { openGraves } from "./graves.ts";
 import { openOffers } from "./offers.ts";
-import { dueRenewals, publisherSigner, renewal, type Due } from "./renewals.ts";
+import { RENEWED_SKIP, dueRenewals, openOwn, publisherSigner, renewal, type Due } from "./renewals.ts";
 
 export interface Config {
   readonly manifest: string;
@@ -36,7 +36,6 @@ export interface Config {
 
 const NOT_RENEWED = "no publisher key: the world's lane, stock and pool coins are not being renewed";
 const RENEW_RETRY_MS = 60_000;
-const RENEWED_MS = 3_600_000;
 const AUDIT_RETRY_MS = 3_000;
 const RELAY_LOG_MS = 10 * 60_000;
 // ponytail: five seconds gives the page a poll, and a slower page can still submit against the same inputs.
@@ -62,6 +61,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const db = new DatabaseSync(config.db, { timeout: 5_000 });
   const boards = openBoards(db, world);
   const graves = openGraves(db);
+  const own = openOwn(db, world);
   const grace = new Grace();
   const offerGrace = new Grace(PAGE_GRACE_MS);
 
@@ -227,8 +227,10 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     }
     held.add(at);
     await renewInBatch(world, renewal(world, d, sign!).legs).then((b) => {
-      if (b.commitmentTxid) renewedAt.set(b.commitmentTxid, Date.now());
-      else held.delete(at);
+      if (b.commitmentTxid) {
+        renewedAt.set(b.commitmentTxid, Date.now());
+        own.renewed(d.coin, b.commitmentTxid, Math.floor(Date.now() / 1000));
+      } else held.delete(at);
       done(b.commitmentTxid ? { commitment: b.commitmentTxid } : { refused: b.error });
     }, (e: unknown) => {
       held.delete(at);
@@ -241,16 +243,20 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   /** Starts a round renewing each due coin in a batch of its own, one after another, and does not wait for it; each settles in a log line by outpoint. */
   async function renewCoins() {
     if (!sign || renewals) return;
-    const t = Date.now();
-    for (const [id, at] of renewedAt) if (t - at >= RENEWED_MS) renewedAt.delete(id);
+    const t = Date.now(), began = performance.now();
+    for (const [id, at] of renewedAt) if (t - at >= RENEWED_SKIP * 1000) renewedAt.delete(id);
     const scripts = [...manifest.lanes.map((l) => l.script), ...(manifest.gear ? [manifest.gear.script] : []), ...[world.wilds, world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript))];
     const coins = await coinsAt(url, scripts, true);
     // No step is under way here, so what is held is a renewed coin, kept from the keeper until it is no longer listed.
     for (const at of held) if (!coins.some((c) => outpoint(c) === at)) held.delete(at);
+    const read = performance.now();
+    const { reads, unread } = await own.learn(coins, Math.floor(t / 1000));
+    const readsMs = Math.round(performance.now() - read);
+    // A coin waiting out a refusal is dropped before the cap, so it holds no place in the round.
+    const open = new Set(renewRetry.due(coins.map(outpoint)));
     // ponytail: a coin from a batch this keeper made within the hour is skipped, so a world whose windows outlast a coin's life renews hourly, not every batch; the record is lost on restart.
-    const due = dueRenewals(world, coins, Math.floor(t / 1000), new Set(renewedAt.keys()));
-    const open = new Set(renewRetry.due(due.map((d) => outpoint(d.coin))));
-    const round = due.filter((d) => open.has(outpoint(d.coin)));
+    const round = dueRenewals(world, coins.filter((c) => open.has(outpoint(c))), Math.floor(t / 1000), new Set(renewedAt.keys()), own.has);
+    if (reads || round.length) log({ step: "round", listed: coins.length, own: coins.filter(own.has).length, unread, reads, readsMs, ms: Math.round(performance.now() - began) });
     // One at a time: five intents from one keeper in one batch timed out its tree signing on the regtest operator.
     if (!round.length) return;
     renewals = (async () => { for (const d of round) if (!stopping) await renewOne(d); })()

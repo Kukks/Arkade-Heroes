@@ -152,6 +152,26 @@ test("a closed lane is never offered: the game summons on the first open lane, a
   await assert.rejects(none.pay(), /every lane of this world is closed/);
 });
 
+test("an offer the server answers 409 for is final on the page, though the page finds it fresh: not summonable, the page's own notice, Pay offered again", async (t) => {
+  const registrations: string[] = [];
+  serve(t, (url) => {
+    if (url.includes(`scripts=${OFFER}`)) return json({ vtxos: [listed(PAID)] });
+    if (url !== "/api/offers") return undefined;
+    registrations.push(url);
+    return json({ error: BAIT }, 409);
+  });
+  const player = { wallet: { getBalance: async () => ({ available: 50_000, recoverable: 0 }) }, key: KEY, program: PROGRAM } as unknown as Player;
+  const g = new Game(world, player, { key: KEY, program: PROGRAM, card: new Uint8Array(64) }, Promise.resolve(true));
+  await g.tick();
+  await g.tick();
+  const [paid] = g.snapshot.offers as [Coin];
+  assert.deepEqual(
+    { registrations: registrations.length, summonable: g.summonable(paid), inFlight: g.inFlight(g.snapshot), serverText: shown(g.snapshot).includes(BAIT) },
+    { registrations: 1, summonable: false, inFlight: false, serverText: false },
+  );
+  assert.match(g.offerNotice(paid) ?? "", /too close to expiring/);
+});
+
 test("a refresh that fails shows the page's own sentence and the HTTP status; the error goes to the console", async (t) => {
   serve(t);
   const logged: unknown[] = [];

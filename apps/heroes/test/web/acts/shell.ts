@@ -84,6 +84,7 @@ const act: Act = async (kit) => {
     ["/arena?mode=death", "arena-death", "Play", heading("Death match")],
     ["/breed", "breed", "Play", heading("Breed")],
     ["/graveyard", "graveyard", "Play", heading("Graveyard")],
+    ["/forge", "forge", "Play", heading("Forge")],
     [`/grave/${none}`, "grave", "Play", grave],
     [`/hero/${serial}`, "hero-hunting", "Roster", heading("Sixteen loci")],
     [`/hero/${none}`, "hero-no-coin", "Roster", grave],

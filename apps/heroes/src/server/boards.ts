@@ -8,7 +8,7 @@ import type { World } from "../world/world.ts";
 
 // ponytail: 10 000 rows a board, like the offer watches; each row is one live hero's, so only a world that large fills it.
 const MAX_ROWS = 10_000;
-const MAX_BODY = 1_024;
+export const MAX_BODY = 1_024;
 const SQLITE_BUSY = 5;
 
 /** A refused post: its status and a fixed text that never quotes the post. */
@@ -34,15 +34,8 @@ function board<T extends { readonly serial: bigint }>(db: DatabaseSync, k: Kind<
     ON CONFLICT(serial) DO UPDATE SET text = excluded.text`);
   const all = db.prepare(`SELECT serial, text FROM ${k.table} ORDER BY rowid`);
   const drop = db.prepare(`DELETE FROM ${k.table} WHERE serial IN (SELECT value FROM json_each(?))`);
-  const live = (text: string, heroes: ReadonlyMap<bigint, Hero>, now: bigint) => {
-    try {
-      const item = k.decode(text);
-      const hero = heroes.get(item.serial);
-      return hero !== undefined && k.refusal(item, hero, now) === undefined;
-    } catch {
-      return false;
-    }
-  };
+  // The indexer can list neither a spent hero coin nor the coin it moved to for a moment: an item whose hero one prune lacks stays for that prune.
+  let lacked = new Set<string>();
   return {
     post(text: string, heroOf: HeroOf, now: bigint): Refusal | undefined {
       let serial: bigint;
@@ -65,7 +58,20 @@ function board<T extends { readonly serial: bigint }>(db: DatabaseSync, k: Kind<
     },
     list: (): string[] => all.all().map((r) => String(r.text)),
     prune(heroes: ReadonlyMap<bigint, Hero>, now: bigint): void {
-      const gone = all.all().filter((r) => !live(String(r.text), heroes, now)).map((r) => String(r.serial));
+      const lacks = new Set<string>();
+      const keep = (serial: string, text: string) => {
+        try {
+          const item = k.decode(text);
+          const hero = heroes.get(item.serial);
+          if (hero) return k.refusal(item, hero, now) === undefined;
+          lacks.add(serial);
+          return !lacked.has(serial);
+        } catch {
+          return false;
+        }
+      };
+      const gone = all.all().filter((r) => !keep(String(r.serial), String(r.text))).map((r) => String(r.serial));
+      lacked = lacks;
       if (gone.length) drop.run(JSON.stringify(gone));
     },
   };
@@ -79,7 +85,7 @@ export function openBoards(db: DatabaseSync, world: World) {
   const studs = board(db, { table: "studs", decode: decodeStud, check: (s, h, now) => checkStud(world, s, h, now), refusal: studRefusal });
   return {
     postOrder: orders.post, orders: orders.list, postStud: studs.post, studs: studs.list,
-    /** Drops every item whose hero `heroes` lacks, or which its hero there no longer honours. */
+    /** Drops every item its hero in `heroes` no longer honours, or whose hero both `heroes` and the last prune's lack. */
     prune(heroes: ReadonlyMap<bigint, Hero>, now: bigint): void {
       orders.prune(heroes, now);
       studs.prune(heroes, now);
