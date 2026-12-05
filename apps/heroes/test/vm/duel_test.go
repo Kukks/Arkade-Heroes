@@ -64,6 +64,7 @@ type duelCase struct {
 	proof                          bool
 	message                        string
 	clock, expiry                  int64
+	bound, carryBy                 int64
 }
 
 type duelRow struct {
@@ -151,11 +152,8 @@ func (d *duel) concede(t *testing.T, c *duelCase, who int, signer party, msg []b
 func (d *duel) build(t *testing.T, c duelCase) *psbt.Packet {
 	args := map[string][]byte{"slot1": vmtest.ScriptInt(t, int64(c.order[0])), "slot2": vmtest.ScriptInt(t, int64(c.order[1]))}
 	maps.Copy(args, c.args)
-	var rolls [][]byte
-	if c.rolls[0] != nil {
-		rolls = c.rolls[:]
-	}
-	creating := packets(c.sheets[:], c.states[:], rolls)
+	rolls, bound, held := carriedBy(c.rolls, c.order, c.states, c.bound)
+	creating := packets(c.sheets[:], c.states[:], rolls, bound...)
 	var inputs []vmtest.Input
 	for i, h := range c.order {
 		inputs = append(inputs, vmtest.Input{
@@ -167,7 +165,7 @@ func (d *duel) build(t *testing.T, c duelCase) *psbt.Packet {
 	}
 	lead := vmtest.Input{Instance: d.inst, Function: c.fn, Value: carrier, Witness: d.art.Witness(t, c.fn, args)}
 	inputs = append(slices.Insert(inputs, c.duelAt, lead), c.extra...)
-	return vmtest.Tx{Proof: c.proof, Inputs: inputs, Outputs: c.outs, Packets: packets(c.outSheets, c.outStates, c.outRolls)}.Build(t)
+	return vmtest.Tx{Proof: c.proof, Inputs: inputs, Outputs: c.outs, Packets: packets(c.outSheets, c.outStates, c.outRolls, carry(c.outRolls, c.expiry, held, c.carryBy)...)}.Build(t)
 }
 
 // rows checks the Duel coin's verdict, and on an accepted row both heroes' obey too.
@@ -487,6 +485,42 @@ func TestDuel(t *testing.T) {
 		d.rows(t, wrongSide("knockout"), o.rows(duelRow{"DU16", "settling for the side knocked out", nil, "loser at its floor"})...)
 		d.rows(t, wrongSide("cap"), o.rows(duelRow{"DU17", "settling for the side the decision loses", nil, "loser at its floor"})...)
 		d.rows(t, wrongSide("tie"), o.rows(duelRow{"DU18", "settling a tie for the acceptor", nil, "loser at its floor"})...)
+
+		lifted := func(by int64) func(*duelCase) {
+			return func(c *duelCase) {
+				c.bound = c.clock + maxSession + heroRenewWindow + by
+				c.expiry = c.bound + 3_600
+			}
+		}
+		for _, base := range []struct {
+			fn    string
+			start func() duelCase
+		}{{"concede", conceded(f.Runs["continues"].duelSession, o.order, 0)}, {"run", running("continues", o.order)}, {"settle", running("knockout", o.order)}} {
+			d.rows(t, base.start, duelTagged(base.fn, o.rows(
+				duelRow{"DB1", "past the entry, the heroes' carried bound at the Duel coin's expiry", func(c *duelCase) { c.bound = c.expiry }, ""},
+				duelRow{"DB2", "the carried bound one second short of the Duel coin's expiry", func(c *duelCase) { c.bound = c.expiry - 1 }, "pool coin left long enough"},
+				duelRow{"DB3", "the carried bound one second past MAX_SESSION and the renewal window from the clock, the Duel coin living longer", lifted(1), ""},
+				duelRow{"DB4", "the carried bound exactly MAX_SESSION and the renewal window from the clock, the Duel coin living longer", lifted(0), "pool coin left long enough"},
+			)...)...)
+		}
+		for _, base := range []struct {
+			fn    string
+			start func() duelCase
+		}{{"reveal", revealed(o.order)}, {"run", running("continues", o.order)}} {
+			d.rows(t, base.start, duelTagged(base.fn, o.rows(
+				duelRow{"DB5", "the bound carried one second long", func(c *duelCase) { c.carryBy = 1 }, "bound carried"},
+				duelRow{"DB6", "the bound carried one second short", func(c *duelCase) { c.carryBy = -1 }, "bound carried"},
+				duelRow{"DB7", "a Duel coin outliving the heroes' bound, which is what is carried", func(c *duelCase) { c.expiry = entryBound(c.states[0]) + 1 }, ""},
+			)...)...)
+		}
+		for _, base := range []struct {
+			fn    string
+			start func() duelCase
+		}{{"concede", conceded(friendly, o.order, 0)}, {"reveal", revealed(o.order)}} {
+			d.rows(t, base.start, duelTagged(base.fn, o.rows(
+				duelRow{"DB8", "at entry, the entry transaction holding a bound of one second, which is not read", func(c *duelCase) { c.bound = 1 }, ""},
+			)...)...)
+		}
 	}
 
 	doomed := patch(patch(unhex(t, friendly.States[0]), 40, d.program...), 100, 1)

@@ -71,6 +71,7 @@ type matchCase struct {
 	proof                          bool
 	message                        string
 	clock, expiry                  int64
+	bound, carryBy                 int64
 }
 
 // matchRow wants the DeathMatch verdict; heroes, if set, wants each hero's verdict too, by hero.
@@ -165,11 +166,8 @@ func (m *match) buried(t *testing.T, b matchBurial, order [2]int) matchCase {
 func (m *match) build(t *testing.T, c matchCase) *psbt.Packet {
 	args := map[string][]byte{"slot1": vmtest.ScriptInt(t, int64(c.order[0])), "slot2": vmtest.ScriptInt(t, int64(c.order[1]))}
 	maps.Copy(args, c.args)
-	var rolls [][]byte
-	if c.rolls[0] != nil {
-		rolls = c.rolls[:]
-	}
-	creating := packets(c.sheets[:], c.states[:], rolls)
+	rolls, bound, held := carriedBy(c.rolls, c.order, c.states, c.bound)
+	creating := packets(c.sheets[:], c.states[:], rolls, bound...)
 	var inputs []vmtest.Input
 	for i, h := range c.order {
 		inputs = append(inputs, vmtest.Input{
@@ -181,7 +179,7 @@ func (m *match) build(t *testing.T, c matchCase) *psbt.Packet {
 	}
 	lead := vmtest.Input{Instance: m.inst, Function: c.fn, Value: carrier, Witness: m.art.Witness(t, c.fn, args)}
 	inputs = append(slices.Insert(inputs, c.matchAt, lead), c.extra...)
-	return vmtest.Tx{Proof: c.proof, Inputs: inputs, Outputs: c.outs, Packets: packets(c.outSheets, c.outStates, c.outRolls)}.Build(t)
+	return vmtest.Tx{Proof: c.proof, Inputs: inputs, Outputs: c.outs, Packets: packets(c.outSheets, c.outStates, c.outRolls, carry(c.outRolls, c.expiry, held, c.carryBy)...)}.Build(t)
 }
 
 func (m *match) rows(t *testing.T, start func() matchCase, rows ...matchRow) {
@@ -451,6 +449,37 @@ func TestDeathMatch(t *testing.T) {
 			}, "next records", nil},
 			matchRow{"MU12", "a hero's value changed", func(c *matchCase) { c.outs[1].Value-- }, "values kept", nil},
 			matchRow{"MU13", "a state changed", func(c *matchCase) { c.outStates[0] = flip(c.outStates[0], 8) }, "records kept", nil},
+		)...)
+
+		lifted := func(by int64) func(*matchCase) {
+			return func(c *matchCase) {
+				c.bound = c.clock + maxSession + heroRenewWindow + by
+				c.expiry = c.bound + 3_600
+			}
+		}
+		for _, base := range []struct {
+			fn    string
+			start func() matchCase
+		}{{"run", running(cont, cont.Revealed, cont.First, o.order)}, {"bury", burying(cont, o.order)}} {
+			m.rows(t, base.start, matchTagged(base.fn, o.matchRows(
+				matchRow{"ML1", "the heroes' carried bound at the match coin's expiry", func(c *matchCase) { c.bound = c.expiry }, "", nil},
+				matchRow{"ML2", "the carried bound one second short of the match coin's expiry", func(c *matchCase) { c.bound = c.expiry - 1 }, "pool coin left long enough", nil},
+				matchRow{"ML3", "the carried bound one second past MAX_SESSION and the renewal window from the clock, the match coin living longer", lifted(1), "", nil},
+				matchRow{"ML4", "the carried bound exactly MAX_SESSION and the renewal window from the clock, the match coin living longer", lifted(0), "pool coin left long enough", nil},
+			)...)...)
+		}
+		for _, base := range []struct {
+			fn    string
+			start func() matchCase
+		}{{"reveal", revealed(o.order)}, {"run", running(cont, cont.Revealed, cont.First, o.order)}} {
+			m.rows(t, base.start, matchTagged(base.fn, o.matchRows(
+				matchRow{"ML5", "the bound carried one second long", func(c *matchCase) { c.carryBy = 1 }, "bound carried", nil},
+				matchRow{"ML6", "the bound carried one second short", func(c *matchCase) { c.carryBy = -1 }, "bound carried", nil},
+				matchRow{"ML7", "a match coin outliving the heroes' bound, which is what is carried", func(c *matchCase) { c.expiry = entryBound(c.states[0]) + 1 }, "", nil},
+			)...)...)
+		}
+		m.rows(t, revealed(o.order), o.matchRows(
+			matchRow{"ML8", "the entry transaction holding a bound of one second, which is not read", func(c *matchCase) { c.bound = 1 }, "", nil},
 		)...)
 
 		for _, kind := range kinds {

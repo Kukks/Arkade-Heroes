@@ -6,7 +6,7 @@ import { ROUND_CAP, bandOf, duelRound, rating } from "../engine/duel.ts";
 import { block, decodeBlock, decodeState, encodeState, fight, levelOf, type Side } from "../engine/fight.ts";
 import { checkEntryLife, engage, moduleStep, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
-import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, beaconAt, challengerOf, duelTerms, revealed, rollsOf, usableDuelCoin, type DuelAcceptance, type Pair, type Step } from "./duel.ts";
+import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, beaconAt, carried, challengerOf, duelTerms, lifeOf, revealed, rollsOf, usableDuelCoin, type DuelAcceptance, type Pair, type Step } from "./duel.ts";
 import { CARRIER, absorbed, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, readHero, type Coin, type Hero } from "./ledger.ts";
 import { checkOrder, postedOf } from "./orders.ts";
@@ -122,12 +122,12 @@ export function forfeit(world: World, pool: Coin, heroes: Pair): Spend {
 }
 
 export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array): Spend =>
-  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)] }, heroes.map((hero) => ({ hero })), revealed(heroes, sig));
+  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), revealed(heroes, sig));
 
 export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Spend {
   const s = nextStep(heroes, rolls);
   if (s.fn !== "run") throw new Error(`the records call for ${s.fn}, not run`);
-  return moduleStep(world, lead(world, pool, "run", slots(heroes)), { outputs: [continued(world, pool)] }, heroes.map((hero) => ({ hero })), s.next);
+  return moduleStep(world, lead(world, pool, "run", slots(heroes)), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), s.next);
 }
 
 /** `loser` of a decided fight, in input order. */
@@ -160,7 +160,7 @@ export type Settled =
 export async function settleDeathMatch(world: World, start: Pair, o: { pool?: Coin; beacon?: (round: number) => Promise<Uint8Array> } = {}): Promise<Settled> {
   const url = world.manifest.operator;
   let heroes = start;
-  let pool = o.pool ?? usableDuelCoin(world, await deathMatchCoins(world), heroes[0].state.sessionExpiry as bigint);
+  let pool = o.pool ?? usableDuelCoin(world, await deathMatchCoins(world), heroes[0].state.sessionExpiry as bigint, lifeOf(world, heroes));
   if (!pool) throw new Error("no pool coin lives long enough for this death match");
   const steps: Step[] = [];
   for (;;) {

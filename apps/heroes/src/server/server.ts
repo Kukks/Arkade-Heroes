@@ -15,7 +15,7 @@ import { CARRIER } from "../world/kernel.ts";
 import { coinsAt, heroCoins, laneCoin, readHero, type Coin, type Hero } from "../world/ledger.ts";
 import { parseManifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
-import { coinLists, look, nextStep, withBeacon, withPartner, type Seen, type Step } from "../world/sessions.ts";
+import { coinLists, look, needs, nextStep, withBeacon, withPartner, type Need, type Seen, type Step } from "../world/sessions.ts";
 import { renewInBatch, spend } from "../world/tx.ts";
 import { openWorld } from "../world/world.ts";
 import { api } from "./api.ts";
@@ -40,6 +40,8 @@ const AUDIT_RETRY_MS = 3_000;
 const RELAY_LOG_MS = 10 * 60_000;
 // ponytail: five seconds gives the page a poll, and a slower page can still submit against the same inputs.
 const PAGE_GRACE_MS = 5_000;
+// ponytail: a minute covers the operator's clock running behind this server's; read the creating transaction's packets if it can run further.
+const VIEW_SKEW = 60;
 const enc = (_k: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? hex.encode(v) : v);
 const log = (o: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), ...o }, enc));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -54,6 +56,9 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
   const renewedAt = new Map<string, number>();
   // Outpoints a session step or a renewal is spending: the keep and renew phases each pass over the other's.
   const held = new Set<string>();
+  // Pool coins the sessions the keep phase last read still need, kept from renewal by expiry so a step's continuation stays kept;
+  // a pool coin created since the hero view that phase read waits a tick, as its session's need is not known yet.
+  let needed: Need[] = [], viewAt = 0, neededAt = 0;
   let renewals: Promise<void> | undefined, stopping = false;
   const url = manifest.operator;
   const world = await openWorld(manifest, { operator: new RestArkProvider(url), indexer: new RestIndexerProvider(url) });
@@ -79,6 +84,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
 
   // ponytail: rebuilt from the ledger at every start, one read per hero; persist it when a world is large.
   async function scan() {
+    const started = Date.now() / 1000;
     const next = new Map<string, Hero>();
     let unread = 0;
     for (const c of await heroCoins(world)) {
@@ -90,7 +96,7 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     bySerial = new Map([...next.values()].map((h) => [h.serial, h]));
     for (const serial of relayLogged.keys()) if (bySerial.get(serial)?.state.mode !== Mode.EGG) relayLogged.delete(serial);
     complete = unread === 0;
-    if (complete) completeAt = Date.now();
+    if (complete) [completeAt, viewAt] = [Date.now(), started];
   }
 
   // ponytail: never pruned, one entry per offer or lane coin ever skipped; prune to live coins if it grows.
@@ -168,18 +174,22 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     const coins = coinLists(world, held);
     const found: { key: string; seen: Seen; step: Step }[] = [];
     const done = new Set<bigint>();
+    const need: Need[] = [];
     for (const h of bySerial.values()) {
       if (h.state.mode !== Mode.SESSION || done.has(h.serial)) continue;
       try {
         const heroes = await withPartner(world, h, (s) => bySerial.get(s));
         for (const x of heroes) done.add(x.serial);
         const seen = await look(world, heroes, now, coins);
+        const n = needs(world, seen);
+        if (n) need.push(n);
         const step = nextStep(world, seen, now);
         if (step) found.push({ key: [step.fn, ...heroes.map((x) => outpoint(x.coin))].join(" "), seen, step });
       } catch (e) {
         log({ step: "keep", serial: h.serial, error: msg(e) });
       }
     }
+    [needed, neededAt] = [need, viewAt];
     const due = new Set(keepGrace.due(found.map((f) => f.key)));
     for (const { key, seen, step } of found.filter((f) => due.has(f.key))) {
       const serials = seen.heroes.map((x) => x.serial);
@@ -255,7 +265,10 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     // A coin waiting out a refusal is dropped before the cap, so it holds no place in the round.
     const open = new Set(renewRetry.due(coins.map(outpoint)));
     // ponytail: a coin from a batch this keeper made within the hour is skipped, so a world whose windows outlast a coin's life renews hourly, not every batch; the record is lost on restart.
-    const round = dueRenewals(world, coins.filter((c) => open.has(outpoint(c))), Math.floor(t / 1000), new Set(renewedAt.keys()), own.has);
+    const pools = new Set([world.duel, world.deathMatch].map((c) => hex.encode(c.pkScript)));
+    const unseen = (c: Coin) => pools.has(c.script) && c.createdAt !== undefined && c.createdAt >= neededAt - VIEW_SKEW;
+    const kept = (c: Coin) => needed.some((n) => n.script === c.script && c.expiresAt !== undefined && n.from <= c.expiresAt && c.expiresAt <= n.to);
+    const round = dueRenewals(world, coins.filter((c) => open.has(outpoint(c)) && !kept(c) && !unseen(c)), Math.floor(t / 1000), new Set(renewedAt.keys()), own.has);
     if (reads || round.length) log({ step: "round", listed: coins.length, own: coins.filter(own.has).length, unread, reads, readsMs, ms: Math.round(performance.now() - began) });
     // One at a time: five intents from one keeper in one batch timed out its tree signing on the regtest operator.
     if (!round.length) return;

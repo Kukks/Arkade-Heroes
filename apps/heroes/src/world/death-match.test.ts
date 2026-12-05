@@ -11,7 +11,7 @@ import { block, encodeState, fight, levelOf } from "../engine/fight.ts";
 import { RenewFirst } from "./actions.ts";
 import { p2tr } from "./address.ts";
 import * as DM from "./death-match.ts";
-import { MAX_DUEL, MIN_LENGTH, duelTerms, type Pair } from "./duel.ts";
+import { BOUND, MAX_DUEL, MIN_LENGTH, duelTerms, type Pair } from "./duel.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import { parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
@@ -98,6 +98,15 @@ test("reveal and run write the records the VM rows accept", () => {
     assert.equal(hex.encode(s.spec.packets![Roll.type]!), b.decided.join(""));
     assert.deepEqual(s.spec.outputs.map((o) => o.amount), [330n, BigInt(fixture.value), BigInt(fixture.value)]);
   }
+});
+
+test("reveal and a continuing run carry in packet BOUND the heroes' life cut to the pool coin's expiry, as the Duel's do", () => {
+  const full = fixture.t + fixture.length + Number(K.MAX_SESSION) + 43_200;
+  const u32 = (v: number) => Uint8Array.of(v, v >>> 8, v >>> 16, v >>> 24);
+  const lasting = (s: { states: string[] }, expiresAt: number) => pairOf(s).map((h) => ({ ...h, coin: { ...h.coin, expiresAt } })) as unknown as Pair;
+  const b = Object.values(fixture.burials)[0]!;
+  assert.deepEqual(DM.reveal(world, { ...pool, expiresAt: full + 1 }, lasting(fixture.reveal, full + 5), hex.decode(fixture.signature)).spec.packets![BOUND], u32(full));
+  assert.deepEqual(DM.run(world, { ...pool, expiresAt: full }, lasting(b, full - 600), rollsOf(b.before)).spec.packets![BOUND], u32(full - 600));
 });
 
 const ownerPriv = new Uint8Array(32).fill(7), acceptorPriv = new Uint8Array(32).fill(9);

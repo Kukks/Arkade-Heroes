@@ -8,7 +8,7 @@ import { ROUND_CAP, bandOf, duelRound, duelSeed, matchup, rating } from "../engi
 import { block, decodeBlock, decodeState, encodeBlock, encodeState, fight, initialState, levelOf, type Side } from "../engine/fight.ts";
 import { checkEntryLife, engage, moduleStep, type Renewal, type Spend } from "./actions.ts";
 import { p2tr } from "./address.ts";
-import { CARRIER, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
+import { CARRIER, MAX_SESSION, acceptDigest, orderDigest, type SessionTerms } from "./kernel.ts";
 import { coin, coinsAt, packetsOf, readHero, type Coin, type Hero } from "./ledger.ts";
 import { checkOrder, postedOf } from "./orders.ts";
 import { spend, type Sent, type Signer } from "./tx.ts";
@@ -22,6 +22,8 @@ export const MAX_DUEL = 21_600;
 export const RUN_ROUNDS = 4;
 export const POOL_COINS = 2;
 export const POOL_SATS = CARRIER;
+/** The packet a reveal and a continuing run write the heroes' life to, 4 bytes little-endian. */
+export const BOUND = 75;
 
 export type Pair = readonly [Hero, Hero];
 
@@ -135,6 +137,19 @@ export function ran(heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Out
 const lead = (world: World, pool: Coin, fn: string, args: readonly unknown[]) => ({ coin: pool, contract: world.duel, fn, args });
 const continued = (world: World, pool: Coin) => ({ script: world.duel.pkScript, amount: BigInt(pool.value) });
 const slots = (heroes: Pair) => [BigInt(heroes[0].slot), BigInt(heroes[1].slot)];
+const least = (...v: bigint[]) => v.reduce((x, y) => (y < x ? y : x));
+
+/** The life the heroes carry in packet BOUND: their coins' expiry where known, at most their deadline plus MAX_SESSION and the renewal window. */
+export function lifeOf(world: World, heroes: Pair): bigint {
+  const known = heroes.flatMap((h) => (h.coin.expiresAt === undefined ? [] : [BigInt(h.coin.expiresAt)]));
+  return least((heroes[0].state.sessionExpiry as bigint) + MAX_SESSION + BigInt(world.manifest.renewWindow), ...known);
+}
+
+/** Packet BOUND of a step `pool` leads: the heroes' life, cut to the pool coin's expiry. */
+export function carried(world: World, pool: Coin, heroes: Pair): Record<number, Uint8Array> {
+  if (pool.expiresAt === undefined) throw new Error("the pool coin's expiry is unknown");
+  return { [BOUND]: le(least(BigInt(pool.expiresAt), lifeOf(world, heroes)), 4) };
+}
 
 /** `loser` is 0 or 1 in input order; the stake goes to the winner's payout program at output 3. */
 function settled(world: World, pool: Coin, heroes: Pair, fn: string, args: readonly unknown[], loser: 0 | 1): Spend {
@@ -154,12 +169,12 @@ export const forfeit = (world: World, pool: Coin, heroes: Pair): Spend =>
   settled(world, pool, heroes, "forfeit", slots(heroes), challengerOf(heroes) === 0 ? 1 : 0);
 
 export const reveal = (world: World, pool: Coin, heroes: Pair, sig: Uint8Array): Spend =>
-  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)] },
+  moduleStep(world, lead(world, pool, "reveal", [...slots(heroes), sig]), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) },
     heroes.map((hero) => ({ hero })), revealed(heroes, sig));
 
 export function run(world: World, pool: Coin, heroes: Pair, rolls: readonly [Uint8Array, Uint8Array]): Spend {
   const o = ran(heroes, rolls);
-  if (!o.over) return moduleStep(world, lead(world, pool, "run", slots(heroes)), { outputs: [continued(world, pool)] }, heroes.map((hero) => ({ hero })), o.next);
+  if (!o.over) return moduleStep(world, lead(world, pool, "run", slots(heroes)), { outputs: [continued(world, pool)], packets: carried(world, pool, heroes) }, heroes.map((hero) => ({ hero })), o.next);
   const c = challengerOf(heroes);
   return settled(world, pool, heroes, "run", slots(heroes), (o.winner === 0 ? 1 - c : c) as 0 | 1);
 }
@@ -176,10 +191,13 @@ export async function rollsOf(world: World, heroes: Pair): Promise<[Uint8Array, 
 export const duelCoins = async (world: World): Promise<Coin[]> =>
   (await coinsAt(world.manifest.operator, [hex.encode(world.duel.pkScript)])).filter((c) => !c.isSpent);
 
-/** A pool coin that outlives a session ending at `deadline` by the renewal window, as every step requires. */
-export function usableDuelCoin(world: World, coins: readonly Coin[], deadline: bigint): Coin | undefined {
+/** A pool coin that outlives a session ending at `deadline` by the renewal window, as every step requires; once the clock, `at` at
+ * the latest, is within MAX_SESSION and the renewal window of the heroes' `life`, only one living no longer than that life. */
+export function usableDuelCoin(world: World, coins: readonly Coin[], deadline: bigint, life?: bigint, at = BigInt(Math.floor(Date.now() / 1000))): Coin | undefined {
+  const w = BigInt(world.manifest.renewWindow);
+  const cap = life !== undefined && at >= life - MAX_SESSION - w ? life : undefined;
   // ponytail: one pool coin leads one step at a time and every client takes the longest-lived usable one, so overlapping duels collide and one is refused; pick at random or retry the next coin.
-  return coins.filter((c) => !c.isUnrolled && c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + BigInt(world.manifest.renewWindow))
+  return coins.filter((c) => !c.isUnrolled && c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + w && (cap === undefined || BigInt(c.expiresAt) <= cap))
     .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 
@@ -206,7 +224,7 @@ export async function beaconAt(round: number, tries = 30): Promise<Uint8Array> {
 export async function settleDuel(world: World, start: Pair, o: { pool?: Coin; beacon?: (round: number) => Promise<Uint8Array> } = {}) {
   const url = world.manifest.operator;
   let heroes = start;
-  let pool = o.pool ?? usableDuelCoin(world, await duelCoins(world), heroes[0].state.sessionExpiry as bigint);
+  let pool = o.pool ?? usableDuelCoin(world, await duelCoins(world), heroes[0].state.sessionExpiry as bigint, lifeOf(world, heroes));
   if (!pool) throw new Error("no pool coin lives long enough for this duel");
   const steps: Step[] = [];
   while (heroes[0].state.mode === Mode.SESSION) {

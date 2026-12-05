@@ -12,7 +12,7 @@ import { gen0Genome } from "../engine/genome.ts";
 import { duelTerms, ran, revealed, type Pair } from "./duel.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
-import { MARGIN, nextStep, withPartner, type Seen, type Step } from "./sessions.ts";
+import { MARGIN, needs, nextStep, withPartner, type Seen, type Step } from "./sessions.ts";
 import type { Stock } from "./wilds.ts";
 import type { World } from "./world.ts";
 
@@ -158,7 +158,9 @@ test("a duel past its deadline aborts both heroes; renewal due on one hero alone
   assert.ok(one?.fn === "abort");
   assert.deepEqual(one.heroes, [early]);
   const stageOne = revealed(pair, sig).map((x) => encode(Roll, x));
-  assert.equal(nextStep(world, duel(stageOne, { heroes: [challenger, early] }), at)?.fn, "run", "a settling step comes first");
+  assert.equal(nextStep(world, duel(stageOne, { heroes: [challenger, early] }), at)?.fn, "abort", "past the reveal the pool coin outlives that hero's life and cannot lead");
+  const revealing = { ...acceptor, coin: coin({ expiresAt: revealAt - MARGIN + RENEW }) };
+  assert.equal(nextStep(world, duel(full, { heroes: [challenger, revealing], beacon: sig }), revealAt)?.fn, "reveal", "a settling step comes first");
 });
 
 test("a malformed band settles nothing and does not throw", () => {
@@ -221,5 +223,24 @@ test("a death match forfeits an acceptor outside the challenger's range from the
     return [a, { ...b, coin: coin({ expiresAt: matchAt - 10 + RENEW }) }];
   };
   assert.equal(nextStep(world, match(dm.reveal, dm.reveal.rolls, { heroes: renewing(dm.reveal) }), matchAt - 1)?.fn, "abort");
-  assert.equal(nextStep(world, match(burials[0]!, burials[0]!.decided, { heroes: renewing(burials[0]!) }), matchAt)?.fn, "bury", "a settling step comes first");
+  assert.equal(nextStep(world, match(burials[0]!, burials[0]!.decided, { heroes: renewing(burials[0]!) }), matchAt)?.fn, "abort", "past the reveal the pool coin outlives that hero's life and cannot lead");
+  assert.equal(nextStep(world, match(dm.reveal, dm.reveal.rolls, { heroes: renewing(dm.reveal), beacon: hex.decode(dm.signature) }), matchAt)?.fn, "reveal", "a settling step comes first");
+});
+
+test("past the reveal, once the clock is within MAX_SESSION and the renewal window of the heroes' life, the keeper leads only with a pool coin living no longer than it, and the server keeps such coins", () => {
+  const stageOne = revealed(pair, sig).map((x) => encode(Roll, x));
+  const life = Number(START) + 1_800 + Number(K.MAX_SESSION) + RENEW;
+  const heroes = pair.map((h) => ({ ...h, coin: coin({ expiresAt: life }) }));
+  const within = coin({ vout: 1, expiresAt: life }), longer = coin({ vout: 2, expiresAt: life + 1 });
+  const led = (now: number) => {
+    const s = nextStep(world, duel(stageOne, { heroes, pool: [within, longer] }), now);
+    return s && "coin" in s ? s.coin : undefined;
+  };
+  assert.equal(led(Number(START) + 1_800 - MARGIN - 1), longer);
+  assert.equal(led(Number(START) + 1_800 - MARGIN), within);
+  assert.deepEqual(needs(world, duel(stageOne, { heroes })), { script: hex.encode(world.duel.pkScript), from: end + RENEW, to: life });
+  assert.equal(needs(world, duel(full, { heroes })), undefined, "before the reveal no step holds the pool coin to the heroes' life");
+  assert.equal(needs(world, duel(stageOne)), undefined, "heroes living their deadline plus MAX_SESSION and the renewal window need no coin kept");
+  const short = fighters(burials[0]!).map((h) => ({ ...h, coin: coin({ expiresAt: matchEnd + RENEW }) }));
+  assert.equal(needs(world, match(burials[0]!, burials[0]!.decided, { heroes: short }))?.script, hex.encode(world.deathMatch.pkScript));
 });

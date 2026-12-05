@@ -24,6 +24,7 @@ contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGene
   const int ROUND_CAP = 20;
   const int CONCEDE = 64;
   const int RUN_ROUNDS = 4;
+  const int MAX_SESSION = 21600;
 
   private function at(bytes p, int len, int k, bytes mine) bytes {
     require(k >= 0 && k * len + len <= size(p), "slot in range");
@@ -53,6 +54,19 @@ contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGene
     require(substr(one.state, 100, 1) == 0x00 && substr(two.state, 100, 1) == 0x00, "no death");
     require(bytes2uint(substr(one.state, 105, 4)) + renewWindow <= this.expiry, "session ends before the renewal window");
     return Pair { one: one, two: two };
+  }
+
+  // A carried bound is never above the heroes' expiry; the entry leaves them past deadline + MAX_SESSION + renewWindow.
+  private function carried() int {
+    return min(bytes2uint(tx.inputs[1].packet(75)), bytes2uint(tx.inputs[2].packet(75)));
+  }
+
+  private function lasts(int bound) {
+    require(bound >= this.expiry || !checkTime(bound - MAX_SESSION - renewWindow), "pool coin left long enough");
+  }
+
+  private function carry(int bound) {
+    require(tx.packet(75) == int2bytes(min(this.expiry, bound), 4), "bound carried");
   }
 
   private function rollOf(int i, int slot, Rec h) bytes {
@@ -112,6 +126,9 @@ contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGene
   @allow(unsigned-spend-path, "the conceder's signature is checked from the stack")
   function concede(int slot1, int slot2, int who, bytes sig) {
     Pair p = heroes(slot1, slot2);
+    if (substr(rollOf(1, slot1, p.one), 8, 1) != 0x00) {
+      lasts(carried());
+    }
     require(who == 1 || who == 2, "a hero concedes");
     Rec c = p.one;
     if (who == 2) {
@@ -170,6 +187,7 @@ contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGene
       out = rc + ra;
     }
     require(tx.packet(74) == out, "stage-one records");
+    carry(bytes2uint(substr(p.one.state, 105, 4)) + MAX_SESSION + renewWindow);
     kept(p);
   }
 
@@ -181,6 +199,8 @@ contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGene
     bytes stage = substr(r1, 8, 1);
     require(stage != 0x00, "a fight under way");
     require(substr(r2, 8, 1) == stage && substr(r2, 40, 33) == substr(r1, 40, 33), "records agree");
+    int bound = carried();
+    lasts(bound);
     bool oneLeads = substr(p.one.state, 72, 8) == p.one.mine;
     bytes rc = r2;
     bytes ra = r1;
@@ -211,6 +231,7 @@ contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGene
         out = nc + na;
       }
       require(tx.packet(74) == out, "next records");
+      carry(bound);
       kept(p);
     }
   }

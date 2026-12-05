@@ -111,7 +111,7 @@ export function usableStock(world: World, coins: readonly Stock[], hero: Pick<He
   const until = (hero.state.sessionExpiry as bigint) + BigInt(world.manifest.renewWindow);
   const groups = (c: Stock) => new Set([...c.assets, ...hero.coin.assets].map((a) => a.assetId)).size;
   return coins.filter((c) => !c.isUnrolled && c.expiresAt !== undefined && BigInt(c.expiresAt) >= until && groups(c) <= MAX_ASSET_GROUPS
-    && (!won || (BigInt(c.value) >= 2n * CARRIER && c.trophy >= reward)))
+    && BigInt(c.value) >= (won ? 2n : 1n) * CARRIER && (!won || c.trophy >= reward))
     .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 

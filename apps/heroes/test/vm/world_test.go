@@ -344,14 +344,18 @@ func patch(record []byte, offset int, value ...byte) []byte {
 	return out
 }
 
-func packets(sheets, states, rolls [][]byte) []extension.Packet {
+func packets(sheets, states, rolls [][]byte, bound ...[]byte) []extension.Packet {
 	var out []extension.Packet
-	for i, records := range [][][]byte{sheets, states, rolls} {
+	for i, records := range [][][]byte{sheets, states, rolls, bound} {
 		if records != nil {
 			out = append(out, extension.UnknownPacket{PacketType: uint8(72 + i), Data: cat(records...)})
 		}
 	}
 	return out
+}
+
+func entryBound(state []byte) int64 {
+	return int64(binary.LittleEndian.Uint32(state[105:])) + maxSession + heroRenewWindow
 }
 
 func roll(serial int64, fill byte) []byte {

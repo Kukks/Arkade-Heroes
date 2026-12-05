@@ -212,8 +212,9 @@ async function unlistedThenUnhatched() {
     await s.getByRole("button", { name: "Send" }).click();
     await text(s, "This is not an Arkade address.");
     await shot(s, "W-wallet-recoverable");
+    // The SDK's periodic settle can meet the refused intent at any moment until the browser closes.
+    await unload(fresh);
   });
-  await unload(fresh);
 }
 
 /** Saves the screen at 1280 and at 390 px and fails on horizontal scroll at 390. */

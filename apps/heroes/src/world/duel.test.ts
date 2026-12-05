@@ -8,7 +8,7 @@ import { RenewFirst } from "./actions.ts";
 import { block, levelOf } from "../engine/fight.ts";
 import { gen0Genome } from "../engine/genome.ts";
 import { p2tr } from "./address.ts";
-import { MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, concede, duelTerms, forfeit, orderDuel, ran, revealed, usableDuelCoin, type DuelOrder, type Pair } from "./duel.ts";
+import { BOUND, MAX_DUEL, MIN_LENGTH, RUN_ROUNDS, acceptDuel, concede, duelTerms, forfeit, orderDuel, ran, reveal, revealed, run, usableDuelCoin, type DuelOrder, type Pair } from "./duel.ts";
 import * as K from "./kernel.ts";
 import type { Coin, Hero } from "./ledger.ts";
 import { parseManifest, serializeManifest, type Manifest } from "./manifest.ts";
@@ -182,6 +182,27 @@ test("a pool coin the operator lists but will not spend is never taken for a due
   const kept = coin({ vout: 0, expiresAt: Number(deadline) + 43_200 }), gone = coin({ vout: 1, expiresAt: Number(deadline) + 43_260, isUnrolled: true });
   assert.equal(usableDuelCoin(world, [gone, kept], deadline)?.vout, 0);
   assert.equal(usableDuelCoin(world, [gone], deadline), undefined);
+});
+
+test("once the clock is within MAX_SESSION and the renewal window of the heroes' life, a usable pool coin lives no longer than that life", () => {
+  const deadline = 1_850_003_600n, life = 1_850_100_000n, floor = life - K.MAX_SESSION - 43_200n;
+  const within = coin({ vout: 0, expiresAt: Number(life) }), past = coin({ vout: 1, expiresAt: Number(life) + 1 });
+  assert.equal(usableDuelCoin(world, [within, past], deadline, life, floor - 1n)?.vout, 1);
+  assert.equal(usableDuelCoin(world, [within, past], deadline, life, floor)?.vout, 0);
+  assert.equal(usableDuelCoin(world, [past], deadline, life, floor), undefined);
+});
+
+test("a reveal and a continuing run carry in packet BOUND the heroes' life, at most the deadline plus MAX_SESSION and the renewal window, cut to the pool coin's expiry", () => {
+  const stub = { ...world, hero: () => world.duel, heroScript: (serial: bigint) => Uint8Array.of(Number(serial & 0xffn)) } as unknown as World;
+  const pair: Pair = [hero(1n, 0, 0n, 0), hero(2n, 1, 0n, 1)];
+  const full = Number(1_850_003_600n + K.MAX_SESSION) + 43_200;
+  const u32 = (v: number) => Uint8Array.of(v, v >>> 8, v >>> 16, v >>> 24);
+  const rollsAt = (sig: Uint8Array) => revealed(pair, sig).map((r) => encode(Roll, r)) as [Uint8Array, Uint8Array];
+  const sig = [...Array(20).keys()].map((i) => sha256(Uint8Array.of(i))).find((s) => !ran(pair, rollsAt(s)).over)!;
+  for (const e of [full + 1, full - 1]) assert.deepEqual(reveal(stub, coin({ expiresAt: e }), pair, sig).spec.packets?.[BOUND], u32(Math.min(e, full)));
+  assert.throws(() => reveal(stub, coin({ expiresAt: undefined }), pair, sig), /the pool coin's expiry is unknown/);
+  const sooner = pair.map((h) => ({ ...h, coin: { ...h.coin, expiresAt: full - 600 } })) as unknown as Pair;
+  for (const e of [full, full - 900]) assert.deepEqual(run(stub, coin({ expiresAt: e }), sooner, rollsAt(sig)).spec.packets?.[BOUND], u32(Math.min(e, full - 600)));
 });
 
 test("the manifest requires a duel pool window covering the renewal window and the longest duel", () => {

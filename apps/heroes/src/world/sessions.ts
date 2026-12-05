@@ -5,7 +5,8 @@ import { bandOf, duelRound, rating } from "../engine/duel.ts";
 import { block, levelOf } from "../engine/fight.ts";
 import { abort, type Spend } from "./actions.ts";
 import * as DM from "./death-match.ts";
-import { challengerOf, duelCoins, forfeit, reveal, run, usableDuelCoin, type Pair } from "./duel.ts";
+import { challengerOf, duelCoins, forfeit, lifeOf, reveal, run, usableDuelCoin, type Pair } from "./duel.ts";
+import { MAX_SESSION } from "./kernel.ts";
 import { coinAt, packetsOf, readHero, unitsAt, virtualTx, type Coin, type Hero } from "./ledger.ts";
 import { hunt, huntRound, huntTerms, resolveHunt, stockCoins, usableStock, type Stock } from "./wilds.ts";
 import type { World } from "./world.ts";
@@ -81,7 +82,7 @@ function dueling(world: World, s: Seen, now: number, kind: "duel" | "deathMatch"
   const [a, b] = s.heroes, [ra, rb] = s.rolls;
   if (!a || !b || !ra || !rb || ra[8] !== rb[8]) return undefined;
   const pair: Pair = [a, b], rolls = [ra, rb] as const;
-  const pool = usableDuelCoin(world, s.pool, a.state.sessionExpiry as bigint);
+  const pool = usableDuelCoin(world, s.pool, a.state.sessionExpiry as bigint, ra[8] === 0 ? undefined : lifeOf(world, pair), BigInt(Math.floor(now) + MARGIN));
   if (!pool) return undefined;
   const m = kind === "duel" ? { forfeit, reveal, run } : DM;
   const fn = kind === "duel" ? duelNext(pair, rolls) : DM.nextStep(pair, rolls).fn;
@@ -103,6 +104,21 @@ function duelNext(pair: Pair, [ra, rb]: readonly [Uint8Array, Uint8Array]): "for
   const { low, high } = bandOf((c === 0 ? ra : rb).slice(10, 42));
   const r = rating(block(acceptor.sheet.genome as Uint8Array, levelOf(acceptor.state.xp as bigint)));
   return r < low || r > high ? "forfeit" : "reveal";
+}
+
+export interface Need {
+  readonly script: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** For a duel past its reveal whose life ends before its deadline plus MAX_SESSION and the renewal window, the pool coins it leads
+ * with once the clock nears that life: those expiring from its deadline plus the renewal window to the life, which a renewal would lengthen past it. */
+export function needs(world: World, s: Seen): Need | undefined {
+  const [a, b] = s.heroes, kind = a && moduleOf(world, a);
+  if (!a || !b || !s.rolls[0]?.[8] || (kind !== "duel" && kind !== "deathMatch")) return undefined;
+  const from = (a.state.sessionExpiry as bigint) + BigInt(world.manifest.renewWindow), life = lifeOf(world, [a, b]);
+  return life < from + MAX_SESSION ? { script: hex.encode(world[kind].pkScript), from: Number(from), to: Number(life) } : undefined;
 }
 
 /** `step`, or for a `beacon` step the step that round's signature decides. */

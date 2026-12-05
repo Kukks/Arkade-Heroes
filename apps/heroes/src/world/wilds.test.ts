@@ -39,7 +39,7 @@ test("hunt terms hold an element below 8 and a depth up to MAX_DEPTH, the rest z
   assert.throws(() => huntTerms(0, MAX_DEPTH + 1), RangeError);
 });
 
-test("the stock coin taken keeps the hunt within the hero's asset groups and is the longest-lived of those", () => {
+test("the stock coin taken outlives the hunt by the renewal window, keeps it within the hero's asset groups and is the longest-lived of those", () => {
   const world = { manifest: { renewWindow: 43_200 } } as unknown as World;
   const deadline = 1_850_003_600n;
   const enough = Number(deadline) + 43_200;
@@ -49,6 +49,7 @@ test("the stock coin taken keeps the hunt within the hero's asset groups and is 
     assets: [{ assetId: "t0", amount: "24" }, ...Array.from({ length: foreign }, (_, i) => ({ assetId: `f${i}`, amount: "1" }))],
   });
   const clean = stock(0, enough, 0), later = stock(1, enough + 60, 0);
+  assert.equal(usableStock(world, [stock(4, enough - 1, 0)], hero, false, 0n), undefined);
   assert.equal(usableStock(world, [stock(2, enough + 60, 15), clean], hero, true, 3n)?.vout, 0);
   assert.equal(usableStock(world, [stock(3, enough + 60, MAX_ASSET_GROUPS - 2), clean], hero, true, 3n)?.vout, 3);
   for (const coins of [[clean, later], [later, clean]]) assert.equal(usableStock(world, coins, hero, true, 3n)?.vout, 1);
@@ -83,4 +84,15 @@ test("a stock coin the operator lists but will not spend is never taken for a hu
   });
   assert.equal(usableStock(world, [stock(0, false), stock(1, true)], hero, true, 3n)?.vout, 0);
   assert.equal(usableStock(world, [stock(1, true)], hero, false, 0n), undefined);
+});
+
+test("a lost hunt takes no stock coin under the 330-sat carrier the stock keeps", () => {
+  const world = { manifest: { renewWindow: 43_200 } } as unknown as World;
+  const hero = { state: { sessionExpiry: 1_850_003_600n }, coin: { assets: [] } } as unknown as Pick<Hero, "state" | "coin">;
+  const stock = (vout: number, value: number): Stock => ({
+    txid: "00".repeat(32), vout, value, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 1_900_000_000 + vout, commitmentTxids: [],
+    trophy: 24n, assets: [{ assetId: "t0", amount: "24" }],
+  });
+  assert.equal(usableStock(world, [stock(0, 330), stock(1, 329)], hero, false, 0n)?.vout, 0);
+  assert.equal(usableStock(world, [stock(1, 329)], hero, false, 0n), undefined);
 });

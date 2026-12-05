@@ -14,7 +14,7 @@ import { EVMNET, EVMNET_RELAYS, roundAt, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
 import { gen0Genome } from "../engine/genome.ts";
 import { encodeDestination, signCard } from "../world/card.ts";
-import { DUEL_LEAD, duelTerms } from "../world/duel.ts";
+import { DUEL_LEAD, duelTerms, revealed, type Pair } from "../world/duel.ts";
 import { planManifest } from "../world/genesis.ts";
 import { BASE, CARRIER, LANE_FLOOR, OFFER_FLOOR, cleared, eggSheet, eggState, entered, entryRoll, serialOf, sessionId } from "../world/kernel.ts";
 import { serializeManifest } from "../world/manifest.ts";
@@ -38,6 +38,7 @@ interface Vtxo {
   isSpent?: boolean;
   isUnrolled?: boolean;
   expiresAt?: string | undefined;
+  readonly createdAt?: string;
 }
 type Line = Record<string, unknown> & { step?: string; error?: string };
 
@@ -760,5 +761,31 @@ test("with 999 strangers' coins listed, a round starts no coin once it has made 
   assert.equal(txReads.length, new Set(txReads).size);
   assert.deepEqual(all.slice(read + 1, read + 3).map((l) => l.reads), [0, 0]);
   assert.equal(renewed(f).indexOf(outpointOf(mine)), 4 * read);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("the renewal round passes over a pool coin within the life of a duel past its reveal and one created since the hero view it read, and renews one living past that life", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: AT_ROUND });
+  const f = await operator(t);
+  const now = nowSeconds();
+  const [a, b] = [serialOf(0n, 2n), serialOf(0n, 3n)];
+  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
+    module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
+  });
+  const records = [duelist(a, b), duelist(b, a)];
+  const heroes = records.map((r, slot) => ({ ...r, serial: [a, b][slot]!, slot })) as unknown as Pair;
+  const life = now + 3_600 + f.manifest.renewWindow + 600;
+  for (const c of f.session(records, revealed(heroes, new Uint8Array(96)), 41)) c.expiresAt = String(life);
+  const [within, past] = [life, life + 1].map((e, i) => f.add(paying(f.world.duel.pkScript, CARRIER, 42 + i), { expiresAt: String(e) })) as [Vtxo, Vtxo];
+  const fresh = f.add(paying(f.world.duel.pkScript, CARRIER, 44), { expiresAt: String(life + 2), createdAt: String(now) });
+  const wait = (what: string, check: () => boolean | Promise<boolean>) => until(what, check, Infinity);
+  await f.start(20, "02".repeat(32));
+  await wait("ready", async () => (await f.call("/api/ready")).status === 200);
+  await wait("the renewal of the coin living past the duel's life", () => renewed(f).includes(outpointOf(past)));
+  const from = f.count("heroes");
+  await wait("three more ticks", () => f.count("heroes") >= from + 3);
+  await f.stop();
+  assert.ok(![within, fresh].some((c) => renewed(f).includes(outpointOf(c))), JSON.stringify(renewed(f)));
   assert.deepEqual(f.unexpected, []);
 });
