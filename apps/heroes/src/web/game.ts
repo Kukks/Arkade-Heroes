@@ -90,7 +90,7 @@ export class Game {
     if (!world.manifest.lanes.length) throw new Error("the world has no lane");
     this.live = live;
     this.registration = new OfferRegistration(server, dest);
-    this.heroRenewals = executor && new HeroRenewals(world, player, unaudited ? { fault: "This world has not passed its audit" } : executor, () => this.set({}));
+    this.heroRenewals = !unaudited && executor && "url" in executor ? new HeroRenewals(world, player, executor.url) : undefined;
     this.market = new MarketLedger(world, player, dest);
     this.nextCheck = runningCheck(world);
   }
@@ -131,11 +131,6 @@ export class Game {
   };
 
   get snapshot() { return this.snap; }
-  heroRenewal(hero: Hero) { return this.heroRenewals?.state(hero); }
-  async enableHeroRenewal(serial: bigint) {
-    const hero = !this.snap.refreshError && this.read.find((h) => h.serial === serial);
-    if (hero) await this.heroRenewals?.enable(hero);
-  }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
@@ -220,7 +215,7 @@ export class Game {
         unlisted: this.snap.unlisted.filter((txid) => !listed.some((c) => c.txid === txid)),
         problems: this.problems(), loaded: true, refreshError: null,
       });
-      this.heroRenewals?.reconcile(this.read);
+      if (!this.snap.halted) this.heroRenewals?.reconcile(this.read);
       return true;
     } catch (e) {
       this.set({ refreshError: plain("Could not refresh", e) });

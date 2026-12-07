@@ -11,10 +11,11 @@ import "@fontsource/jetbrains-mono/600.css";
 import "@fontsource/jetbrains-mono/700.css";
 import "../../src/web/theme.css";
 import "../../src/web/app.css";
+import { breedsOf } from "../../src/engine/breed.ts";
 import { K } from "../../src/engine/fight.ts";
 import vectors from "../../src/engine/fight-vectors.json" with { type: "json" };
-import { gen0Genome } from "../../src/engine/genome.ts";
-import { CARRIER, eggSheet, eggState, serialOf } from "../../src/world/kernel.ts";
+import { expressed, gen0Genome, Locus } from "../../src/engine/genome.ts";
+import { BREEDS, CARRIER, eggSheet, eggState, serialOf } from "../../src/world/kernel.ts";
 import type { Coin, Hero } from "../../src/world/ledger.ts";
 import type { Manifest } from "../../src/world/manifest.ts";
 import { kindId } from "../../src/world/forge.ts";
@@ -24,6 +25,7 @@ import { type Game, type Snapshot, isEgg, nowSeconds } from "../../src/web/game.
 import { Arena } from "../../src/web/pages/Arena.tsx";
 import { ArenaDeath } from "../../src/web/pages/ArenaDeath.tsx";
 import { Breed } from "../../src/web/pages/Breed.tsx";
+import { FamilyTreeView, type FamilyMember } from "../../src/web/pages/FamilyTree.tsx";
 import { Fight } from "../../src/web/pages/Fight.tsx";
 import { Forge } from "../../src/web/pages/Forge.tsx";
 import { HeroPage } from "../../src/web/pages/HeroPage.tsx";
@@ -33,6 +35,7 @@ import { Roster } from "../../src/web/pages/Roster.tsx";
 import { Summon } from "../../src/web/pages/Summon.tsx";
 import { GameContext, sats } from "../../src/web/state.ts";
 import { MockMarket, mockMarketClient, mockMarketDestination, mockMarketFetch, mockMarketState } from "./mock-market.tsx";
+import { MockWallet } from "./mock-wallet.tsx";
 import "./game-mocks.css";
 
 const vector = vectors[32]!;
@@ -45,19 +48,25 @@ const fight = fightPath({
   b: { genome: genomeB, level: vector.b.level },
   rounds: 6,
 });
-const heroRoute = `/hero/${serialOf(0n, 7n)}`;
+const featuredHero = serialOf(0n, 7n);
+const heroRoute = `/hero/${featuredHero}`;
 const recordRoute = `${heroRoute}?panel=record`;
+const practiceRoute = `${heroRoute}?panel=practice`;
+const familyRoute = `/family/${featuredHero}`;
 const SCREENS = [
   { label: "Play", route: "/play" },
   { label: "Roster", route: "/" },
   { label: "Hero", route: heroRoute },
   { label: "Hero record", route: recordRoute },
+  { label: "Family tree", route: familyRoute },
   { label: "Hunt", route: `/hunt?hero=${serialOf(0n, 7n)}` },
+  { label: "Practice", route: practiceRoute },
   { label: "Arena", route: "/arena" },
   { label: "Hatchery", route: "/summon" },
   { label: "Breeding", route: "/breed" },
   { label: "Forge", route: "/forge" },
   { label: "Market", route: "/market?tab=items" },
+  { label: "Wallet", route: "/wallet" },
   { label: "Fight replay", route: fight },
 ] as const;
 const NOTES_KEY = "arkade-heroes:mock-review-notes";
@@ -90,14 +99,32 @@ const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0
   const round = roundAt(nowSeconds() + 50, EVMNET);
   const sheet = eggSheet(serial, key, key);
   const state = eggState(serial, BigInt(round));
+  const breedsLeft = genome && generation > 0 ? BigInt(breedsOf(expressed(genome, Locus.VITALITY), generation)) : BREEDS;
   return {
     serial, slot: 0, coin: coin(number.toString(16).padStart(64, "0"), genome ? 6100 : Number(CARRIER), program("0c"),
       [{ assetId: assets.hero, amount: String(serial) }]),
     sheet: genome ? { ...sheet, genome, generation: BigInt(generation) } : sheet,
-    state: genome ? { ...state, mode: Mode.IDLE, xp: BigInt(level * level * K.LEVEL_DIV) } : state,
+    state: genome ? { ...state, mode: Mode.IDLE, xp: BigInt(level * level * K.LEVEL_DIV), breedsLeft } : state,
   };
 };
 const defaults = [makeHero(7n, genomeA, 4, vector.a.level), makeHero(12n, genomeB, 5, vector.b.level)];
+const familyMember = (number: bigint, generation: number, genome: Uint8Array, dam = 0n, sire = 0n): FamilyMember => ({
+  serial: serialOf(0n, number), generation, genome,
+  dam: dam ? serialOf(0n, dam) : 0n, sire: sire ? serialOf(0n, sire) : 0n,
+});
+const family = [
+  familyMember(7n, 4, genomeA, 5n, 6n),
+  familyMember(12n, 5, genomeB, 7n, 9n),
+  familyMember(5n, 3, genomeC, 3n, 4n),
+  familyMember(6n, 0, genomeB),
+  familyMember(3n, 2, genomeB, 2n, 1n),
+  { ...familyMember(4n, 0, genomeA), fate: "retired" as const },
+  familyMember(2n, 1, genomeC, 1n, 8n),
+  familyMember(1n, 0, genomeA),
+  familyMember(8n, 0, genomeB),
+  familyMember(9n, 0, genomeC),
+];
+const readFamily = async (serial: bigint) => family.find((member) => member.serial === serial);
 let snapshot: Snapshot = {
   heroes: defaults, offers: [], balance: 18430, recoverable: 0, loaded: true,
   refreshError: null, unlisted: [], problems: new Map(), halted: null,
@@ -135,7 +162,6 @@ const fixture = {
     return () => { subscriptions.delete(notify); };
   },
   inFlight: (snap: Snapshot) => snap.heroes.some(isEgg),
-  heroRenewal: () => undefined,
   pay: async () => {
     const egg = makeHero(24n);
     update({ heroes: [...defaults, egg], balance: 18430 - Number(lane.price + CARRIER) });
@@ -150,6 +176,7 @@ function installFixtureReads() {
     if (method !== "GET") return Response.json({ error: "The mock does not submit transactions." }, { status: 403 });
     const market = mockMarketFetch(url, gear, manifest.wilds.trophy);
     if (market) return market;
+    if (url.pathname === "/api/health") return Response.json({ ok: true });
     if (url.pathname === "/api/studs") return Response.json({ studs: [] });
     if (url.pathname === "/api/orders") return Response.json({ orders: [] });
     if (url.pathname === "/v1/indexer/vtxos") {
@@ -181,7 +208,12 @@ function MockCanvas() {
   const route = useRoute();
   const snap = useSyncExternalStore(fixture.subscribe, () => fixture.snapshot);
   const [path, search] = route.split("?");
+  const params = new URLSearchParams(search);
   const hero = /^\/hero\/(\d+)$/.exec(path ?? "");
+  const member = /^\/family\/(\d+)$/.exec(path ?? "");
+  const familySerial = member ? BigInt(member[1]!) : featuredHero;
+  const from = params.get("from");
+  const origin = from && /^\d+$/.test(from) ? BigInt(from) : familySerial;
   const eggInView = path === "/summon" || (hero && snap.heroes.some((item) => item.serial === BigInt(hero[1]!) && isEgg(item)));
   const page = path === "/play" ? <Play />
     : path === "/" ? <Roster showMoves={false} />
@@ -191,8 +223,13 @@ function MockCanvas() {
     : path === "/breed" ? <Breed route={route} />
     : path === "/forge" ? <Forge />
     : path === "/market" ? <MockMarket route={route} />
+    : path === "/wallet" ? <MockWallet />
     : path === "/fight" ? <Fight route={route} />
-    : hero ? <HeroPage key={hero[1]} serial={BigInt(hero[1]!)} panel={new URLSearchParams(search).get("panel")} />
+    : member ? <FamilyTreeView serial={familySerial} readMember={readFamily} origin={origin}
+      knownOffspring={family.filter((child) => child.dam === familySerial || child.sire === familySerial)}
+      returnHref={`#/hero/${origin}?panel=record`}
+      treeHref={(serial) => `#/family/${serial}${serial === origin ? "" : `?from=${origin}`}`} />
+    : hero ? <HeroPage key={hero[1]} serial={BigInt(hero[1]!)} panel={params.get("panel")} />
     : <section><h1>Choose a mock to explore</h1><p>This destination is outside the review set.</p><a href="#/play">Back to Play</a></section>;
   return (
     <GameContext.Provider value={fixture as unknown as Game}>
@@ -203,7 +240,7 @@ function MockCanvas() {
           <a className={path === "/play" ? "active" : undefined} href="#/play">Play</a>
         </nav>
         <span className="spacer" />
-        <span className="mock-indicator">Mock</span><span className="pill">{sats(snap.balance ?? 0)}</span>
+        <span className="mock-indicator">Mock</span><a className="pill" href="#/wallet">{sats(snap.balance ?? 0)}</a>
       </header>
       <main className="content">
         {page}
@@ -242,8 +279,10 @@ function accentInk(color: string) {
 }
 
 function Review() {
-  const [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("screen") === "hero-record"
-    ? SCREENS.findIndex(({ route }) => route === recordRoute) : 0);
+  const [selected, setSelected] = useState(() => {
+    const requested = new URLSearchParams(location.search).get("screen");
+    return Math.max(0, SCREENS.findIndex(({ label }) => label.toLowerCase().replaceAll(" ", "-") === requested));
+  });
   const [mobile, setMobile] = useState(false);
   const [revision, setRevision] = useState(0);
   const [canvasRoute, setCanvasRoute] = useState<string>(SCREENS[selected]!.route);
@@ -284,8 +323,9 @@ function Review() {
   const syncSelected = () => {
     const route = frame.current?.contentWindow?.location.hash.slice(1);
     const [path, search] = route?.split("?") ?? [];
-    const heroScreen = new URLSearchParams(search).get("panel") === "record" ? recordRoute : heroRoute;
-    const screenRoute = path?.startsWith("/hero/") ? heroScreen : route;
+    const panel = new URLSearchParams(search).get("panel");
+    const heroScreen = panel === "record" ? recordRoute : panel === "practice" ? practiceRoute : heroRoute;
+    const screenRoute = path?.startsWith("/hero/") ? heroScreen : path?.startsWith("/family/") ? familyRoute : route;
     const exact = SCREENS.findIndex((entry) => entry.route === screenRoute);
     const picked = exact === -1 ? SCREENS.findIndex((entry) => entry.route.split("?")[0] === path) : exact;
     if (picked !== -1) setSelected(picked);

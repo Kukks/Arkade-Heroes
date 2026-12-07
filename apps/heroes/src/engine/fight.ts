@@ -220,7 +220,7 @@ export const critOf = (me: FighterBlock, foe: FighterBlock): number =>
 export const dodgeOf = (me: FighterBlock, foe: FighterBlock): number =>
   clamp(K.DODGE_BASE + K.DODGE_EDGE * (me.grace - foe.grace), K.DODGE_MIN, K.DODGE_CAP);
 
-export function ringPct(att: FighterBlock, def: FighterBlock): number {
+export function ringPct(att: Pick<FighterBlock, "elem" | "elemTier">, def: Pick<FighterBlock, "elem">): number {
   if ((att.elem + 1) % ELEMENTS.length === def.elem) return K.RING_STRONG + K.RING_TIER * att.elemTier;
   if ((def.elem + 1) % ELEMENTS.length === att.elem) return K.RING_WEAK;
   return K.PERCENT;

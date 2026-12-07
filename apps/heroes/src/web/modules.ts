@@ -56,8 +56,7 @@ export function nextAction(world: World, hero: Hero, now: number): Next {
   if (s?.module === "duel") return { text: "In a duel", tone: "wait" };
   if (s?.module === "hunt") return { text: `Hunting ${roundIn(s.round, now)}`, tone: "wait" };
   if (s) return { text: "In a session", tone: "wait" };
-  // A renewal comes first: a hero not renewed in time is lost, a resting one only waits.
-  if (dueForRenewal(world, hero.coin, now)) return { text: hero.coin.expiresAt === undefined ? "Renewal due" : `Renew by ${when(hero.coin.expiresAt)}`, tone: "wait" };
+  if (dueForRenewal(world, hero.coin, now)) return { text: "Getting ready…", tone: "wait" };
   if ((hero.state.fertileAt as bigint) > BigInt(now)) return { text: `Resting until ${when(hero.state.fertileAt as bigint)}`, tone: "info" };
   return { text: "Ready", tone: "ok" };
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { hex } from "@scure/base";
 import { fateOf, type Fate } from "../../world/graves.ts";
 import type { Hero } from "../../world/ledger.ts";
+import type { World } from "../../world/world.ts";
 import { fightPath } from "../fight-link.ts";
 import { isEgg } from "../game.ts";
 import { plain } from "../plain.ts";
@@ -20,11 +21,15 @@ export const MOVED = "Moved to another world.";
 
 const heroLink = (serial: bigint) => <a className="mono" href={`#/hero/${serial}`}>{serialLabel(serial)}</a>;
 /** The death match pays the loser's owner program exactly the floor its records hold, V − S, never its coin's value. */
-export const burialPaid = (last: Hero, program: Uint8Array) =>
-  `${sats(last.state.valueFloor as bigint)} and its bag went to ${hex.encode(last.sheet.ownerProgram as Uint8Array) === hex.encode(program) ? "your" : "its owner's"} wallet`;
+export const burialPaid = (last: Hero, program?: Uint8Array) =>
+  `${sats(last.state.valueFloor as bigint)} and its bag went to ${program && hex.encode(last.sheet.ownerProgram as Uint8Array) === hex.encode(program) ? "your" : "its owner's"} wallet`;
 
 export function Grave({ serial }: { serial: bigint }) {
   const { world, player } = useGame();
+  return <GraveView world={world} serial={serial} program={player.program} />;
+}
+
+export function GraveView({ world, serial, program }: { world: World; serial: bigint; program?: Uint8Array | undefined }) {
   const [read, setRead] = useState<{ fate: Fate | undefined } | { error: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -57,7 +62,7 @@ export function Grave({ serial }: { serial: bigint }) {
   const generation = Number(last.sheet.generation);
   return (
     <div className="grave-page" data-testid="grave">
-      <p className="grave-back"><a href="#/graveyard">← Graveyard</a></p>
+      {program && <p className="grave-back"><a href="#/graveyard">← Graveyard</a></p>}
       <div className={gone ? "grave-record headstone" : "grave-record"} data-testid={gone ? "headstone" : undefined}>
         <div className="grave-portrait">
           {isEgg(last) ? <span className="grave-egg">Unhatched egg</span>
@@ -70,7 +75,7 @@ export function Grave({ serial }: { serial: bigint }) {
           <h1>{gone ? <s>Hero {label}</s> : `Hero ${label}`}</h1>
           {fate.kind === "buried" ? (
             <>
-              <p className="cause">Lost a death match to {heroLink(fate.by)}; {burialPaid(last, player.program)}.</p>
+              <p className="cause">Lost a death match to {heroLink(fate.by)}; {burialPaid(last, program)}.</p>
               <p><a className="btn sm" href={`#${fightPath(fate.fight)}`}>Replay the fight</a></p>
             </>
           ) : fate.kind === "retired" ? <p className="cause">Retired</p>
@@ -85,6 +90,7 @@ export function Grave({ serial }: { serial: bigint }) {
               </>
             )}
           </div>
+          <p><a className="btn ghost" href={`#/family/${serial}`}>View family tree</a></p>
         </section>
       </div>
     </div>

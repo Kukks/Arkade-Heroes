@@ -236,7 +236,7 @@ const act: Act = async (kit) => {
   log(`market: resumed the saved take; the buyer received one ${item} and the seller received ${sats(ASK)}`);
 
   await go(buyer, "/wallet");
-  await buyer.page.getByLabel("Arkade address or handle").fill(sellerAddress, LONG);
+  await buyer.page.getByLabel("Destination", { exact: true }).fill(sellerAddress, LONG);
   await buyer.page.getByLabel("Amount in sats").fill(String(buyerBeforeAsk - ASK));
   await buyer.page.getByRole("button", { name: "Send", exact: true }).click(LONG);
   await buyer.page.getByText(/^Sent\. Transaction /).waitFor(LONG);

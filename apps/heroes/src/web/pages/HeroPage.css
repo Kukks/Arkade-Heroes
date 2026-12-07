@@ -35,16 +35,19 @@
 .hero-page[data-panel="record"] .hero-portrait { min-height: 0; }
 .hero-page[data-panel="record"] .hatch-portrait { width: min(100%, 10rem); }
 .hero-page[data-panel="record"] .hero-readout { padding-block: .9rem; }
-.hero-field { display: flex; flex-wrap: wrap; gap: .55rem; margin-bottom: 1rem; }
-.hero-stats {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
-    gap: .5rem; padding: 1rem 0; border-bottom: 1px solid var(--line);
+.hero-play-floor { margin-bottom: 1rem; }
+.hero-activities .play-destination:first-child { border-top: 0; }
+.hero-breeding {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: .55rem 1rem; margin-block: 1rem; padding-block: .8rem; border-block: 1px solid var(--line);
 }
-.hero-stats div { display: grid; align-content: start; }
-.hero-stats span { color: var(--muted); }
-.hero-stats b { font-size: 1.25rem; }
-.hero-arts { padding: .7rem 0; color: var(--muted); }
-.hero-arts b { color: var(--text); margin-right: .55rem; }
+.hero-breeding h2 { margin: 0 0 .2rem; }
+.hero-breeding p { margin: 0; font-size: .85rem; }
+.hero-breeding-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.hero-breeding-actions .btn { min-height: 44px; }
+.hero-training-link { margin-top: .9rem; }
+.hero-training-link a { color: var(--muted); text-decoration: underline; text-underline-offset: .2em; }
+.hero-family-link { display: flex; justify-content: flex-end; }
 .hero-section .page-disclosure .proof { padding-inline: 0; border: 0; box-shadow: none; background: none; }
 
 @media (max-width: 560px) {
@@ -52,6 +55,8 @@
     .hero-portrait { min-height: 10rem; }
     .hero-portrait .creature { width: min(100%, 12rem); }
     .hero-nav { justify-content: space-between; }
-    .hero-page[data-panel="record"] .hero-stage { grid-template-columns: minmax(0, .48fr) minmax(0, 1fr); }
-    .hero-page[data-panel="record"] .hero-readout { padding-left: 0; }
+    .hero-page:is([data-panel="record"], [data-panel="play"]) .hero-stage { grid-template-columns: minmax(0, .48fr) minmax(0, 1fr); }
+    .hero-page:is([data-panel="record"], [data-panel="play"]) .hero-readout { padding-left: 0; }
+    .hero-page[data-panel="play"] .hero-portrait { min-height: 0; }
+    .hero-page[data-panel="play"] .hero-readout { padding-block: .9rem; }
 }

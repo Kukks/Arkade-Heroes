@@ -4,109 +4,84 @@ import { keepTemplateId, registerKeep } from "../world/keep.ts";
 import type { Hero } from "../world/ledger.ts";
 import type { World } from "../world/world.ts";
 import { plain } from "./plain.ts";
-import type { PinnedExecutor, Player } from "./wallet.ts";
+import type { Player } from "./wallet.ts";
 
 const DAY = 86_400;
 const CONSENT_LIFE = 30 * DAY;
 const RETRY_AFTER = 30;
 const now = () => Math.floor(Date.now() / 1000);
 
-export type HeroRenewal =
-  | { readonly state: "off" | "pending" }
-  | { readonly state: "unavailable"; readonly reason: string; readonly retry?: boolean }
-  | { readonly state: "on"; readonly host: string; readonly expiresAt: number; readonly renewed: boolean };
+interface Consent { readonly epoch: number; readonly expiresAt: number }
+interface Refusal { readonly epoch: number; readonly retryAt: number }
 
-interface Consent { readonly epoch: number; readonly expiresAt: number; readonly renewed: boolean }
-interface Preference { readonly consent?: Consent }
-interface Refusal { readonly epoch: number; readonly reason: string; readonly retryAt: number }
-
-function saved(key: string): Preference | null {
+function saved(key: string): Consent | undefined {
   try {
-    return JSON.parse(globalThis.localStorage.getItem(key) ?? "null") as Preference | null;
+    const registration = JSON.parse(globalThis.localStorage.getItem(key) ?? "null") as { consent?: Consent } | null;
+    return registration?.consent;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
+function needsConsent(consent: Consent | undefined, epoch: number) {
+  if (!consent) return true;
+  if (consent.epoch !== epoch) return consent.epoch < epoch;
+  return consent.expiresAt <= now() + DAY;
+}
+
 export class HeroRenewals {
-  private readonly pending = new Map<bigint, Promise<void>>();
+  private readonly pending = new Set<bigint>();
   private readonly refused = new Map<bigint, Refusal>();
+  private readonly unstored = new Map<string, Consent>();
 
-  constructor(private readonly world: World, private readonly player: Player, private readonly executor: PinnedExecutor,
-    private readonly changed: () => void) {}
+  constructor(private readonly world: World, private readonly player: Player, private readonly url: string) {}
 
-  private key(url: string, hero: Hero) {
-    return `heroes.keep.${hex.encode(this.world.worldId)}.${hex.encode(this.player.key)}.${encodeURIComponent(url)}.${hero.serial}`;
+  private key(hero: Hero) {
+    return `heroes.keep.${hex.encode(this.world.worldId)}.${hex.encode(this.player.key)}.${encodeURIComponent(this.url)}.${hero.serial}`;
   }
 
-  state(hero: Hero): HeroRenewal {
-    if ("fault" in this.executor) return { state: "unavailable", reason: this.executor.fault };
-    const url = this.executor.url;
-    const preference = saved(this.key(url, hero));
-    const consent = preference?.consent;
-    const epoch = Number(hero.state.epoch);
-    if (consent?.epoch === epoch && consent.expiresAt > now()) {
-      return { state: "on", host: new URL(url).host, expiresAt: consent.expiresAt, renewed: consent.renewed };
-    }
-    if (this.pending.has(hero.serial)) return { state: "pending" };
-    const problem = this.refused.get(hero.serial);
-    if (problem?.epoch === epoch) return { state: "unavailable", reason: problem.reason, retry: true };
-    return { state: preference ? "pending" : "off" };
-  }
-
-  enable(hero: Hero) {
-    return this.update(hero, true);
+  private needsConsent(key: string, epoch: number) {
+    return needsConsent(this.unstored.get(key), epoch) && needsConsent(saved(key), epoch);
   }
 
   reconcile(heroes: readonly Hero[]) {
-    if (!("url" in this.executor)) return;
     for (const hero of heroes) {
-      if (hero.state.mode !== Mode.IDLE) continue;
-      const preference = saved(this.key(this.executor.url, hero));
-      if (!preference) continue;
+      if (hero.state.mode !== Mode.IDLE || this.pending.has(hero.serial)
+        || hex.encode(hero.sheet.ownerKey as Uint8Array) !== hex.encode(this.player.key)) continue;
+      const key = this.key(hero);
       const epoch = Number(hero.state.epoch);
-      const consent = preference.consent;
-      if (consent?.epoch === epoch && consent.expiresAt > now() + DAY) continue;
       const problem = this.refused.get(hero.serial);
       if (problem?.epoch === epoch && problem.retryAt > now()) continue;
-      void this.update(hero, false);
+      if (this.needsConsent(key, epoch)) void this.update(hero, key, epoch);
     }
   }
 
-  private update(hero: Hero, enable: boolean): Promise<void> {
-    if (!("url" in this.executor) || hero.state.mode !== Mode.IDLE
-      || hex.encode(hero.sheet.ownerKey as Uint8Array) !== hex.encode(this.player.key)) return Promise.resolve();
-    const inFlight = this.pending.get(hero.serial);
-    if (inFlight) return inFlight;
-    const url = this.executor.url;
-    const key = this.key(url, hero);
-    const epoch = Number(hero.state.epoch);
+  private async update(hero: Hero, key: string, epoch: number): Promise<void> {
+    this.pending.add(hero.serial);
     const record = async () => {
-      const held = saved(key);
-      if (!held && !enable) return;
-      const previous = held?.consent;
-      if (previous && (previous.epoch > epoch || (previous.epoch === epoch && previous.expiresAt > now() + DAY))) return;
-      if (!held) globalThis.localStorage.setItem(key, "{}");
+      if (!this.needsConsent(key, epoch)) return;
       const expiresAt = now() + CONSENT_LIFE;
-      const registration = await registerKeep(this.world, hero, this.player.sign, url, keepTemplateId, BigInt(expiresAt));
+      const registration = await registerKeep(this.world, hero, this.player.sign, this.url, keepTemplateId, BigInt(expiresAt));
       if (registration.status !== "active" || registration.templateId !== keepTemplateId) throw new Error("The executor did not activate this consent");
-      const consent = { epoch, expiresAt: Math.min(registration.expiresAt ?? expiresAt, expiresAt), renewed: !!previous };
-      globalThis.localStorage.setItem(key, JSON.stringify({ consent }));
+      const consent = { epoch, expiresAt: Math.min(registration.expiresAt ?? expiresAt, expiresAt) };
+      try {
+        globalThis.localStorage.setItem(key, JSON.stringify({ consent }));
+        this.unstored.delete(key);
+      } catch {
+        this.unstored.set(key, consent);
+      }
       this.refused.delete(hero.serial);
     };
-    const attempt = Promise.resolve().then(async () => {
+
+    try {
       const locks = globalThis.navigator?.locks;
       if (locks) await locks.request(key, record);
       else await record();
-    })
-      .catch((e: unknown) => {
-        this.refused.set(hero.serial, { epoch, reason: plain("The executor did not take this consent", e), retryAt: now() + RETRY_AFTER });
-      }).finally(() => {
-        this.pending.delete(hero.serial);
-        this.changed();
-      });
-    this.pending.set(hero.serial, attempt);
-    this.changed();
-    return attempt;
+    } catch (e) {
+      plain("The executor did not take this consent", e);
+      this.refused.set(hero.serial, { epoch, retryAt: now() + RETRY_AFTER });
+    } finally {
+      this.pending.delete(hero.serial);
+    }
   }
 }

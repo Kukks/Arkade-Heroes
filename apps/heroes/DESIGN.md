@@ -2,7 +2,7 @@
 
 ## Design philosophy
 
-Start with what the player can do now. The roster shows a hero’s next action, Play offers a route into the Wilds or an active session, and each activity puts its main decision in the scene. The hero’s Field, Training, Kit, Record, and Manage tabs keep progression, equipment, history, and ownership actions close to the hero without competing for the first click. [Play](src/web/pages/Play.tsx) · [Hero page](src/web/pages/HeroPage.tsx)
+Start with what the player can do now. The roster shows a hero’s next action, and a hero opens in Play with a route into the Wilds or their active session. Offer practice and instant training near the hunt. Kit, Record, and Manage keep equipment, history, and ownership actions close to the hero. [Play](src/web/pages/Play.tsx) · [Hero page](src/web/pages/HeroPage.tsx)
 
 Make the rules visible through play. A hunt shows how zone and depth affect estimated odds and loot. A fight shows each blow, changing HP, and the final outcome. A hatch goes from watching an egg to meeting the hero. Use the same genome-driven pixel creature across those scenes so the player recognizes a hero by sight. [Creature renderer](src/web/render/Creature.tsx) · [Game engine](src/engine)
 
@@ -28,12 +28,12 @@ Use the shared button, focus, and status styles in new scenes. Give controls roo
 | Activity | What should be visible | Implementation |
 | --- | --- | --- |
 | Roster and Play | Current hero states and an immediate route to play, resume, or raise a first hero. | [Roster](src/web/pages/Roster.tsx) · [Play](src/web/pages/Play.tsx) |
-| Hunt and Arena | The selected hero, the opponent or zone, and the cost or risk of entering. Label hunt odds as estimates and show a death match as permanent. | [Hunt](src/web/pages/Hunt.tsx) · [Arena](src/web/pages/Arena.tsx) · [Death match](src/web/pages/ArenaDeath.tsx) |
+| Hunt and Arena | The selected hero, the opponent, and the cost or risk of entering. Hunt and Practice use creature element buttons and a depth slider. Show how the element matchup changes attack damage and how depth changes the creature’s level. Show hunt XP on entry, loot on a win, and estimated odds. Show a death match as permanent. | [Hunt](src/web/pages/Hunt.tsx) · [Arena](src/web/pages/Arena.tsx) · [Death match](src/web/pages/ArenaDeath.tsx) |
 | Fight replay | A shared stage for the fighters, current HP, and one caption per beat. Let the player pause, step, change speed, or jump to the end and inspect the log and proof. Derive damage, healing, and outcomes from engine frames. | [Stage and controls](src/web/pages/Fight.tsx) · [Replay data](src/web/fight-replay.ts) |
-| Summon and breed | Price or parent roles, the resulting egg, and the round it waits for. Use real parent alleles in the inheritance inspection while the egg previews its generation. | [Summon](src/web/pages/Summon.tsx) · [Breed](src/web/pages/Breed.tsx) |
+| Summon and breed | Show the price or parent roles, the resulting egg, and the round it waits for. Use hero portraits to select parents or a stud, and show breeding uses at the point of selection. A hero’s Breed action should carry that hero into the pairing screen. | [Summon](src/web/pages/Summon.tsx) · [Breed](src/web/pages/Breed.tsx) |
 | Forge and Market | An illustrated recipe or an offer showing what goes out and what comes in. Give browse, compose, and personal trade views their own space. | [Forge](src/web/pages/Forge.tsx) · [Market](src/web/pages/Market.tsx) |
-| Hero Record | The hero’s sixteen selectable gene pairs, expressed and carried variants, and linked combat stats or arts. Each stat meter compares the base value to the base maximum at the hero’s level. Keep history and available birth proof with the record. | [Genome and stats](src/web/ui/HeroRecord.tsx) · [Fight math](src/engine/fight.ts) |
-| Wallet and Manage | Ownership actions and spending details at the point of decision. Keep funding, receiving, and recovery separate from play. | [Wallet](src/web/pages/WalletPage.tsx) · [Hero page](src/web/pages/HeroPage.tsx) |
+| Hero Record and Family tree | Label the expressed and carried variants beside the selectable genome. Link genes to combat stats and arts. Each stat meter compares the base value to the base maximum at the hero’s level. Keep the shareable record and family tree open to signed-out visitors. | [Genome and stats](src/web/ui/HeroRecord.tsx) · [Family tree](src/web/pages/FamilyTree.tsx) |
+| Wallet and Manage | Use one send destination and ask for an amount when the destination needs one. Receive shows the selected rail’s address and copy action. Keep ownership actions and spending details at the point of decision. | [Wallet](src/web/pages/WalletPage.tsx) · [Hero page](src/web/pages/HeroPage.tsx) |
 
 Show price and consequences before the player authorizes a spend, transfer, or session. For signed sessions, the sheet lists maximum loss, whether the hero can die, the energy cost, and the deadline. Show pending, refused, and settled states as they are reported. Pictures, meters, and animations explain those states. The wallet and game rules decide what can be signed and how an action resolves. [Signing sheet](src/web/ui/SignSheet.tsx) · [World and contract layers](README.md#layers)
 
@@ -50,6 +50,7 @@ Open [the design review](http://127.0.0.1:5300/test/web/game-mocks.html), using 
 
 - Select a scene and switch between **Desktop** and **Phone**. Use **Reset preview** to return the selected scene to its sample state.
 - In **Hero record**, select gene pairs, press **Scan genome**, and watch the corresponding meters. Verify that allele labels and stat values are legible with reduced motion enabled.
+- In **Family tree**, select a relative, then follow that hero’s branch or return to the starting record. In **Wallet**, try either sample destination and switch between receive rails.
 - Change **Preview accent** and enter notes for the selected screen. Both are stored in that browser. **Export notes** downloads a Markdown file with the notes and any chosen accent. The preview color is applied only inside the mock.
 
 The review page reuses the game components with sample heroes, balances, and a replay fixture. It runs without a wallet, chain operator, or funding. Hatch advancement is simulated, and transaction submission works only in the actual game. Use the browser walkthroughs to exercise signed flows with regtest. [Review fixture](test/web/game-mocks.page.tsx) · [Browser scripts](README.md#running-it)

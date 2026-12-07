@@ -33,3 +33,6 @@ body:has(.mock-review)::after { display: none; }
     .mock-review-workspace { grid-template-columns: minmax(0, 1fr); }
     .mock-game-topbar { gap: .45rem; }
 }
+.mock-wallet-samples { margin-top: .9rem; color: var(--muted); font-size: .82rem; }
+.mock-wallet-samples summary { cursor: pointer; min-height: 2rem; }
+.mock-wallet-samples .btn-row { margin: .25rem 0 0; }

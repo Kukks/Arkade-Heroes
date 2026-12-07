@@ -36,14 +36,13 @@
 .scouting-portrait .creature { position: relative; width: min(100%, 11rem); filter: drop-shadow(0 1px 0 #b8dbfb66); }
 .scouting-zone h2 { margin: 0; color: var(--wild-zone); font-size: clamp(1.3rem, 4vw, 2.45rem); line-height: 1.1; }
 .scouting-zone p { margin: .45rem 0 .6rem; color: #d3ddf2; font-size: .88rem; }
-.scouting-zone progress { width: min(100%, 13rem); height: .7rem; display: block; accent-color: var(--wild-zone); }
 .hunt-planner form { padding: .8rem clamp(.8rem, 3vw, 2rem) 1rem; }
 .hunt-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .6rem 2rem; align-items: start; }
-.hunt-choice input[type="range"] { width: 100%; accent-color: var(--wild-zone); }
 .hunt-choice .kv { margin: 0; }
 .hunt-choice .kv > .hunt-chance { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .55rem; }
 .hunt-odds { width: 100%; height: .55rem; grid-column: 1 / -1; }
 .hunt-odds::-webkit-meter-optimum-value { background: var(--wild-zone); }
+.hunt-terms { font-size: .86rem; }
 
 .round-track { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; margin: .2rem 0 .9rem; }
 .round-track i { display: block; height: 100%; background: var(--gold); transition: width 1s linear; }

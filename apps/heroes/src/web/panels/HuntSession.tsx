@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { hex } from "@scure/base";
 import { fetchRound } from "@arkade/beacon";
 import { ELEMENTS } from "../../engine/genome.ts";
-import { CARRIER } from "../../world/kernel.ts";
+import { CARRIER, XP_PER_ENERGY } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { HUNT_ENERGY, huntSeed } from "../../world/wilds.ts";
 import { fightPath, type FightLink } from "../fight-link.ts";
@@ -16,6 +16,7 @@ import { fightOf, follow, followed, nonceOf, proofOf, readHuntEnding, type Check
 import "../pages/Hunt.css";
 
 const BEACON_DELAY = 2, LATE = 5, RETRY_MS = 5_000;
+const HUNT_XP = HUNT_ENERGY * XP_PER_ENERGY;
 const clock = (unix: number | bigint) => new Date(Number(unix) * 1000).toLocaleTimeString("en-GB");
 
 /** The round's signature, fetched once its due time has passed, and again after a failure. */
@@ -90,7 +91,8 @@ function HuntCard({ hunt, onNext }: { hunt: Hunt; onNext?: (() => void) | undefi
       {hunt.kind === "freed" ? (
         <p className="status-line hunt-result" data-testid="hunt-result">
           <span className="dot info" />
-          Freed at the deadline: nobody settled this hunt by {clock(t.hunter.state.sessionExpiry as bigint)}, so it ended with nothing gained. The {HUNT_ENERGY.toString()} energy stays spent.
+          Freed at the deadline. Nobody settled this hunt by {clock(t.hunter.state.sessionExpiry as bigint)}.
+          {" "}You earned {HUNT_XP.toString()} XP on entry and returned without loot.
         </p>
       ) : link ? (
         <FightLog key={fightPath(link)} link={link} play={play}>
@@ -162,7 +164,8 @@ function Settled({ t, outcome, sig, link }: { t: Tracked; outcome: Outcome; sig:
     <>
       <p className={`status-line hunt-result ${outcome.won ? "won" : "lost"}`} data-testid="hunt-result">
         <span className={`dot ${outcome.won ? "ok" : "bad"}`} />
-        {outcome.won ? `Won. ${sats(CARRIER)} and ${outcome.reward} TROPHY went to your wallet.` : `Lost. ${HUNT_ENERGY} energy spent, nothing else.`}
+        {outcome.won ? `Won. ${sats(CARRIER)} and ${outcome.reward} TROPHY went to your wallet.` : "Lost. Loot requires a win."}
+        {" "}You earned {HUNT_XP.toString()} XP on entry.
       </p>
       <div className="btn-row"><a className="btn" href={`#${fightPath(link)}`}>Replay the fight</a></div>
       {sig ? <Proof round={t.round} checks={proofOf(t, outcome, sig)} />

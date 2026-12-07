@@ -1,14 +1,17 @@
 import { Suspense, lazy, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArkAddress, ArkNote } from "@arkade-os/sdk";
+import { ArkNote } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
 import { encodeDestination, type Destination } from "../../world/card.ts";
 import { handleMethod, publishHandle, resolveHandle } from "../../world/handles.ts";
+import type { LightningQuote } from "../../world/lightning.ts";
 import type { Game } from "../game.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
-import { addressOf, arkadeExplorer, assetLabel, isHandle, keyTail, lightningEnabled, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
+import { addressOf, arkadeExplorer, assetLabel, keyTail, lightningEnabled, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
 import "../ui/SignSheet.css";
 import { Copy, WalletReceive, type ReceiveState } from "./WalletReceive.tsx";
+import { WalletSendForm } from "./WalletSend.tsx";
+import { walletDestination } from "./wallet-destination.ts";
 import "./WalletPage.css";
 
 export { Copy } from "./WalletReceive.tsx";
@@ -16,7 +19,9 @@ export { Copy } from "./WalletReceive.tsx";
 const DIRECTORY: string | undefined = import.meta.env.VITE_LNURL;
 const SOLVER = pinnedSolver(import.meta.env);
 const EXPLORER = arkadeExplorer(import.meta.env.VITE_EXPLORER);
-const Lightning = lazy(() => import("../panels/Lightning.tsx"));
+const loadLightning = () => import("../panels/Lightning.tsx");
+const LightningRecovery = lazy(loadLightning);
+const LightningInvoiceReceive = lazy(async () => ({ default: (await loadLightning()).LightningInvoiceReceive }));
 
 const receiveInFlight = new WeakMap<Game, Promise<string>>();
 
@@ -162,8 +167,10 @@ function Handle({ directory, ready, handle, onClaimed }: {
     });
   };
 
+  if (handle && !claim.ok) return null;
   return (
-    <>
+    <section>
+      <h2>Hero handle</h2>
       {!handle && (
         <form className="form wallet-handle" onSubmit={onClaim}>
           <label className="field"><span>Name</span>
@@ -173,7 +180,7 @@ function Handle({ directory, ready, handle, onClaimed }: {
         </form>
       )}
       <Outcome {...claim} />
-    </>
+    </section>
   );
 }
 
@@ -191,12 +198,15 @@ export function WalletPage() {
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [toHandle, setToHandle] = useState<HandleSend | null>(null);
+  const [quote, setQuote] = useState<LightningQuote | null>(null);
   const [phraseShown, setPhraseShown] = useState(false);
   const [redeem, runRedeem, refuseRedeem] = useAction("The note was not redeemed");
   const [send, runSend, refuseSend, saySend] = useAction("The sats were not sent");
   const [recover, runRecover] = useAction("The sats were not recovered");
   const code = encodeDestination(game.dest);
   const mainnet = game.world.manifest.network === "bitcoin";
+  const lightning = lightningEnabled(game.world.manifest.network, SOLVER);
+  const sending = send.busy || send.wait !== undefined;
   const previousHandleKey = `heroes.handle.${handleMethod(game.world.worldId)}.${DIRECTORY}`;
   const handleKey = `${previousHandleKey}.${hex.encode(game.player.key)}`;
 
@@ -233,27 +243,52 @@ export function WalletPage() {
       return "Note redeemed. The sats are in your balance.";
     });
   };
-  const onSend = (e: FormEvent) => {
-    e.preventDefault();
+  const onSend = () => {
+    if (sending || toHandle || quote) return;
+    const destination = walletDestination(to, lightning);
+    if (destination.kind === "empty") return;
+    if (destination.kind === "invalid") return refuseSend(destination.error);
+    if (destination.kind === "invoice") {
+      void runSend(async () => {
+        try {
+          const { quoteWalletLightning } = await loadLightning();
+          setQuote(await quoteWalletLightning(game, SOLVER, destination.value));
+          return {};
+        } catch (e) {
+          return { error: plain("Could not get the fee for this invoice", e) };
+        }
+      });
+      return;
+    }
+
     const sats = Number(amount);
-    const handle = isHandle(to);
-    if (!handle && !parses(() => ArkAddress.decode(to.trim()))) return refuseSend("This is not an Arkade address.");
-    if (!Number.isInteger(sats) || sats <= 0) return refuseSend("Enter a whole number of sats.");
+    if (!Number.isSafeInteger(sats) || sats <= 0) return refuseSend("Enter a whole number of sats.");
     if (snap.balance !== null && sats > snap.balance) return refuseSend("Your balance does not cover it.");
     void runSend(async () => {
-      if (!handle) {
-        const txid = await game.send(to, sats);
+      if (destination.kind === "arkade") {
+        const txid = await game.send(destination.value, sats);
         setTo("");
         setAmount("");
         return `Sent. Transaction ${txid.slice(0, 12)}…`;
       }
-      const r = await resolveHandle(game.world, to, pins).catch((err: unknown) => lookupError(to.trim(), err));
+      const r = await resolveHandle(game.world, destination.value, pins).catch((err: unknown) => lookupError(destination.value, err));
       if (typeof r === "string") return { error: r };
       const pin = pinCheck(r);
       if ("blocked" in pin) return { error: pin.blocked };
       setToHandle({ handle: r.handle, destination: r.destination, line: pin.line, address: addressOf(game.world, r.destination.program), sats });
       return {};
     });
+  };
+  const payInvoice = async (q: LightningQuote) => {
+    const { swapFailed } = await loadLightning();
+    const p = await q.accept();
+    setQuote(null);
+    setTo("");
+    setAmount("");
+    saySend({ wait: `Paying ${sats(q.amount)}…` });
+    void p.settled.then(
+      () => { saySend({ ok: `Paid. ${sats(q.total)} left your wallet.` }); void game.refresh(); },
+      (err: unknown) => saySend({ error: swapFailed("The payment did not go through", err) }));
   };
   const sendToHandle = async (s: HandleSend) => {
     pinKey(s);
@@ -294,36 +329,29 @@ export function WalletPage() {
         <section className="wallet-receive" aria-labelledby="wallet-receive-title">
           <h2 id="wallet-receive-title">Receive</h2>
           <WalletReceive state={receive} arkadeAddress={address} onRetry={() => retryReceive((n) => n + 1)}
-            preferred={handle ? { address: handle, keyTail: keyTail(game.player.key) } : undefined} />
-          {DIRECTORY && <Handle directory={DIRECTORY} ready={receive?.kind === "ready"} handle={handle} onClaimed={(address) => {
-            setHandle(address);
-            localStorage.setItem(handleKey, address);
-          }} />}
+            preferred={handle ? { address: handle, keyTail: keyTail(game.player.key) } : undefined}
+            invoice={lightning ? <Suspense fallback={<p className="muted" role="status">Loading invoices…</p>}>
+              <LightningInvoiceReceive solver={SOLVER} />
+            </Suspense> : undefined} />
         </section>
 
         <section className="wallet-send" aria-labelledby="wallet-send-title">
           <h2 id="wallet-send-title">Send sats</h2>
-          <form className="form" onSubmit={onSend}>
-            <label className="field"><span>Arkade address or handle</span>
-              <input className="wallet-input" autoComplete="off" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value)} />
-            </label>
-            <label className="field"><span>Amount in sats</span>
-              <input className="wallet-input" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </label>
-            <div className="btn-row">
-              <button type="submit" className="btn primary" disabled={send.busy || !to.trim() || !amount}>{send.busy ? (isHandle(to) ? "Looking up…" : "Sending…") : "Send"}</button>
-            </div>
-            <Outcome ok={send.ok} error={send.error} />
-          </form>
+          <WalletSendForm destination={to} amount={amount} lightning={lightning} busy={sending}
+            onDestination={setTo} onAmount={setAmount} onSubmit={onSend}>
+            <Outcome {...send} />
+          </WalletSendForm>
         </section>
       </div>
 
-      {lightningEnabled(game.world.manifest.network, SOLVER) && <div className="wallet-lightning">
-        <Suspense fallback={null}><Lightning solver={SOLVER} /></Suspense>
-      </div>}
+      {lightning && <Suspense fallback={null}><LightningRecovery solver={SOLVER} /></Suspense>}
 
       <div className="wallet-tools">
         <Assets />
+        {DIRECTORY && <Handle directory={DIRECTORY} ready={receive?.kind === "ready"} handle={handle} onClaimed={(address) => {
+          setHandle(address);
+          localStorage.setItem(handleKey, address);
+        }} />}
         <section>
           <h2>Your hero code</h2>
           <p className="muted">Share this code to receive a hero.</p>
@@ -354,6 +382,13 @@ export function WalletPage() {
         <PaySheet title={`Send ${sats(toHandle.sats)} to ${toHandle.handle}`} action={`Send ${sats(toHandle.sats)}`} doing="Sending…" failed="The sats were not sent"
           lines={[toHandle.line, "Once sent, you cannot undo it."]} onConfirm={() => sendToHandle(toHandle)} onCancel={() => setToHandle(null)}>
           <p className="digest mono" data-testid="sheet-address">To {toHandle.address}</p>
+        </PaySheet>
+      )}
+      {quote && (
+        <PaySheet title={`Pay ${sats(quote.amount)} over Lightning`} action={`Pay ${sats(quote.total)}`} doing="Paying…" failed="The invoice was not paid"
+          lines={[`${sats(quote.amount)} + fee ${sats(quote.fee)} = ${sats(quote.total)} leaves your wallet.`, "Once paid, you cannot undo it."]}
+          onConfirm={() => payInvoice(quote)} onCancel={() => setQuote(null)}>
+          {quote.solver && <p className="muted">Quote from {quote.solver}.</p>}
         </PaySheet>
       )}
     </div>

@@ -18,6 +18,7 @@ import { Creature } from "../render/Creature.tsx";
 import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { HeroCard, Problem, serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
+import { WildsControls, ZONE_LIGHT } from "../ui/WildsControls.tsx";
 import { genomeOf } from "./Summon.tsx";
 import "./Hunt.css";
 
@@ -26,7 +27,7 @@ const heroIn = (route: string) => {
   return v && /^\d+$/.test(v) ? BigInt(v) : undefined;
 };
 const clock = (unix: bigint) => new Date(Number(unix) * 1000).toLocaleTimeString("en-GB");
-const ZONE_LIGHT = ["#f58968", "#80e6bc", "#d9b070", "#6db9f5", "#edd77a", "#a9e3ff", "#ffe4a8", "#c5a5ff"] as const;
+const HUNT_XP = HUNT_ENERGY * XP_PER_ENERGY;
 
 export function Hunt({ route }: { route: string }) {
   const serial = heroIn(route);
@@ -52,7 +53,7 @@ function Pick() {
   const hatched = snap.heroes.filter((h) => !isEgg(h));
   return (
     <>
-      <p className="muted hunt-lead">Pick a hero to send into the Wilds. A hunt costs {HUNT_ENERGY.toString()} energy and your hero returns alive.</p>
+      <p className="muted hunt-lead">Pick a hero to hunt for loot. Every hunt spends {HUNT_ENERGY.toString()} energy and earns {HUNT_XP.toString()} XP.</p>
       {hatched.length === 0 ? (
         <section className="card narrow">
           <h2>No hero can hunt yet</h2>
@@ -180,35 +181,28 @@ function HuntWith({ serial }: { serial: bigint }) {
                   <div className="scouting-portrait"><Creature genome={genome} label={`Hero ${label}`} transparent /></div>
                   <div className="scouting-zone">
                     <h2 id="hunt-form-title">{ELEMENTS[element]} Wilds</h2>
-                    <p>Depth {depth} · Wild creature undiscovered</p>
-                    <progress value={depth + 1} max={MAX_DEPTH + 1} aria-label="Hunt depth" />
+                    <p>The draw reveals the creature.</p>
                   </div>
                 </div>
                 <form onSubmit={(e) => void check(e)}>
                   <div className="hunt-choice">
-                    <div className="form">
-                      <label className="field"><span>Zone</span>
-                        <select className="wallet-input" value={element} onChange={(e) => { setElement(Number(e.target.value)); setRefused(null); }}>
-                          {ELEMENTS.map((name, i) => <option key={name} value={i}>{name}</option>)}
-                        </select>
-                      </label>
-                      <label className="field"><span>Depth {depth} of {MAX_DEPTH}</span>
-                        <input type="range" min={0} max={MAX_DEPTH} value={depth} onChange={(e) => { setDepth(Number(e.target.value)); setRefused(null); }} />
-                      </label>
-                    </div>
-                    <div>
-                      <div className="kv">
-                        <div className="hunt-chance">
-                          <span>Estimated win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b>
-                          <meter className="hunt-odds" min={0} max={1} value={odds ?? 0} aria-label="Estimated win chance" title="Based on 256 practice fights" />
-                        </div>
-                        <div><span>A win pays</span><b data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
-                        <div><span>It costs</span><b>{HUNT_ENERGY.toString()} energy; the hero cannot die</b></div>
+                    <WildsControls genome={genome} element={element} depth={depth} maxDepth={MAX_DEPTH} disabled={checking}
+                      onElement={(value) => { setElement(value); setRefused(null); }}
+                      onDepth={(value) => { setDepth(value); setRefused(null); }} />
+                    <div className="kv">
+                      <div className="hunt-chance">
+                        <span>Estimated win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b>
+                        <meter className="hunt-odds" min={0} max={1} value={odds ?? 0} aria-label="Estimated win chance" title="Based on 256 practice fights" />
                       </div>
+                      <div><span>A win pays</span><b data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
+                      <div><span>Entry</span><b>{HUNT_ENERGY.toString()} energy for +{HUNT_XP.toString()} XP</b></div>
                     </div>
                   </div>
                   {refused && <p className="status-line" role="alert"><span className="dot bad" />{refused}</p>}
-                  <div className="btn-row"><button type="submit" className="btn primary" disabled={checking}>{checking ? "Checking…" : "Start the hunt"}</button></div>
+                  <div className="btn-row">
+                    <button type="submit" className="btn primary wilds-start" disabled={checking}>{checking ? "Checking…" : "Start the hunt"}</button>
+                    <span className="muted hunt-terms">Keep the XP whether you win or lose. Your hero returns alive.</span>
+                  </div>
                 </form>
               </section>
             )}
@@ -218,13 +212,13 @@ function HuntWith({ serial }: { serial: bigint }) {
         <SignSheet action="Hunt with" serial={serial} expected={terms.expected} failed="The hunt did not start"
           facts={{
             lose: `${HUNT_ENERGY} energy`, die: false, endsBy: terms.notAfter + LENGTH,
-            energy: `${terms.energy} → ${terms.energy - HUNT_ENERGY} (+${HUNT_ENERGY * XP_PER_ENERGY} XP)`,
+            energy: `${terms.energy} → ${terms.energy - HUNT_ENERGY} (+${HUNT_XP} XP)`,
           }}
           lines={[
             `Hero ${label} hunts a creature of the ${ELEMENTS[terms.element]} zone at depth ${terms.depth}.`,
-            `A win pays ${sats(CARRIER)} and ${lootOf(terms.depth)} TROPHY to your wallet. A loss pays nothing.`,
+            `A win pays ${sats(CARRIER)} and ${lootOf(terms.depth)} TROPHY to your wallet. You earn ${HUNT_XP} XP on entry regardless of the result.`,
             `The first drand round at least ${HUNT_LEAD} s after the start decides the fight.`,
-            "If nobody settles the hunt by its end time, the hero is freed with nothing gained.",
+            "If nobody settles the hunt by its end time, the hero returns without loot.",
             `The signature can be used until ${clock(terms.notAfter)}, for this hunt only.`,
           ]}
           onConfirm={start} onCancel={() => setTerms(null)} />

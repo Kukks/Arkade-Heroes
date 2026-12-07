@@ -2,10 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ELEMENTS } from "../../engine/genome.ts";
 import { historyOf, type Outing } from "../../world/graves.ts";
 import type { Hero } from "../../world/ledger.ts";
+import type { World } from "../../world/world.ts";
 import { fightPath } from "../fight-link.ts";
 import { timeOf } from "../pages/Grave.tsx";
 import { plain } from "../plain.ts";
-import { sats, useGame } from "../state.ts";
+import { sats } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import "./History.css";
 
@@ -27,8 +28,7 @@ function told(o: Outing): ReactNode {
 
 const replayOf = (o: Outing) => (o.kind === "hunt" ? o.fight : (o.kind === "duel" || o.kind === "deathMatch") && o.how === "fight" ? o.fight : undefined);
 
-export function History({ hero }: { hero: Hero }) {
-  const { world } = useGame();
+export function History({ hero, world }: { hero: Hero; world: World }) {
   const [read, setRead] = useState<Awaited<ReturnType<typeof historyOf>> | { error: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { serial } = hero, coin = hero.coin.txid;

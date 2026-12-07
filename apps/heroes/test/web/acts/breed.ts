@@ -43,6 +43,9 @@ async function deposit(kit: Kit, p: Player, serial: bigint, amount: number) {
 const preview = async (page: Page) => Object.fromEntries(await Promise.all(["generation", "kin", "fee", "stud", "purse", "after"]
   .map(async (k) => [k, await page.getByTestId(`preview-${k}`).textContent()] as const)));
 
+const choice = (page: Page, group: string, serial: bigint) => page.getByRole("group", { name: group, exact: true })
+  .getByRole("button", { name: `Select hero ${label(serial)}`, exact: true });
+
 async function confirmBreed(page: Page, dam: Hero, sire: Hero, studFee?: number) {
   const name = `Breed hero ${label(dam.serial)}`;
   await page.getByRole("button", { name: /^Breed for / }).click();
@@ -63,9 +66,12 @@ const act: Act = async (kit) => {
   await deposit(kit, a, damSerial, 6_000);
   const [dam, sire] = [await read(kit, damSerial), await read(kit, sireSerial)];
 
-  await page.goto(`${kit.base}#/breed`);
-  await page.getByRole("combobox", { name: /^Dam/ }).selectOption(String(damSerial));
-  await page.getByRole("combobox", { name: /^Sire/ }).selectOption(`own:${sireSerial}`);
+  await page.goto(`${kit.base}#/breed?hero=${damSerial}`);
+  await choice(page, "Sire choices", sireSerial).locator(".creature").waitFor(LONG);
+  await page.getByRole("button", { name: "Choose dam", exact: true }).click();
+  assert.equal(await choice(page, "Dam choices", damSerial).getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", { name: "Choose sire", exact: true }).click();
+  await choice(page, "Sire choices", sireSerial).click();
   assert.deepEqual(await preview(page), { generation: "1", kin: "No", fee: "5,000 sat", stud: "None", purse: "6,000 sat", after: "670 sat" });
   await kit.shot(page, "own-pair");
   let sheet = await confirmBreed(page, dam, sire);
@@ -111,7 +117,10 @@ const act: Act = async (kit) => {
   await waitFor(`the server to list ${label(studSerial)}`, async () => ((await fetch(new URL(`api/heroes/${studSerial}`, kit.base))).ok ? true : undefined));
   const stud = await read(kit, studSerial);
   const s = label(studSerial);
-  await b.page.goto(`${kit.base}#/breed`);
+  await b.page.goto(`${kit.base}#/breed?hero=${studSerial}&tab=stud`);
+  const studChoice = choice(b.page, "Choose a stud", studSerial);
+  await studChoice.locator(".creature").waitFor(LONG);
+  assert.equal(await studChoice.getAttribute("aria-pressed"), "true");
   await b.page.getByLabel("Stud fee in sats").fill("330");
   await b.page.getByRole("button", { name: `Offer ${s} as a stud` }).click();
   const offer = b.page.getByRole("dialog", { name: `Offer breeding with hero ${s}` });
@@ -132,13 +141,15 @@ const act: Act = async (kit) => {
     await page.goto(`${kit.base}#/breed`);
     await page.getByRole("alert").filter({ hasText: /^Could not read the stud offers \(HTTP 503\)\./ }).first().waitFor(LONG);
     for (const empty of ["No one else offers a stud right now.", "You offer no stud yet."]) assert.equal(await page.getByText(empty).count(), 0, "a failed read is not an empty board");
-    assert.equal(await page.getByRole("combobox", { name: /^Sire/ }).locator("option[disabled]").textContent(), "The stud board could not be read");
+    await page.getByRole("button", { name: "Choose sire", exact: true }).click();
+    await page.getByRole("group", { name: "Sire choices", exact: true })
+      .getByText("The stud board could not be read", { exact: true }).waitFor(SHORT);
     await kit.shot(page, "board-unread");
     await page.unroute("**/api/studs");
     await row.waitFor(LONG);
   });
   await row.getByRole("button", { name: "Use as sire" }).click();
-  await page.getByRole("combobox", { name: /^Dam/ }).selectOption(String(child.serial));
+  await choice(page, "Dam choices", child.serial).click();
   assert.deepEqual(await preview(page), { generation: "2", kin: "No", fee: "5,000 sat", stud: `330 sat to ${s}'s owner`, purse: "6,000 sat", after: "340 sat" });
   await kit.shot(page, "stud-pair");
   const before = await balance(b.page);

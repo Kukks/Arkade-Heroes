@@ -208,10 +208,9 @@ async function unlistedThenUnhatched() {
     await restoreIn(s, phrase);
     await s.goto(`${base}#/wallet`);
     await s.getByTestId("recoverable").waitFor(LONG);
-    await s.getByLabel("Arkade address").fill("not an address");
-    await s.getByLabel("Amount in sats").fill("1000");
+    await s.getByLabel("Destination", { exact: true }).fill("not an address");
     await s.getByRole("button", { name: "Send" }).click();
-    await text(s, "This is not an Arkade address.");
+    await text(s, "Enter an Arkade address, a hero handle, or a Lightning invoice.");
     await shot(s, "W-wallet-recoverable");
     // The SDK's periodic settle can meet the refused intent at any moment until the browser closes.
     await unload(fresh);
@@ -463,7 +462,6 @@ try {
     await text(b, renewRefused);
     await shot(b, "B-renewal-refused");
     await b.goto(`${base}#/hero/${mineA.serial}?panel=manage`);
-    await b.getByTestId("renew-by").waitFor(LONG);
     await text(b, renewRefused);
     await offPage(b);
     await shot(b, "B-hero-renewal-refused");

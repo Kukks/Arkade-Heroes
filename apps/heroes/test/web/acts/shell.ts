@@ -98,7 +98,9 @@ const act: Act = async (kit) => {
     if (route === `/hero/${serial}`) {
       await page.getByRole("link", { name: "Manage", exact: true }).click();
       await text(page, "A hero can be given once its session ends.");
-      await page.getByRole("link", { name: "Field", exact: true }).click();
+      const heroPlay = page.getByRole("navigation", { name: "Hero sections" }).getByRole("link", { name: "Play", exact: true });
+      await heroPlay.click();
+      assert.equal(await heroPlay.getAttribute("aria-current"), "page");
     }
     await kit.shot(page, name);
   }

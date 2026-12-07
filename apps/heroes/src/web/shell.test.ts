@@ -82,7 +82,7 @@ test("a roster card's next action, for each state a hero can be in", () => {
     ["an unknown session whose hero can die", session(OTHER, { sessionFlags: 1n }), NOW, "In a session", "wait"],
     ["a death match", session(DEATH, { sessionFlags: 1n }), NOW, "In a death match", "bad"],
     ["a session in a module the page does not know", session(OTHER), NOW, "In a session", "wait"],
-    ["a coin of unknown expiry", hero({}, { expiresAt: undefined }), NOW, "Renewal due", "wait"],
+    ["a coin of unknown expiry", hero({}, { expiresAt: undefined }), NOW, "Getting ready…", "wait"],
   ];
   for (const [what, h, now, text, tone] of cases) assert.deepEqual(nextAction(world, h, now), { text, tone }, what);
 
@@ -90,7 +90,7 @@ test("a roster card's next action, for each state a hero can be in", () => {
   assert.match(resting.text, /^Resting until \S/);
   assert.equal(resting.tone, "info");
   const due = hero({ fertileAt: BigInt(NOW + 600) }, { expiresAt: NOW + 600 });
-  assert.match(nextAction(world, due, NOW).text, /^Renew by \S/, "a renewal outranks a rest");
+  assert.deepEqual(nextAction(world, due, NOW), { text: "Getting ready…", tone: "wait" });
 });
 
 test("the session strip names the module and the round the session waits for", () => {

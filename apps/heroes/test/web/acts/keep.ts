@@ -10,10 +10,8 @@ import { log } from "../lib.ts";
 export const executor = process.env.HEROES_E2E_EXECUTOR;
 assert.ok(executor, "HEROES_E2E_EXECUTOR names the executor on the test operator");
 const delegationUrl = `${executor.replace(/\/+$/, "")}/v1/delegation`;
-const on = `Renewal while you are away: on, by ${new URL(executor).host}.`;
-
-async function confirmsConsent(page: Page, action: () => Promise<void>) {
-  const [response] = await Promise.all([
+async function confirmsConsent<T>(page: Page, action: () => Promise<T>) {
+  const [response, result] = await Promise.all([
     page.waitForResponse((response) => {
       const request = response.request();
       return response.url() === delegationUrl && request.method() === "POST" && request.postDataJSON().templateId === keepTemplateId;
@@ -23,7 +21,7 @@ async function confirmsConsent(page: Page, action: () => Promise<void>) {
   assert.ok(response.ok(), `The keep delegation returned HTTP ${response.status()}`);
   const { delegation } = await response.json() as { delegation: { id: number; status: string } };
   assert.equal(delegation.status, "active");
-  return delegation.id;
+  return { id: delegation.id, result };
 }
 
 const act: Act = async (kit) => {
@@ -31,29 +29,26 @@ const act: Act = async (kit) => {
   const a = await kit.player("A");
   const { page } = a;
   await kit.fund(a, 20_000);
-  const serial = await kit.summon(a);
-  await kit.hatched(serial);
+  const { id: initialId, result: serial } = await confirmsConsent(page, async () => {
+    const serial = await kit.summon(a);
+    await kit.hatched(serial);
+    return serial;
+  });
   const before = await heroBySerial(kit.world, serial);
   assert.ok(before);
 
   await page.goto(`${kit.base}#/hero/${serial}?panel=manage`);
-  const renewal = page.getByTestId("hero-renewal");
-  await renewal.filter({ hasText: "Renewal while you are away: off." }).waitFor(LONG);
-  const turnOn = page.getByRole("button", { name: "Turn on renewal while away", exact: true });
-  const initialId = await confirmsConsent(page, () => turnOn.click());
-  await renewal.filter({ hasText: on }).waitFor(LONG);
-  await kit.shot(page, "renewal-on");
-
   const n = label(serial);
   await page.getByRole("button", { name: `Withdraw all for ${n}`, exact: true }).click();
   const title = `Withdraw all for hero ${n}`;
   const withdraw = page.getByRole("dialog", { name: title }).getByRole("button", { name: title, exact: true });
-  const refreshedId = await confirmsConsent(page, () => withdraw.click());
-  await renewal.filter({ hasText: on }).filter({ hasText: "Consent renewed." }).waitFor(LONG);
+  const { id: refreshedId } = await confirmsConsent(page, () => withdraw.click());
   const after = await heroBySerial(kit.world, serial);
   assert.ok(after);
   assert.equal(after.state.epoch, (before.state.epoch as bigint) + 1n);
-  await kit.shot(page, "consent-renewed");
+  assert.equal(await page.getByRole("heading", { name: "Renewal", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Turn on renewal while away", exact: true }).count(), 0);
+  await kit.shot(page, "hero-management");
 
   const provider = new RestExecutorProvider(executor);
   const { delegation, coins } = await provider.getDelegation(kit.world.hero(serial).address);

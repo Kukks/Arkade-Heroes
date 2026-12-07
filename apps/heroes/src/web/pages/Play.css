@@ -16,6 +16,12 @@
 }
 .play-feature-copy { z-index: 1; }
 .play-feature-copy p, .roster-sanctuary p, .welcome-scene p { max-width: 32ch; color: #c1d3d5; margin: .9rem 0 1.25rem; }
+.play-feature-copy strong { color: var(--accent); }
+.play-feature.play-feature-compact { min-height: 12rem; padding: clamp(1rem, 3vw, 1.5rem); }
+.play-feature-compact h2 { font-size: clamp(2rem, 4vw, 3rem); }
+.play-feature-compact .play-feature-copy p { margin: .55rem 0 .85rem; }
+.play-feature-compact .play-feature-art { inset: 0; }
+.play-feature-compact .play-feature-art::before { mask-image: linear-gradient(90deg, transparent 12%, #000 65%); }
 .play-feature-art, .sanctuary-art, .welcome-art {
     position: absolute; inset: 0; z-index: -1; pointer-events: none; display: grid; align-items: center; justify-items: end;
 }

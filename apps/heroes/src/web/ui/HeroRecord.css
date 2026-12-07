@@ -12,7 +12,7 @@
 .record-head button { padding: .5rem .75rem; min-height: 2.75rem; white-space: nowrap; }
 
 .record-helix {
-    position: relative; isolation: isolate; overflow: hidden; height: clamp(7rem, 15vw, 10.1rem); margin-bottom: .72rem;
+    position: relative; isolation: isolate; overflow: hidden; height: clamp(7rem, 15vw, 10.1rem);
     background: linear-gradient(90deg, #16363d44, transparent 62%), #0b121c;
     border: 1px solid #284353; border-radius: var(--radius-sm);
 }
@@ -73,22 +73,27 @@
 @keyframes record-sweep { from { left: -12%; opacity: .8; } 88% { opacity: .8; } to { left: 100%; opacity: 0; } }
 @keyframes record-node-scan { 0% { opacity: .43; } 60% { scale: 1.4; } }
 
+.record-key {
+    display: flex; flex-wrap: wrap; gap: .22rem .9rem; margin: .45rem 0 .75rem; padding: 0;
+    list-style: none; color: var(--muted); font-size: .8rem;
+}
+.record-key b { margin-right: .18rem; color: var(--text); }
+.record-symbol::before { content: ""; display: inline-block; width: .43rem; height: .43rem; margin-right: .38rem; }
+.record-symbol[data-role="expressed"]::before { background: var(--allele, var(--r-common)); border-radius: 50%; }
+.record-symbol[data-role="carried"]::before { border: 1px solid var(--allele, var(--r-common)); }
+
 .record-pairs {
     display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .34rem;
     min-width: 0; margin: 0; padding: 0; border: 0;
 }
 .record-select {
-    display: grid; place-content: center; justify-items: center; gap: .15rem; min-height: 2.65rem; height: 100%; padding: .2rem .12rem;
+    display: grid; place-content: center; min-height: 2.65rem; height: 100%; padding: .2rem .12rem;
     border: 1px solid #263948; border-radius: 4px; background: #0c151f;
     font-weight: 600; font-size: .73rem; white-space: nowrap; cursor: pointer;
 }
 .record-pairs input:checked + .record-select { color: var(--accent); border-color: var(--accent); background: #172a33; }
 .record-pairs input:focus-visible + .record-select { outline: 2px solid var(--text); outline-offset: 2px; }
 .record-select:hover { border-color: var(--muted); }
-.record-colors { display: flex; gap: .25rem; }
-.record-colors::before, .record-colors::after { content: ""; width: .43rem; height: .43rem; }
-.record-colors::before { background: var(--expressed); border-radius: 50%; }
-.record-colors::after { border: 1px solid var(--carried); }
 .record-inspect { margin-top: .82rem; padding: .68rem .8rem; background: #14232e; border-left: 2px solid var(--accent); }
 .record-gene-readout { animation: record-readout .24s ease-out; }
 @keyframes record-readout { from { opacity: .66; translate: 0 2px; } }
@@ -98,14 +103,11 @@
 .record-alleles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: .55rem; }
 .record-allele { border-top: 1px solid color-mix(in srgb, var(--allele) 50%, #304459); padding-top: .3rem; }
 .record-allele dt { color: var(--muted); font-size: .77rem; }
-.record-allele dt::before { content: ""; display: inline-block; width: .43rem; height: .43rem; margin-right: .38rem; }
-.record-allele[data-role="expressed"] dt::before { background: var(--allele); border-radius: 50%; }
-.record-allele[data-role="carried"] dt::before { border: 1px solid var(--allele); }
 .record-allele dd { margin: 0; font-size: .84rem; }
 .record-allele b { color: var(--allele); }
 .record-allele dd span { color: var(--text); }
 .record-allele-name { color: var(--muted); }
-.record-inheritance, .record-scale { margin: .5rem 0 0; color: var(--muted); font-size: .78rem; }
+.record-scale { margin: .5rem 0 0; color: var(--muted); font-size: .78rem; }
 
 .record-bars { list-style: none; display: grid; gap: .55rem; padding: 0; margin: 0; }
 .record-bars li { color: #b7c8d8; }

@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { IndexedDbAssetSwapRepository, SwapPaymentFailedError, type Swap, type SwapClient } from "@arkade-os/swap";
-import { lightningClient, quoteLightning, receiveLightning, type LightningQuote, type PinnedSolver } from "../../world/lightning.ts";
+import { lightningClient, quoteLightning, receiveLightning, type PinnedSolver } from "../../world/lightning.ts";
 import type { Game } from "../game.ts";
-import { Copy, Outcome, PaySheet, useAction } from "../pages/WalletPage.tsx";
+import { Outcome, useAction } from "../pages/WalletPage.tsx";
+import { Copy } from "../pages/WalletReceive.tsx";
 import { plain } from "../plain.ts";
 import { sats, useGame } from "../state.ts";
 
@@ -15,7 +16,11 @@ function swapClient(game: Game, solver: PinnedSolver | undefined): SwapClient {
   return c;
 }
 
-function swapFailed(sentence: string, e: unknown): string {
+export function quoteWalletLightning(game: Game, solver: PinnedSolver | undefined, invoice: string) {
+  return quoteLightning(swapClient(game, solver), invoice);
+}
+
+export function swapFailed(sentence: string, e: unknown): string {
   const outcome = e instanceof SwapPaymentFailedError ? e.outcome : undefined;
   if (outcome === "needs_recovery") return `${sentence}. Recover the sats below.`;
   if (outcome === "refunding" || outcome === "refunded" || outcome === "cancelled") return `${sentence}. The sats come back to your wallet.`;
@@ -43,8 +48,8 @@ function ReceiveLightning({ client }: { client: SwapClient }) {
   };
 
   return (
-    <section className="card">
-      <h2 className="hud">Receive over Lightning</h2>
+    <div className="wallet-address">
+      <h3>Receive over Lightning</h3>
       <form className="form" onSubmit={onCreate}>
         <label className="field"><span>Sats to receive</span>
           <input className="wallet-input" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
@@ -59,52 +64,7 @@ function ReceiveLightning({ client }: { client: SwapClient }) {
         </>
       )}
       <Outcome {...state} />
-    </section>
-  );
-}
-
-function PayLightning({ client }: { client: SwapClient }) {
-  const game = useGame();
-  const [bolt11, setBolt11] = useState("");
-  const [quote, setQuote] = useState<LightningQuote | null>(null);
-  const [state, run, refuse, say] = useAction("Could not get the fee for this invoice");
-
-  const onCheck = (e: FormEvent) => {
-    e.preventDefault();
-    if (!/^ln/i.test(bolt11.trim())) return refuse("This is not a Lightning invoice.");
-    void run(async () => {
-      setQuote(await quoteLightning(client, bolt11));
-      return {};
-    });
-  };
-  const pay = async (q: LightningQuote) => {
-    const p = await q.accept();
-    setQuote(null);
-    setBolt11("");
-    say({ wait: `Paying ${sats(q.amount)}…` });
-    void p.settled.then(
-      () => { say({ ok: `Paid. ${sats(q.total)} left your wallet.` }); void game.refresh(); },
-      (err: unknown) => say({ error: swapFailed("The payment did not go through", err) }));
-  };
-
-  return (
-    <section className="card">
-      <h2 className="hud">Pay a Lightning invoice</h2>
-      <form className="form" onSubmit={onCheck}>
-        <label className="field"><span>Lightning invoice</span>
-          <textarea className="wallet-input" rows={3} autoComplete="off" spellCheck={false} value={bolt11} onChange={(e) => setBolt11(e.target.value)} />
-        </label>
-        <div className="btn-row"><button type="submit" className="btn" disabled={state.busy || !bolt11.trim()}>{state.busy ? "Getting the fee…" : "Check invoice"}</button></div>
-      </form>
-      <Outcome {...state} />
-      {quote && (
-        <PaySheet title={`Pay ${sats(quote.amount)} over Lightning`} action={`Pay ${sats(quote.total)}`} doing="Paying…" failed="The invoice was not paid"
-          lines={[`${sats(quote.amount)} + fee ${sats(quote.fee)} = ${sats(quote.total)} leaves your wallet.`, "Once paid, you cannot undo it."]}
-          onConfirm={() => pay(quote)} onCancel={() => setQuote(null)}>
-          {quote.solver && <p className="muted">Quote from {quote.solver}.</p>}
-        </PaySheet>
-      )}
-    </section>
+    </div>
   );
 }
 
@@ -136,13 +96,10 @@ function SwapsToRecover({ client }: { client: SwapClient }) {
   );
 }
 
-export default function Lightning({ solver }: { solver: PinnedSolver | undefined }) {
-  const client = swapClient(useGame(), solver);
-  return (
-    <>
-      <ReceiveLightning client={client} />
-      <PayLightning client={client} />
-      <SwapsToRecover client={client} />
-    </>
-  );
+export function LightningInvoiceReceive({ solver }: { solver: PinnedSolver | undefined }) {
+  return <ReceiveLightning client={swapClient(useGame(), solver)} />;
+}
+
+export default function LightningRecovery({ solver }: { solver: PinnedSolver | undefined }) {
+  return <SwapsToRecover client={swapClient(useGame(), solver)} />;
 }

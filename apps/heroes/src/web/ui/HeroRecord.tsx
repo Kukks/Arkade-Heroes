@@ -47,8 +47,8 @@ function alleleName(locus: number, allele: number) {
 function Allele({ label, allele, locus }: { label: string; allele: number; locus: number }) {
   const name = alleleName(locus, allele);
   return (
-    <div className="record-allele" data-role={label.toLowerCase()} style={{ "--allele": tierColor(allele) } as CSSProperties}>
-      <dt>{label}</dt>
+    <div className="record-allele" style={{ "--allele": tierColor(allele) } as CSSProperties}>
+      <dt className="record-symbol" data-role={label.toLowerCase()}>{label}</dt>
       <dd><b>{tier(allele)}</b> <span>Variant {variantOf(allele)}</span></dd>
       {name && <dd className="record-allele-name">{name}</dd>}
     </div>
@@ -99,17 +99,17 @@ export function HeroRecord({ genome, fighter, level, rarity }: { genome: Uint8Ar
           <span className="record-beam" />
         </div>
 
+        <ul className="record-key" aria-label="Genome symbols">
+          <li className="record-symbol" data-role="expressed"><b>Expressed</b> <span>Used by this hero</span></li>
+          <li className="record-symbol" data-role="carried"><b>Carried</b> <span>Can pass to offspring</span></li>
+        </ul>
+
         <fieldset className="record-pairs">
           <legend className="sr-only">Gene pairs</legend>
-          {pairs.map(({ name, locus, active, carried }) => (
+          {pairs.map(({ name, locus }) => (
             <label key={locus}>
               <input className="sr-only" type="radio" name={group} checked={selected === locus} onChange={() => setSelected(locus)} />
-              <span className="record-select">
-                {name}
-                <span className="record-colors" aria-hidden="true" style={{
-                  "--expressed": tierColor(active), "--carried": tierColor(carried),
-                } as CSSProperties} />
-              </span>
+              <span className="record-select">{name}</span>
             </label>
           ))}
         </fieldset>
@@ -127,7 +127,6 @@ export function HeroRecord({ genome, fighter, level, rarity }: { genome: Uint8Ar
             </dl>
           </div>
         </div>
-        <p className="record-inheritance">Carried variants can pass to offspring.</p>
       </section>
 
       <section className="record-combat" aria-labelledby={`${group}-combat`}>

@@ -1,0 +1,145 @@
+.family-tree {
+    --family-dam: color-mix(in srgb, var(--accent) 56%, var(--line));
+    --family-sire: color-mix(in srgb, var(--accent-2) 53%, var(--line));
+    width: min(100%, 55rem);
+    margin-inline: auto;
+}
+.family-nav { display: flex; flex-wrap: wrap; gap: .45rem 1rem; }
+.family-nav a { display: inline-flex; align-items: center; min-height: 44px; margin: 0; color: var(--muted); font-size: .86rem; }
+.family-nav a:hover { color: var(--text); }
+.family-heading { margin: .35rem 0 1.15rem; }
+.family-heading h1 { margin: 0; font-size: clamp(1.9rem, 5vw, 2.8rem); line-height: 1.05; }
+.family-heading p { margin: .4rem 0 0; color: var(--muted); }
+
+.family-chart {
+    --family-hop: 1.75rem;
+    --family-gap: 1.15rem;
+    position: relative; isolation: isolate;
+    padding: clamp(.85rem, 3vw, 1.65rem);
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background:
+        radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--accent) 12%, transparent), transparent 58%),
+        repeating-linear-gradient(90deg, transparent 0 2.95rem, var(--line-soft) 2.95rem 3rem),
+        repeating-linear-gradient(0deg, transparent 0 2.95rem, var(--line-soft) 2.95rem 3rem),
+        var(--bg-2);
+}
+.family-root { --family-branch-color: var(--accent); width: min(100%, 14.5rem); margin-inline: auto; }
+.family-node {
+    position: relative; z-index: 1;
+    display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+    gap: .5rem; align-items: center; width: 100%; min-height: 4.5rem;
+    padding: .5rem .65rem;
+    border: 1px solid color-mix(in srgb, var(--family-branch-color, var(--accent)) 68%, var(--line));
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    background:
+        radial-gradient(ellipse at 24% 58%, color-mix(in srgb, var(--family-branch-color, var(--accent)) 18%, transparent), transparent 67%),
+        linear-gradient(165deg, var(--surface), var(--bg-2));
+    box-shadow: var(--shadow);
+}
+.family-root .family-node { min-height: 6rem; padding: .65rem .85rem; }
+a.family-node { transition: border-color .16s ease, box-shadow .16s ease; }
+a.family-node::after {
+    content: ""; position: absolute; top: .55rem; right: .6rem; width: .32rem; height: .32rem;
+    border-top: 1px solid var(--muted); border-right: 1px solid var(--muted); transform: rotate(45deg);
+}
+a.family-node:hover, a.family-node:focus-visible {
+    text-decoration: none; border-color: var(--family-branch-color, var(--accent));
+    box-shadow: 0 0 1rem color-mix(in srgb, var(--family-branch-color, var(--accent)) 34%, transparent);
+}
+.family-portrait { display: grid; place-items: center; width: min(100%, 3.9rem); aspect-ratio: 1; margin-inline: auto; }
+.family-root .family-portrait { width: min(100%, 5rem); }
+.family-portrait .creature { width: 100%; animation: family-appear .24s ease-out both; }
+.family-portrait .egg-sprite { width: 100%; }
+.family-unknown { color: var(--muted); font: 1.15rem var(--font-hud); }
+.family-node-copy { display: grid; justify-items: start; gap: .16rem; }
+.family-relation { color: color-mix(in srgb, var(--family-branch-color, var(--accent)) 70%, var(--text)); font: 600 .68rem var(--font-hud); }
+.family-serial { font: 700 clamp(.85rem, 2vw, 1.05rem) var(--font-hud); overflow-wrap: anywhere; }
+.family-state { color: var(--muted); overflow-wrap: anywhere; font-size: .76rem; line-height: 1.24; }
+.family-empty {
+    display: grid; place-content: center; justify-items: center; gap: .25rem;
+    min-height: 4.5rem; padding: .45rem;
+    border: 1px dashed var(--line); border-radius: var(--radius-sm); text-align: center;
+    background: var(--bg-2);
+}
+@keyframes family-appear {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.family-pair {
+    --connector: linear-gradient(90deg, var(--family-dam), var(--family-sire));
+    position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--family-gap);
+    margin: 0; padding: var(--family-hop) 0 0; list-style: none;
+}
+.family-pair::before, .family-pair::after, .family-branch::before {
+    content: ""; position: absolute; pointer-events: none;
+}
+.family-pair::before {
+    top: 0; left: 50%; width: 1px; height: calc(var(--family-hop) / 2);
+    background: var(--family-branch-color, var(--accent));
+}
+.family-pair::after {
+    top: calc(var(--family-hop) / 2); inset-inline: calc((100% - var(--family-gap)) / 4);
+    height: 1px; background: var(--connector);
+}
+.family-branch { min-width: 0; position: relative; }
+.family-branch--dam { --family-branch-color: var(--family-dam); }
+.family-branch--sire { --family-branch-color: var(--family-sire); }
+.family-branch::before {
+    top: calc(var(--family-hop) / -2); left: 50%; width: 1px; height: calc(var(--family-hop) / 2);
+    background: var(--family-branch-color);
+}
+.family-branch > .family-node { max-width: 14.5rem; margin-inline: auto; }
+.family-grandparents .family-node { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .2rem; }
+.family-grandparents .family-node-copy { justify-items: center; text-align: center; }
+.family-grandparents .family-portrait { width: min(100%, 2.95rem); }
+.family-grandparents .family-state { min-height: 2lh; }
+
+.family-note, .family-retry { text-align: center; margin: .85rem 0 0; color: var(--muted); font-size: .9rem; }
+.family-retry { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .7rem; }
+.family-retry .btn { min-height: 44px; }
+.family-offspring { margin-block: 1.45rem 0; }
+.family-offspring h2 { margin: 0 0 .55rem; }
+.family-offspring ul {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .6rem;
+    margin: 0; padding: 0; list-style: none;
+}
+.family-offspring li { max-width: 14.5rem; }
+
+@media (max-width: 570px) {
+    .family-chart { --family-hop: 1.45rem; --family-gap: .55rem; }
+    .family-node { grid-template-columns: minmax(0, 1fr); gap: .3rem; padding-inline: .35rem; }
+    .family-root .family-node { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr); }
+    .family-node-copy { justify-items: center; text-align: center; }
+    .family-grandparents {
+        --family-rail: .85rem;
+        --family-rail-color: var(--family-branch-color);
+        grid-template-columns: minmax(0, 1fr);
+        padding: .55rem 0 0 var(--family-rail);
+    }
+    .family-grandparents::before {
+        left: .25rem; height: .55rem;
+    }
+    .family-grandparents::after { display: none; }
+    .family-grandparents .family-branch::before {
+        top: 50%; left: calc(.25rem - var(--family-rail));
+        width: calc(var(--family-rail) - .25rem); height: 1px;
+    }
+    .family-grandparents .family-branch::after {
+        content: ""; position: absolute; pointer-events: none;
+        top: 0; left: calc(.25rem - var(--family-rail)); bottom: calc(-1 * var(--family-gap));
+        width: 1px; background: var(--family-rail-color);
+    }
+    .family-grandparents .family-branch:last-child::after { bottom: 50%; }
+    .family-grandparents .family-node {
+        grid-template-columns: minmax(0, .6fr) minmax(0, 1fr); gap: .22rem;
+    }
+    .family-grandparents .family-node-copy { justify-items: start; text-align: left; }
+    .family-grandparents .family-state { min-height: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .family-portrait .creature { animation: none; }
+    a.family-node { transition: none; }
+}

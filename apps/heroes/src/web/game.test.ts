@@ -213,8 +213,10 @@ test("an egg that cannot hatch says so in the page's words until the hatch goes 
 const START = 1_900_000_000_000;
 const due = (n: bigint) => egg(serialOf(0n, n), roundAt(START / 1000 + 86_400, EVMNET), START / 1000 + 600);
 
-test("an enabled hero renews its consent after a bump or a return to the wallet", async (t) => {
+test("owned idle heroes register in the background and refresh consent on a bump or return", async (t) => {
   const stored = new Map<string, string>();
+  const logged = t.mock.method(console, "info", () => {});
+  let rejectNext = false;
   t.mock.method(globalThis, "fetch", async (input: string | URL, init?: RequestInit) => {
     const url = new URL(input);
     if (url.pathname === "/v1/info") return json({
@@ -224,11 +226,16 @@ test("an enabled hero renews its consent after a bump or a return to the wallet"
     if (url.pathname === "/v1/delegation") {
       const request = JSON.parse(String(init?.body)) as { expiresAt: number };
       deadlines.push(request.expiresAt);
+      if (rejectNext) {
+        rejectNext = false;
+        return json({}, 503);
+      }
       return json({ delegation: { ...request, id: deadlines.length, status: "active", inputs: [] } });
     }
     return json({ vtxos: [] });
   });
-  t.mock.method(Date, "now", () => START);
+  let clock = START;
+  t.mock.method(Date, "now", () => clock);
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: (key: string) => stored.get(key) ?? null,
@@ -245,49 +252,70 @@ test("an enabled hero renews its consent after a bump or a return to the wallet"
     wallet: { getBalance: async () => ({ available: 0, recoverable: 0 }) }, key: KEY, program: PROGRAM,
     sign: async (digest: Uint8Array) => { signed.push(digest); return new Uint8Array(64); },
   } as unknown as Player;
-  const open = () => new Game(keepWorld, player, {} as never, Promise.resolve(false), UNCHECKED, false, { url: "http://executor.test" });
+  const open = (unaudited = false) => new Game(keepWorld, player, {} as never, Promise.resolve(false), UNCHECKED, unaudited, { url: "http://executor.test" });
   const h: Hero = { ...egg(serialOf(0n, 8n), DRAND.round), state: { ...eggState(serialOf(0n, 8n), 0n), mode: Mode.IDLE } };
   const evolved = (epoch: bigint, seq: bigint): Hero => ({ ...h, state: { ...h.state, epoch, seq } });
-  const expectConsent = async (g: Game, live: Hero, expected: number, renewed: boolean) => {
-    for (let i = 0; i < 100 && g.heroRenewal(live)?.state === "pending"; i++) await sleep(10);
-    const status = g.heroRenewal(live);
-    assert.ok(status?.state === "on");
-    assert.equal(status.renewed, renewed);
+  const waitFor = async (ready: () => boolean) => {
+    for (let i = 0; i < 100 && !ready(); i++) await sleep(10);
+    assert.ok(ready());
+  };
+  const expectConsent = async (live: Hero, expected: number) => {
+    const savedEpoch = () => {
+      const record = [...stored].find(([key]) => key.endsWith(`.${live.serial}`))?.[1];
+      return record ? (JSON.parse(record) as { consent: { epoch: number } }).consent.epoch : undefined;
+    };
+    await waitFor(() => savedEpoch() === Number(live.state.epoch));
     assert.equal(signed.length, expected);
     assert.deepEqual(signed.at(-1), keepDigest({
       worldId: world.worldId, serial: live.serial, epoch: live.state.epoch as bigint, notAfter: BigInt(deadlines.at(-1)!),
     }));
   };
 
-  let g = open();
-  roster(g, [h]);
-  await g.refresh();
-  assert.equal(new Game(keepWorld, player, {} as never, Promise.resolve(false)).heroRenewal(h), undefined);
-  assert.equal(g.heroRenewal(h)?.state, "off");
+  const unaudited = open(true);
+  roster(unaudited, [h]);
+  await unaudited.refresh();
+  await sleep(10);
   assert.equal(signed.length, 0);
-  await g.enableHeroRenewal(h.serial);
-  await expectConsent(g, h, 1, false);
+
+  let g = open();
+  const incubating = egg(h.serial + 1n, DRAND.round);
+  const visitor = { ...h, serial: h.serial + 2n, sheet: { ...h.sheet, ownerKey: new Uint8Array(32).fill(7) } };
+  roster(g, [h, incubating, visitor]);
+  await g.refresh();
+  await expectConsent(h, 1);
 
   const practiced = evolved(0n, 1n);
   roster(g, [practiced]);
   await g.refresh();
-  await expectConsent(g, practiced, 1, false);
+  await sleep(10);
+  await expectConsent(practiced, 1);
 
   const bumped = evolved(1n, 2n);
+  rejectNext = true;
   roster(g, [bumped]);
   await g.refresh();
-  assert.equal(g.heroRenewal(bumped)?.state, "pending");
-  await expectConsent(g, bumped, 2, true);
+  await waitFor(() => logged.mock.calls.some(({ arguments: args }) => args[0] === "The executor did not take this consent"));
+  assert.equal(deadlines.length, 2);
+  clock += 29_000;
+  await g.refresh();
+  await sleep(10);
+  assert.equal(deadlines.length, 2);
+  clock += 1_000;
+  await g.refresh();
+  await expectConsent(bumped, 3);
 
   roster(g, []);
   await g.refresh();
   const returned = evolved(3n, 4n);
-  const fresh = { ...returned, serial: returned.serial + 1n };
   g = open();
-  roster(g, [returned, fresh]);
+  roster(g, [returned]);
   await g.refresh();
-  await expectConsent(g, returned, 3, true);
-  assert.equal(g.heroRenewal(fresh)?.state, "off");
+  await expectConsent(returned, 4);
+
+  const hatched = { ...incubating, state: { ...incubating.state, mode: Mode.IDLE } };
+  roster(g, [returned, hatched]);
+  await g.refresh();
+  await expectConsent(hatched, 5);
 });
 
 test("a renewal that fails is shown on the hero and retried after 30 s, doubling to at most 10 minutes", async (t) => {

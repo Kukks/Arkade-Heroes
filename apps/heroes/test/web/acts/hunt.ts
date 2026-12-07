@@ -35,6 +35,12 @@ const act: Act = async (kit) => {
   assert.equal(await loot.textContent(), "330 sat and 3 TROPHY", "a depth-0 win's loot");
   const shallow = (await odds.textContent()) ?? "";
   assert.match(shallow, /^\d{1,3}%$/, "the win chance from local fights");
+  const ember = page.getByRole("radio", { name: "Ember", exact: true });
+  assert.ok(await ember.isChecked(), "the hunt defaults to Ember");
+  await page.getByRole("radio", { name: "Gale", exact: true }).click();
+  await page.getByRole("heading", { name: "Gale Wilds" }).waitFor(SHORT);
+  await ember.click();
+  await page.getByText("10 energy for +100 XP", { exact: true }).waitFor(SHORT);
   const depth = page.getByRole("slider", { name: /^Depth/ });
   await depth.fill("32");
   await loot.filter({ hasText: /^330 sat and 35 TROPHY$/ }).waitFor(SHORT);
@@ -69,6 +75,7 @@ const act: Act = async (kit) => {
 
   const live = await heroBySerial(kit.world, serial);
   assert.ok(live && live.state.mode === Mode.SESSION, "the hero is hunting on the ledger");
+  assert.equal(live.state.xp, 100n, "hunts award XP before the outcome");
   const hunter = await readHunter(kit.world, live.coin);
   assert.deepEqual([...hunter.terms.subarray(0, 2)], [0, 0], "the Ember zone at depth 0");
   const start = Number(hunter.state.sessionStart), deadline = Number(hunter.state.sessionExpiry);
@@ -91,11 +98,13 @@ const act: Act = async (kit) => {
   await kit.shot(page, "fight");
 
   const result = page.getByTestId("hunt-result");
-  const said = expected.won ? `Won. 330 sat and ${expected.reward} TROPHY went to your wallet.` : "Lost. 10 energy spent, nothing else.";
+  const payout = expected.won ? `Won. 330 sat and ${expected.reward} TROPHY went to your wallet.` : "Lost. Loot requires a win.";
+  const said = `${payout} You earned 100 XP on entry.`;
   await result.waitFor({ timeout: Math.max(LONG.timeout, (deadline + 60) * 1000 - Date.now()) });
   assert.equal(await result.textContent(), said);
   const settled = await heroBySerial(kit.world, serial);
   assert.ok(settled?.state.mode === Mode.IDLE && settled.roll, "the hero is idle again, with the outcome roll");
+  assert.equal(settled.state.xp, live.state.xp, "settlement preserves XP from entering the hunt");
   assert.equal(hex.encode(settled.roll.data as Uint8Array), hex.encode(expected.outcome.data as Uint8Array), "the ledger holds the outcome drand decides");
   assert.equal(await page.getByTestId("energy").textContent(), "90 of 100");
   await page.getByTestId("verdict").filter({ hasText: /^Verified: drand round \d+ decided this hunt/ }).waitFor(LONG);

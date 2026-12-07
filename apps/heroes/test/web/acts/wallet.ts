@@ -56,13 +56,16 @@ const act: Act = async (kit) => {
   await page.goto(`${kit.base}#/wallet`);
   await text(page, "No assets yet.");
   assert.equal(await page.getByRole("heading", { name: "Receive over Lightning" }).count(), 0, "no solver is pinned, so Lightning is hidden");
-  const address = (await page.getByTestId("address").filter({ hasText: /^tark1/ }).textContent(LONG))!;
   await page.getByRole("alert").filter({ hasText: "Could not get your Lightning address" }).waitFor(LONG);
   await page.getByRole("heading", { name: "Send sats" }).waitFor(LONG);
   await kit.shot(page, "a-wallet-retry");
+  await page.getByRole("button", { name: "Arkade", exact: true }).click();
+  const address = (await page.getByTestId("address").filter({ hasText: /^tark1/ }).textContent(LONG))!;
+  await page.getByRole("button", { name: "Lightning", exact: true }).click();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   const receive = page.getByTestId("receive-address");
   const assigned = (await receive.filter({ hasText: /@/ }).textContent(LONG))!;
+  assert.equal(await page.getByTestId("address").count(), 0, "only the selected receive address is shown");
   assert.ok(assigned.endsWith(`@${ln.lnurl.domain}`));
   assert.equal(claims, 1, "A claims one assigned address");
   const heroCode = await page.getByTestId("hero-code").textContent();
@@ -97,7 +100,7 @@ const act: Act = async (kit) => {
   await kit.fund(b, 30_000);
   const start = await balance(page);
   const send = async (pin: string) => {
-    await b.page.getByLabel("Arkade address or handle").fill(handle);
+    await b.page.getByLabel("Destination", { exact: true }).fill(handle);
     await b.page.getByLabel("Amount in sats").fill("1000");
     await b.page.getByRole("button", { name: "Send", exact: true }).click();
     const sheet = b.page.getByRole("dialog", { name: `Send 1,000 sat to ${handle}` });

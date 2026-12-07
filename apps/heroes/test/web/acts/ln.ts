@@ -28,8 +28,9 @@ const act: Act = async (kit) => {
 
   // Paying first gives the second node the outbound sats to pay A back, so repeated runs do not drain it.
   const bill = await makeInvoice(3_000, `heroes-ln-act-${Date.now()}`);
-  await page.getByLabel("Lightning invoice").fill(bill.payment_request);
-  await page.getByRole("button", { name: "Check invoice" }).click();
+  await page.getByLabel("Destination", { exact: true }).fill(`lightning:${bill.payment_request}`);
+  assert.equal(await page.getByLabel("Amount in sats").count(), 0, "the invoice carries its amount");
+  await page.getByRole("button", { name: "Review payment" }).click();
   const sheet = page.getByRole("dialog", { name: "Pay 3,000 sat over Lightning" });
   const terms = sheet.getByText(/^3,000 sat \+ fee ([\d,]+) sat = ([\d,]+) sat leaves your wallet\.$/);
   await terms.waitFor(LONG);
@@ -46,6 +47,9 @@ const act: Act = async (kit) => {
   await waitFor(`A's balance to fall by ${total}`, async () => ((await balance(page)) === before - num(total!) ? true : undefined));
 
   const start = await balance(page);
+  await page.getByRole("button", { name: "Lightning", exact: true }).click();
+  const invoiceSwitch = page.getByRole("button", { name: "Create an invoice", exact: true });
+  if (await invoiceSwitch.isVisible()) await invoiceSwitch.click();
   await page.getByLabel("Sats to receive").fill("2000");
   await page.getByRole("button", { name: "Create invoice" }).click();
   const waiting = page.getByText(/^Waiting for the payment\. The payer pays ([\d,]+) sat: 2,000 sat for you and a fee of ([\d,]+) sat\.$/);

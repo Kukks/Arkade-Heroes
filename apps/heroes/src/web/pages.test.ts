@@ -19,32 +19,6 @@ const { burialPaid, leftTheWorld } = await import("./pages/Grave.tsx");
 const { DEATH_MATCH_WHAT } = await import("./pages/Play.tsx");
 const { listedUntil } = await import("./panels/DuelSession.tsx");
 const { SignSheet } = await import("./ui/SignSheet.tsx");
-const { HeroRenewalLine } = await import("./pages/HeroPage.tsx");
-
-test("hero renewal off offers the owner a way to turn it on", () => {
-  const html = renderToStaticMarkup(createElement(HeroRenewalLine, {
-    renewal: { state: "off" }, onEnable: () => {},
-  }));
-  assert.match(html, /data-testid="hero-renewal"[^>]*>[^\n]*Renewal while you are away: off\./);
-  assert.match(html, /<button[^>]*>Turn on renewal while away<\/button>/);
-});
-
-test("hero renewal on names the executor that accepted the consent", () => {
-  const html = renderToStaticMarkup(createElement(HeroRenewalLine, {
-    renewal: { state: "on", host: "executor.test", expiresAt: 1_900_000_000, renewed: true },
-  }));
-  assert.match(html, /Renewal while you are away: on, by executor\.test\./);
-  assert.match(html, /Consent renewed\./);
-  assert.doesNotMatch(html, /<button/);
-});
-
-test("hero renewal unavailable reports the executor problem", () => {
-  const html = renderToStaticMarkup(createElement(HeroRenewalLine, {
-    renewal: { state: "unavailable", reason: "The executor did not take this consent" },
-  }));
-  assert.match(html, /Renewal while you are away: unavailable\. The executor did not take this consent\./);
-  assert.doesNotMatch(html, /<button/);
-});
 
 test("the cap-4 duel sign sheet shows its version id and rule in the facts", () => {
   const first = orderEntry(world, world.duel.pkScript.slice(2))!;
