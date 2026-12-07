@@ -45,8 +45,8 @@
 .hero-breeding p { margin: 0; font-size: .85rem; }
 .hero-breeding-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .hero-breeding-actions .btn { min-height: 44px; }
-.hero-training-link { margin-top: .9rem; }
-.hero-training-link a { color: var(--muted); text-decoration: underline; text-underline-offset: .2em; }
+.hero-play-link { margin-top: .9rem; }
+.hero-play-link a { color: var(--muted); text-decoration: underline; text-underline-offset: .2em; }
 .hero-family-link { display: flex; justify-content: flex-end; }
 .hero-section .page-disclosure .proof { padding-inline: 0; border: 0; box-shadow: none; background: none; }
 

@@ -11,6 +11,7 @@ import { Game } from "./game.ts";
 import { Arena } from "./pages/Arena.tsx";
 import { ArenaDeath } from "./pages/ArenaDeath.tsx";
 import { Breed } from "./pages/Breed.tsx";
+import { CompareHeroes } from "./pages/CompareHeroes.tsx";
 import { FamilyTree, PublicFamilyTree } from "./pages/FamilyTree.tsx";
 import { Fight } from "./pages/Fight.tsx";
 import { Forge } from "./pages/Forge.tsx";
@@ -33,7 +34,7 @@ import { destinationOf, normalPhrase, openPlayer, pinnedExecutor, pinnedWorld, s
 import "./app.css";
 
 const NAV = [["/", "Roster"], ["/play", "Play"], ["/wallet", "Wallet"]] as const;
-const PLAYING = /^\/(play|summon|hunt|arena|breed|family|graveyard|grave|fight|forge|market)(\/|$)/;
+const PLAYING = /^\/(play|summon|hunt|arena|breed|compare|family|graveyard|grave|fight|forge|market)(\/|$)/;
 
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
@@ -147,6 +148,9 @@ export function App() {
   const path = at < 0 ? route : route.slice(0, at);
   const query = new URLSearchParams(at < 0 ? "" : route.slice(at + 1));
   const hero = /^\/hero\/(\d+)$/.exec(path), family = /^\/family\/([1-9]\d*)$/.exec(path);
+  const compare = /^\/compare\/([1-9]\d*)$/.exec(path);
+  const withHero = compare ? query.get("with") : null;
+  const opponent = withHero && /^[1-9]\d*$/.test(withHero) ? BigInt(withHero) : undefined;
   const familySerial = family ? BigInt(family[1]!) : 0n;
   const from = query.get("from");
   const origin = from && /^[1-9]\d*$/.test(from) ? BigInt(from) : familySerial;
@@ -171,7 +175,8 @@ export function App() {
 
   const world = boot_.phase === "ready" ? boot_.world : null;
   const opened = audited?.world === world ? audited : null;
-  const auditNeeded = Boolean(phrase || (!hero && !family));
+  const reading = hero || family || compare;
+  const auditNeeded = Boolean(phrase || !reading);
   useEffect(() => {
     if (!world || !auditNeeded || opened) return;
     let active = true;
@@ -202,12 +207,15 @@ export function App() {
   // Reloaded, not re-audited: the session this page holds was opened for a world that failed its audit, and keeps that world's refusals.
   const unaudited = opened?.why === undefined ? undefined : <Failure what={AUDIT_FAILED} why={opened.why} retry={() => location.reload()} />;
   const browsing = !(game instanceof Game) || unaudited !== undefined;
+  const comparisonGame = compare && game instanceof Game && game.world === world && !unaudited ? game : undefined;
+  const comparisonHeroes = useSyncExternalStore(comparisonGame?.subscribe ?? idle, () => comparisonGame?.snapshot.heroes);
 
   let page;
   if (route === "/gallery") page = <Gallery />;
   else if (/^\/fight(\?|$)/.test(route)) page = <Fight key={route} route={route} />;
   else if (boot_.phase === "loading") page = <p className="status-line"><span className="dot wait" />Opening the world…</p>;
   else if (boot_.phase === "failed") page = <Failure what={boot_.what} why={boot_.why} retry={boot_.final ? undefined : retry} />;
+  else if (compare) page = <CompareHeroes key={compare[1]} world={boot_.world} serial={BigInt(compare[1]!)} opponent={opponent} heroes={comparisonHeroes} />;
   else if (browsing && hero) page = <PublicHero key={hero[1]} world={boot_.world} serial={BigInt(hero[1]!)} />;
   else if (browsing && family) page = <PublicFamilyTree world={boot_.world} serial={familySerial} origin={origin} />;
   else if (!opened) page = <p className="status-line"><span className="dot wait" />Checking the world…</p>;
@@ -244,7 +252,7 @@ export function App() {
             ))}
           </nav>
         )}
-        {!(game instanceof Game) && (hero || family) && (
+        {!(game instanceof Game) && reading && (
           <nav className="nav" aria-label="Main"><a href="#/">Play</a></nav>
         )}
         <span className="spacer" />

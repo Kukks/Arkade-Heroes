@@ -6,13 +6,3 @@
     padding: .55rem .75rem; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--bg);
 }
 .bag-funds li b { margin-right: auto; }
-.training-meter { position: relative; height: .58rem; background: var(--line); margin: 0 0 1rem; border-radius: 2px; overflow: hidden; }
-.training-meter::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--available); background: var(--gold); }
-.training-meter span { position: absolute; inset: 0 auto 0 0; width: var(--remaining); background: var(--accent); transition: width .22s ease-out; }
-.training-change { display: flex; flex-wrap: wrap; gap: .35rem 1rem; }
-.training-change p { margin: 0; }
-.training-change span { color: var(--muted); }
-.training-slider { display: grid; gap: .15rem; }
-.training-slider div { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
-.training-slider input { margin-inline: 0; width: 100%; min-height: 2rem; accent-color: var(--accent); }
-@media (prefers-reduced-motion: reduce) { .training-meter span { transition: none; } }

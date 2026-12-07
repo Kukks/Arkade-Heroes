@@ -76,7 +76,10 @@ export function RecordPanel({ hero, world }: { hero: Hero; world: World }) {
   const level = levelOf(hero.state.xp as bigint);
   return (
     <>
-      <p className="hero-family-link"><a className="btn ghost" href={`#/family/${hero.serial}`}>View family tree</a></p>
+      <p className="hero-family-link btn-row">
+        <a className="btn ghost" href={`#/family/${hero.serial}`}>View family tree</a>
+        <a className="btn ghost" href={`#/compare/${hero.serial}`}>Compare heroes</a>
+      </p>
       <HeroRecord genome={genome} fighter={block(genome, level)} level={level} rarity={rarity(genome).score} />
       <History hero={hero} world={world} />
       {hero.sheet.generation === 0n && <details className="page-disclosure"><summary>Birth proof</summary><Proof hero={hero} /></details>}

@@ -14,7 +14,6 @@ import { HuntSession } from "../panels/HuntSession.tsx";
 import { Purse } from "../panels/Purse.tsx";
 import { Retire } from "../panels/Retire.tsx";
 import { Revoke } from "../panels/Revoke.tsx";
-import { Train } from "../panels/Train.tsx";
 import { useGame, useNow, useSnapshot } from "../state.ts";
 import { EggSprite, HatchPortrait } from "../ui/Incubation.tsx";
 import { Problem, serialLabel, tierName } from "../ui/HeroCard.tsx";
@@ -36,7 +35,6 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
   const found = hero !== undefined;
   const egg = found && isEgg(hero);
   const tab = panel === "close-listing" ? "manage" : PANELS.find(([id]) => id === panel)?.[0] ?? "play";
-  const training = panel === "training";
   const practice = panel === "practice";
 
   useEffect(() => {
@@ -105,7 +103,7 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
       </nav>
       {tab === "play" && <div className="hero-section">
         {session && !session.module && <p className="status-line" role="status">In a session. This page does not know its rules.</p>}
-        {!training && !practice && !session && (
+        {!practice && !session && (
           <div className="play-floor hero-play-floor">
             <HuntFeature hero={hero} energy={energy} compact />
             <nav className="play-arena hero-activities" aria-label="More activities">
@@ -115,13 +113,10 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
           </div>
         )}
         {practice && <PracticeCard genome={genome} xp={xp} />}
-        {training && <Train hero={hero} />}
-        {!training && <>
-          {(!session || session.module === "hunt") && <HuntSession hero={hero} />}
-          {(!session || session.module === "duel") && <DuelSession hero={hero} />}
-          {(!session || session.module === "deathMatch") && <DeathSession hero={hero} />}
-        </>}
-        {!training && !practice && (
+        {(!session || session.module === "hunt") && <HuntSession hero={hero} />}
+        {(!session || session.module === "duel") && <DuelSession hero={hero} />}
+        {(!session || session.module === "deathMatch") && <DeathSession hero={hero} />}
+        {!practice && (
           <section className="hero-breeding" aria-labelledby="hero-breeding-title">
             <div>
               <h2 id="hero-breeding-title">Breeding</h2>
@@ -142,11 +137,7 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
             )}
           </section>
         )}
-        {(training || practice || !session) && (
-          <p className="hero-training-link">
-            <a href={href(training || practice ? "play" : "training")}>{training || practice ? "Back to Play" : "Train without a hunt"}</a>
-          </p>
-        )}
+        {practice && <p className="hero-play-link"><a href={href("play")}>Back to Play</a></p>}
       </div>}
       {tab === "kit" && <div className="hero-section">
         <Purse hero={hero} />

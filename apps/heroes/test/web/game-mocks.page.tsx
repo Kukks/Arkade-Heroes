@@ -25,6 +25,7 @@ import { type Game, type Snapshot, isEgg, nowSeconds } from "../../src/web/game.
 import { Arena } from "../../src/web/pages/Arena.tsx";
 import { ArenaDeath } from "../../src/web/pages/ArenaDeath.tsx";
 import { Breed } from "../../src/web/pages/Breed.tsx";
+import { CompareHeroesView, type CompareRecord } from "../../src/web/pages/CompareHeroes.tsx";
 import { FamilyTreeView, type FamilyMember } from "../../src/web/pages/FamilyTree.tsx";
 import { Fight } from "../../src/web/pages/Fight.tsx";
 import { Forge } from "../../src/web/pages/Forge.tsx";
@@ -53,12 +54,14 @@ const heroRoute = `/hero/${featuredHero}`;
 const recordRoute = `${heroRoute}?panel=record`;
 const practiceRoute = `${heroRoute}?panel=practice`;
 const familyRoute = `/family/${featuredHero}`;
+const compareRoute = `/compare/${featuredHero}?with=${serialOf(0n, 12n)}`;
 const SCREENS = [
   { label: "Play", route: "/play" },
   { label: "Roster", route: "/" },
   { label: "Hero", route: heroRoute },
   { label: "Hero record", route: recordRoute },
   { label: "Family tree", route: familyRoute },
+  { label: "Compare", route: compareRoute },
   { label: "Hunt", route: `/hunt?hero=${serialOf(0n, 7n)}` },
   { label: "Practice", route: practiceRoute },
   { label: "Arena", route: "/arena" },
@@ -128,6 +131,10 @@ const readFamily = async (serial: bigint) => family.find((member) => member.seri
 let snapshot: Snapshot = {
   heroes: defaults, offers: [], balance: 18430, recoverable: 0, loaded: true,
   refreshError: null, unlisted: [], problems: new Map(), halted: null,
+};
+const readComparison = async (serial: bigint): Promise<CompareRecord | undefined> => {
+  const hero = snapshot.heroes.find((entry) => entry.serial === serial);
+  return hero && { hero };
 };
 const subscriptions = new Set<() => void>();
 function update(changes: Partial<Snapshot>) {
@@ -211,6 +218,9 @@ function MockCanvas() {
   const params = new URLSearchParams(search);
   const hero = /^\/hero\/(\d+)$/.exec(path ?? "");
   const member = /^\/family\/(\d+)$/.exec(path ?? "");
+  const comparison = /^\/compare\/(\d+)$/.exec(path ?? "");
+  const other = params.get("with");
+  const opponent = other && /^\d+$/.test(other) ? BigInt(other) : undefined;
   const familySerial = member ? BigInt(member[1]!) : featuredHero;
   const from = params.get("from");
   const origin = from && /^\d+$/.test(from) ? BigInt(from) : familySerial;
@@ -225,6 +235,7 @@ function MockCanvas() {
     : path === "/market" ? <MockMarket route={route} />
     : path === "/wallet" ? <MockWallet />
     : path === "/fight" ? <Fight route={route} />
+    : comparison ? <CompareHeroesView serial={BigInt(comparison[1]!)} opponent={opponent} heroes={snap.heroes} readHero={readComparison} />
     : member ? <FamilyTreeView serial={familySerial} readMember={readFamily} origin={origin}
       knownOffspring={family.filter((child) => child.dam === familySerial || child.sire === familySerial)}
       returnHref={`#/hero/${origin}?panel=record`}
@@ -325,7 +336,9 @@ function Review() {
     const [path, search] = route?.split("?") ?? [];
     const panel = new URLSearchParams(search).get("panel");
     const heroScreen = panel === "record" ? recordRoute : panel === "practice" ? practiceRoute : heroRoute;
-    const screenRoute = path?.startsWith("/hero/") ? heroScreen : path?.startsWith("/family/") ? familyRoute : route;
+    const screenRoute = path?.startsWith("/hero/") ? heroScreen
+      : path?.startsWith("/family/") ? familyRoute
+      : path?.startsWith("/compare/") ? compareRoute : route;
     const exact = SCREENS.findIndex((entry) => entry.route === screenRoute);
     const picked = exact === -1 ? SCREENS.findIndex((entry) => entry.route.split("?")[0] === path) : exact;
     if (picked !== -1) setSelected(picked);

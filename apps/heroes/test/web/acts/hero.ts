@@ -1,4 +1,4 @@
-// The hero page's own panels: a training, every offer withdrawn, a bag round trip, a stash payment taken back with its units, and a fresh hero retired.
+// The hero page's own panels: Play, every offer withdrawn, a bag round trip, a stash payment taken back with its units, and a fresh hero retired.
 import assert from "node:assert/strict";
 import { ArkAddress } from "@arkade-os/sdk";
 import { hex } from "@scure/base";
@@ -29,64 +29,21 @@ const act: Act = async (kit) => {
   const script = hex.encode(ArkAddress.decode(address).pkScript);
   const serial = await kit.summon(a);
   await kit.hatched(serial);
-  const visitor = await page.context().browser()!.newContext({ viewport: WIDE });
-  try {
-    const writes: string[] = [];
-    await visitor.route("**/*", (route) => {
-      if (["GET", "HEAD", "OPTIONS"].includes(route.request().method())) return route.continue();
-      writes.push(route.request().method());
-      return route.abort();
-    });
-    await visitor.route("**/world.json", (route) => route.fulfill({
-      contentType: "application/json", body: serializeManifest(kit.world.manifest),
-    }));
-    const record = await visitor.newPage();
-    await record.goto(`${kit.base}#/hero/${serial}?panel=record`);
-    await record.getByRole("heading", { name: "Genome", exact: true }).waitFor(LONG);
-    await record.getByRole("link", { name: "View family tree" }).click();
-    await record.getByRole("heading", { name: `Family tree for ${label(serial)}` }).waitFor(LONG);
-    await text(record, "Generation 0 heroes start their own family line.");
-    assert.deepEqual(writes, [], "a signed-out hero record and tree only read");
-  } finally {
-    await visitor.close();
-  }
   const fresh = await kit.summon(a);
   const n = label(serial);
   const live = async () => (await heroBySerial(kit.world, serial))!;
   const sheet = (name: string) => page.getByRole("dialog", { name });
   const confirm = (name: string) => sheet(name).getByRole("button", { name, exact: true }).click();
 
-  await page.goto(`${kit.base}#/hero/${serial}`);
-  const trainLink = page.getByRole("link", { name: "Train without a hunt" });
-  await trainLink.click();
-  const train = page.getByRole("region", { name: "Train without a hunt", exact: true });
-  await train.getByTestId("level").filter({ hasText: /^0$/ }).waitFor(LONG);
-  await kit.shot(page, "fresh");
-  const training = sheet(`Train hero ${n}`);
-  const openTraining = async () => {
-    const slider = train.getByRole("slider", { name: "Energy to spend" });
-    assert.equal(await slider.inputValue(), "10");
-    await slider.press("ArrowRight");
-    await train.getByRole("button", { name: "Train with 11 energy", exact: true }).waitFor(SHORT);
-    await slider.press("ArrowLeft");
-    await train.getByText("Level 0 → 2, XP 0 → 100.").waitFor(SHORT);
-    await train.getByRole("button", { name: "Train with 10 energy", exact: true }).click();
-    await training.getByText("Spends 10 energy for 100 XP (level 0 → 2).").waitFor(LONG);
-  };
-  await openTraining();
-  await page.goBack();
-  await page.locator("dialog[open]").waitFor({ state: "detached", ...SHORT });
-  assert.equal((await live()).state.xp, 0n, "going back leaves the training unsigned");
-  await trainLink.click();
-  await openTraining();
-  await kit.shot(page, "train-sheet", false);
-  await confirm(`Train hero ${n}`);
-  await text(page, `Trained. Hero ${n} is level 2 with 100 XP.`);
-  await train.getByTestId("level").filter({ hasText: /^2$/ }).waitFor(LONG);
-  await train.getByTestId("xp").filter({ hasText: /^100$/ }).waitFor(SHORT);
-  const trained = await live();
-  assert.equal(trained.state.xp, 100n, "the hero's XP on the ledger after training");
-  await kit.shot(page, "trained");
+  await page.goto(`${kit.base}#/hero/${serial}?panel=training`);
+  const hunt = page.getByRole("link", { name: "Choose a hunt", exact: true });
+  await hunt.waitFor(LONG);
+  assert.equal(await hunt.getAttribute("href"), `#/hunt?hero=${serial}`);
+  const play = page.getByRole("navigation", { name: "Hero sections" }).getByRole("link", { name: "Play", exact: true });
+  assert.equal(await play.getAttribute("aria-current"), "page", "an old training link opens the hero's Play tab");
+  assert.equal(await page.getByRole("link", { name: "Train without a hunt" }).count(), 0);
+  const beforeWithdraw = await live();
+  await kit.shot(page, "hero-play");
 
   await page.getByRole("link", { name: "Manage", exact: true }).click();
   await page.getByRole("region", { name: "Withdraw all", exact: true }).getByRole("button", { name: `Withdraw all for ${n}`, exact: true }).click();
@@ -94,7 +51,7 @@ const act: Act = async (kit) => {
   await kit.shot(page, "withdraw-all-sheet", false);
   await confirm(`Withdraw all for hero ${n}`);
   await text(page, `Withdrew every open challenge and stud offer of ${n}.`);
-  assert.equal((await live()).state.epoch, (trained.state.epoch as bigint) + 1n, "withdrawing all moves the hero's epoch by one");
+  assert.equal((await live()).state.epoch, (beforeWithdraw.state.epoch as bigint) + 1n, "withdrawing all moves the hero's epoch by one");
   await kit.shot(page, "withdrawn");
 
   const issuer = await fundedWallet(stack, 3_000);
@@ -178,6 +135,34 @@ const act: Act = async (kit) => {
   await kit.shot(page, "units-back");
 
   await kit.hatched(fresh);
+  const visitor = await page.context().browser()!.newContext({ viewport: WIDE });
+  try {
+    const writes: string[] = [];
+    await visitor.route("**/*", (route) => {
+      if (["GET", "HEAD", "OPTIONS"].includes(route.request().method())) return route.continue();
+      writes.push(route.request().method());
+      return route.abort();
+    });
+    await visitor.route("**/world.json", (route) => route.fulfill({
+      contentType: "application/json", body: serializeManifest(kit.world.manifest),
+    }));
+    const record = await visitor.newPage();
+    await record.goto(`${kit.base}#/hero/${serial}?panel=record`);
+    await record.getByRole("heading", { name: "Genome", exact: true }).waitFor(LONG);
+    await record.getByRole("link", { name: "View family tree" }).click();
+    await record.getByRole("heading", { name: `Family tree for ${label(serial)}` }).waitFor(LONG);
+    await text(record, "Generation 0 heroes start their own family line.");
+    await record.getByRole("link", { name: /Hero record/i }).click();
+    await record.getByRole("link", { name: "Compare heroes", exact: true }).click();
+    await record.getByRole("textbox", { name: "Hero link or serial", exact: true }).fill(`${kit.base}#/hero/${fresh}?panel=record`);
+    await record.getByRole("button", { name: "Compare", exact: true }).click();
+    await record.getByRole("heading", { name: `Hero ${label(serial)}`, exact: true }).waitFor(LONG);
+    await record.getByRole("heading", { name: `Hero ${label(fresh)}`, exact: true }).waitFor(LONG);
+    await record.getByRole("table", { name: "Base combat stats", exact: true }).waitFor(LONG);
+    assert.deepEqual(writes, [], "signed-out records, family trees and comparisons only read");
+  } finally {
+    await visitor.close();
+  }
   const m = label(fresh);
   const value = (await heroBySerial(kit.world, fresh))!.coin.value;
   await page.goto(`${kit.base}#/hero/${fresh}?panel=manage`);

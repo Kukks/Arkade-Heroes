@@ -2,7 +2,7 @@
 
 ## Design philosophy
 
-Start with what the player can do now. The roster shows a hero’s next action, and a hero opens in Play with a route into the Wilds or their active session. Offer practice and instant training near the hunt. Kit, Record, and Manage keep equipment, history, and ownership actions close to the hero. [Play](src/web/pages/Play.tsx) · [Hero page](src/web/pages/HeroPage.tsx)
+Start with what the player can do now. The roster shows a hero’s next action, and a hero opens in Play with a route into the Wilds or their active session. Hunts provide progression, and practice lets the player try fights for free. Kit, Record, and Manage keep equipment, history, and ownership actions close to the hero. [Play](src/web/pages/Play.tsx) · [Hero page](src/web/pages/HeroPage.tsx)
 
 Make the rules visible through play. A hunt shows how zone and depth affect estimated odds and loot. A fight shows each blow, changing HP, and the final outcome. A hatch goes from watching an egg to meeting the hero. Use the same genome-driven pixel creature across those scenes so the player recognizes a hero by sight. [Creature renderer](src/web/render/Creature.tsx) · [Game engine](src/engine)
 
@@ -33,6 +33,7 @@ Use the shared button, focus, and status styles in new scenes. Give controls roo
 | Summon and breed | Show the price or parent roles, the resulting egg, and the round it waits for. Use hero portraits to select parents or a stud, and show breeding uses at the point of selection. A hero’s Breed action should carry that hero into the pairing screen. | [Summon](src/web/pages/Summon.tsx) · [Breed](src/web/pages/Breed.tsx) |
 | Forge and Market | An illustrated recipe or an offer showing what goes out and what comes in. Give browse, compose, and personal trade views their own space. | [Forge](src/web/pages/Forge.tsx) · [Market](src/web/pages/Market.tsx) |
 | Hero Record and Family tree | Label the expressed and carried variants beside the selectable genome. Link genes to combat stats and arts. Each stat meter compares the base value to the base maximum at the hero’s level. Keep the shareable record and family tree open to signed-out visitors. | [Genome and stats](src/web/ui/HeroRecord.tsx) · [Family tree](src/web/pages/FamilyTree.tsx) |
+| Compare heroes | Start from the chosen record and let the player choose a second hero by portrait or public link. Line up the same base stats for both heroes at their current levels. | [Compare heroes](src/web/pages/CompareHeroes.tsx) |
 | Wallet and Manage | Use one send destination and ask for an amount when the destination needs one. Receive shows the selected rail’s address and copy action. Keep ownership actions and spending details at the point of decision. | [Wallet](src/web/pages/WalletPage.tsx) · [Hero page](src/web/pages/HeroPage.tsx) |
 
 Show price and consequences before the player authorizes a spend, transfer, or session. For signed sessions, the sheet lists maximum loss, whether the hero can die, the energy cost, and the deadline. Show pending, refused, and settled states as they are reported. Pictures, meters, and animations explain those states. The wallet and game rules decide what can be signed and how an action resolves. [Signing sheet](src/web/ui/SignSheet.tsx) · [World and contract layers](README.md#layers)

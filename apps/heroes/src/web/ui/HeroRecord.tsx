@@ -5,7 +5,7 @@ import { LOCI_LABELS, tierName } from "./HeroCard.tsx";
 import "./HeroRecord.css";
 
 const MAX_GENOME = new Uint8Array(GENOME_BYTES).fill(255);
-const COMBAT_STATS = [
+export const COMBAT_STATS = [
   { key: "hp", name: "HP", loci: [Locus.VIGOR] },
   { key: "atk", name: "Attack", loci: [Locus.MIGHT] },
   { key: "mag", name: "Magic", loci: [Locus.WIT] },
