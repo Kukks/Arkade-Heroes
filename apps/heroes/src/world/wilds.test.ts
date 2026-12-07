@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript } from "@arkade-os/sdk";
-import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { BEACON, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
 import { RenewFirst } from "./actions.ts";
 import { planManifest } from "./genesis.ts";
@@ -26,7 +26,7 @@ test("resolveHunt writes the outcome record the VM rows accept, for a won, a los
 });
 
 test("a hunt's round is the first one due at or after its start plus HUNT_LEAD", () => {
-  const due = timeOfRound(f.round, EVMNET);
+  const due = timeOfRound(f.round, BEACON);
   assert.equal(huntRound(due - HUNT_LEAD), f.round);
   assert.equal(huntRound(due - HUNT_LEAD - 1), f.round);
   assert.equal(huntRound(due - HUNT_LEAD + 1), f.round + 1);

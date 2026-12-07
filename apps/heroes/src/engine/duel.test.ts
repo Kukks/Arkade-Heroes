@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { BEACON, timeOfRound } from "../beacon.ts";
 import { DUEL_LEAD, FIRST_DUEL_ROUND_CAP, bandOf, duelRound, rating, resolveDuel } from "./duel.ts";
 import { block, fight, levelOf } from "./fight.ts";
 import { gen0Genome } from "./genome.ts";
@@ -15,10 +15,10 @@ const terms = (low: number, high: number, tail = 0) => {
 };
 
 test("the duel round is the first due at or after the start plus the lead", () => {
-  const due = timeOfRound(22_936_000, EVMNET);
+  const due = timeOfRound(22_936_000, BEACON);
   for (const start of [due - DUEL_LEAD, due - DUEL_LEAD - 1, due - DUEL_LEAD - 2, due - DUEL_LEAD + 1]) {
     const r = duelRound(start);
-    assert.ok(timeOfRound(r, EVMNET) >= start + DUEL_LEAD && timeOfRound(r - 1, EVMNET) < start + DUEL_LEAD, `start ${start}`);
+    assert.ok(timeOfRound(r, BEACON) >= start + DUEL_LEAD && timeOfRound(r - 1, BEACON) < start + DUEL_LEAD, `start ${start}`);
   }
   assert.equal(duelRound(due - DUEL_LEAD), 22_936_000);
   assert.equal(duelRound(BigInt(due - DUEL_LEAD + 1)), 22_936_001);

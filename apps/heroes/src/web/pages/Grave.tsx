@@ -12,10 +12,11 @@ import "./Grave.css";
 
 export const timeOf = (at: number) => new Date(at * 1000).toLocaleString("en-GB");
 export const isDead = (f: Fate | undefined): f is Extract<Fate, { kind: "buried" | "retired" }> => f?.kind === "buried" || f?.kind === "retired";
-export const leftTheWorld = (f: Fate | undefined) => isDead(f) || f?.kind === "moved";
+export const leftTheWorld = (f: Fate | undefined) => isDead(f) || f?.kind === "moved" || f?.kind === "abandoned";
 /** The variation selector keeps ✖ a text glyph wherever a platform would draw it as an emoji. */
 export const GoneMark = () => <span className="gone-mark" aria-hidden="true">{"✖︎"}</span>;
 export const APART = { lapsed: "Expired: its coin passed its expiry without a renewal.", frozen: "Its coin can no longer be spent." } as const;
+export const ABANDONED = "Egg abandoned.";
 export const MOVED = "Moved to another world.";
 
 const heroLink = (serial: bigint) => <a className="mono" href={`#/hero/${serial}`}>{serialLabel(serial)}</a>;
@@ -55,6 +56,7 @@ export function Grave({ serial }: { serial: bigint }) {
 
   const { fate } = read, { last } = fate, gone = isDead(fate);
   const generation = Number(last.sheet.generation);
+  const name = `${isEgg(last) ? "Egg" : "Hero"} ${label}`;
   return (
     <div data-testid="grave">
       <p><a href="#/graveyard">← Graveyard</a></p>
@@ -65,13 +67,14 @@ export function Grave({ serial }: { serial: bigint }) {
         </section>
         <section className="card">
           {gone && <p className="hud">{fate.kind === "buried" ? "died" : "retired"}{fate.at !== undefined && ` · ${timeOf(fate.at)}`}</p>}
-          <h1>{gone ? <s>Hero {label}</s> : `Hero ${label}`}</h1>
+          <h1>{gone ? <s>{name}</s> : name}</h1>
           {fate.kind === "buried" ? (
             <>
               <p className="cause">Lost a death match to {heroLink(fate.by)}; {burialPaid(last, player.program)}.</p>
               <p><a href={`#${fightPath(fate.fight)}`}>Replay the fight</a></p>
             </>
           ) : fate.kind === "retired" ? <p className="cause">Retired</p>
+            : fate.kind === "abandoned" ? <p className="cause">{ABANDONED}{fate.at !== undefined && ` ${timeOf(fate.at)}`}</p>
             : <p className="status-line"><span className="dot info" />{fate.kind === "moved" ? MOVED : APART[fate.kind]}</p>}
           <h2 className="lineage">Lineage</h2>
           <div className="kv">

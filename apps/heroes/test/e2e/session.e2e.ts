@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress, arkade } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import riggedArtifact from "../artifacts/rigged.json" with { type: "json" };
 import * as A from "../../src/world/actions.ts";
@@ -213,7 +213,7 @@ async function hatchHeroes(payer: FundedWallet, solo: Destination, acceptor: Des
     eggs.push(await readHero(world, await coin(url, arkTxid, 0)));
     lane = await coin(url, arkTxid, 1);
   }
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
   const beacon = await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000);
   const signature = hex.decode(beacon.signature);
   const heroes: Hero[] = [];

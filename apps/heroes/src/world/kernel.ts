@@ -25,7 +25,7 @@ export const ENERGY_RATE = 360n;
 export const ENERGY_CAP = 100n;
 export const XP_PER_ENERGY = 10n;
 export const BAG_KINDS = 6;
-export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, STASH: 6, UNSTASH: 7, ATTEST: 8, RETIRE: 9, BUY: 10, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14, KEEP: 0x15 } as const;
+export const Action = { TRANSFER: 1, WITHDRAW: 2, DEPOSIT: 3, TRAIN: 4, BUMP: 5, STASH: 6, UNSTASH: 7, ATTEST: 8, RETIRE: 9, BUY: 10, ENTER: 0x10, ORDER: 0x11, ACCEPT: 0x12, BREED: 0x13, STUD: 0x14, KEEP: 0x15, ABANDON_EGG: 0x16 } as const;
 
 const zero = (n: number) => new Uint8Array(n);
 const emptySession = () => ({
@@ -215,6 +215,8 @@ export const attestDigest = (s: Signed & { readerHash: Uint8Array; reader: Outpo
 /** `destination` is 32 zero bytes for a plain exit. */
 export const retireDigest = (s: Signed & { destination: Uint8Array; payout: Uint8Array }): Uint8Array =>
   signedDigest(Action.RETIRE, s, { size: 32, value: s.destination }, { size: 32, value: s.payout });
+export const abandonEggDigest = (s: Signed & { payout: Uint8Array }): Uint8Array =>
+  signedDigest(Action.ABANDON_EGG, s, { size: 32, value: s.payout });
 
 /** An asset as the scripts read it: `assetArg`'s txid byte order. */
 export interface BagAsset {

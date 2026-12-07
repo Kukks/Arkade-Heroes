@@ -24,7 +24,7 @@
       "name": "hero",
       "contract": {
         "definition": {
-          "artifact": "61647e712df2f312f38bba5c98aee87912429ecf3fdb5a4483df44170268ef12"
+          "artifact": "d44c2c2219f32906e79375feb833b0076d7c31a8edc7941f191e9990d2469923"
         },
         "arguments": {
           "heroAsset.txid": "<hero_asset_txid>",

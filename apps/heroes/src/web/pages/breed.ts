@@ -1,4 +1,4 @@
-import { EVMNET, roundAt, timeOfRound } from "@arkade/beacon";
+import { BEACON, roundAt, timeOfRound } from "../../beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { childGeneration, cooldownOf, kinOf } from "../../engine/breed.ts";
 import { Locus, expressed } from "../../engine/genome.ts";
@@ -113,8 +113,8 @@ export function builderRefusal(world: World, p: Pair, lane: Coin, terms: Omit<Br
 
 /** The round the egg hatches at, and the end of the signature: the lane takes a round only while it is more than LEAD_MIN seconds away. */
 export function roundFor(now: number): { round: number; notAfter: bigint } {
-  const round = roundAt(now + ROUND_LEAD, EVMNET);
-  return { round, notAfter: BigInt(timeOfRound(round, EVMNET) - LEAD_MIN) };
+  const round = roundAt(now + ROUND_LEAD, BEACON);
+  return { round, notAfter: BigInt(timeOfRound(round, BEACON) - LEAD_MIN) };
 }
 
 export function breedLines(p: Pair, v: Preview, round: number, notAfter: bigint, name: Named): string[] {

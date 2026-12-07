@@ -1,5 +1,5 @@
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, timeOfRound, verifyBeacon } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound, verifyBeacon } from "../beacon.ts";
 import { Mode, Roll, encode, type RecordData } from "@arkade/packet-state";
 import { duelRound, duelSeed, rating } from "../engine/duel.ts";
 import { block, equip, fight, levelOf } from "../engine/fight.ts";
@@ -136,7 +136,7 @@ export async function concession(world: World, seen: Seen, step: Step, now: numb
   const entry = fightEntryOf(world, pair);
   if (entry?.kind !== "duel") return undefined;
   const sig = hex.decode((await fetchRound(step.round)).signature);
-  if (!verifyBeacon(EVMNET.publicKey, BigInt(step.round), sig)) throw new Error(`round ${step.round} does not verify`);
+  if (!verifyBeacon(BEACON.publicKey, BigInt(step.round), sig)) throw new Error(`round ${step.round} does not verify`);
   const { loser } = predict(world, pair, sig, duelCap(entry));
   const sid = bytes(pair[0].state.sessionId);
   if (mine(pair[loser]) && auto(sid)) {
@@ -146,7 +146,7 @@ export async function concession(world: World, seen: Seen, step: Step, now: numb
     const digest = concessionDigest({ worldId: world.worldId, program: entry.contract.pkScript.slice(2), sessionId: sid, serial: pair[loser].serial });
     return [concede(world, pool, pair, loser === 0 ? 1 : 2, await sign(digest), entry.contract)];
   }
-  if (mine(pair[1 - loser]!) && now < timeOfRound(step.round, EVMNET) + BEACON_DELAY + GRACE) return "wait";
+  if (mine(pair[1 - loser]!) && now < timeOfRound(step.round, BEACON) + BEACON_DELAY + GRACE) return "wait";
   const next = nextStep(world, { ...seen, beacon: sig }, now);
   if (!next || next.fn === "beacon") throw new Error(`no coin can lead the step round ${step.round} decides`);
   return next.spends();
@@ -250,7 +250,7 @@ export function liveOf(world: World, pair: Pair, rolls: readonly [RecordData, Re
   const terms = termsOf(rolls[c]), item = wielded(world, pair, raw(rolls))[1 - c]!;
   if (!inBand(terms, pair[1 - c]!, item)) return { kind: "forfeit", rating: rating(equip(blockOf(pair[1 - c]!), item)), ...rangeOf(terms) };
   const round = duelRound(pair[0].state.sessionStart as bigint);
-  const at = timeOfRound(round, EVMNET);
+  const at = timeOfRound(round, BEACON);
   return now < at ? { kind: "waiting", round, at } : { kind: "drawn", round };
 }
 

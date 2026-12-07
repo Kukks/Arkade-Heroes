@@ -1,6 +1,6 @@
 import { hex } from "@scure/base";
 import { ArkAddress, ArkNote, RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
-import { EVMNET, fetchLatest, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchLatest, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { gen0Genome, hatchSeed } from "../../src/engine/genome.ts";
 import * as A from "../../src/world/actions.ts";
 import { audit } from "../../src/world/audit.ts";
@@ -56,7 +56,7 @@ const t = {
     for (const end = Date.now() + 20_000; !offer && Date.now() < end; offer = await listed()) await new Promise((r) => setTimeout(r, 500));
     if (!offer) throw new Error(`offer ${txid} not listed`);
     const latest = await fetchLatest();
-    const round = A.nextRound(timeOfRound(latest.round, EVMNET));
+    const round = A.nextRound(timeOfRound(latest.round, BEACON));
     const s = A.summon(world, { lane: await laneCoin(world, 0n), offer, owner: dest, round });
     const sent = await spend(world, s.legs, s.spec);
     egg = await readHero(world, await coin(world.manifest.operator, sent.arkTxid, 0));
@@ -64,7 +64,7 @@ const t = {
   },
   async hatch() {
     const round = Number(egg.state.modeRound);
-    await new Promise((r) => setTimeout(r, Math.max(0, (timeOfRound(round, EVMNET) + 2) * 1000 - Date.now())));
+    await new Promise((r) => setTimeout(r, Math.max(0, (timeOfRound(round, BEACON) + 2) * 1000 - Date.now())));
     const sig = hex.decode((await fetchRound(round)).signature);
     const s = A.hatch(world, egg, sig);
     const sent = await spend(world, s.legs, s.spec);

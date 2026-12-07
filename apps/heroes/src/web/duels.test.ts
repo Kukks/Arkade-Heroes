@@ -5,7 +5,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
-import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { BEACON, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
 import { listing } from "../../test/listing.ts";
 import { resolveDuel } from "../engine/duel.ts";
@@ -50,7 +50,7 @@ const rollsOf = (p: Pair) => [p[0].roll!, p[1].roll!] as const;
 const idleAs = (h: Hero, value: number): Hero => ({ ...h, coin: { ...h.coin, txid: "ab".repeat(32), value }, state: K.cleared(h.state) });
 
 const round = f.friendly.round as number;
-const drawn = timeOfRound(round, EVMNET);
+const drawn = timeOfRound(round, BEACON);
 const sig = hex.decode(f.friendly.signature);
 const deadline = f.t + f.length;
 
@@ -183,7 +183,7 @@ test("a duel waits for its round, then is drawn; one past its deadline of at lea
 
 test("an acceptor outside the rating range forfeits: the page says so in session, and the stake goes to the challenger", () => {
   const pair = pairOf(f.forfeit);
-  assert.deepEqual(liveOf(world, pair, rollsOf(pair), f.t), { kind: "forfeit", rating: f.acceptorRating, low: 310, high: 409 });
+  assert.deepEqual(liveOf(world, pair, rollsOf(pair), f.t), { kind: "forfeit", rating: f.acceptorRating, low: f.acceptorRating + 1, high: f.acceptorRating + 100 });
   const after = idleAs(pair[1], f.value - f.forfeit.stake);
   assert.deepEqual({ ...settledOf(world, pair, after), pair: undefined }, { how: "forfeited", pair: undefined, stake: 500n, loser: 1, runs: 0 });
 });

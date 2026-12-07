@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
 import { ArkAddress, Transaction } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { start } from "../../src/server/server.ts";
 import * as A from "../../src/world/actions.ts";
 import { p2tr } from "../../src/world/address.ts";
@@ -97,7 +97,7 @@ test("setup: a world of its own, a hatched hero, and a ready server whose view h
   const round = A.nextRound(Number(now()));
   const summoned = A.summon(world, { lane: await laneCoin(world, 0n), offer, owner: seller.dest, round });
   const egg = await readHero(world, await coin(url, (await spend(world, summoned.legs, summoned.spec)).arkTxid, 0));
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
   const beacon = await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000);
   const hatched = A.hatch(world, egg, hex.decode(beacon.signature));
   hero = await readHero(world, await coin(url, (await spend(world, hatched.legs, hatched.spec)).arkTxid, 0));

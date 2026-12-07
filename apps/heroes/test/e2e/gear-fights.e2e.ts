@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { orderEntry } from "../../src/world/orders.ts";
 import { duelRound, rating } from "../../src/engine/duel.ts";
@@ -66,7 +66,7 @@ async function until<T>(what: string, fn: () => Promise<T | undefined | null | f
 const listed = (txid: string, vout: number) => until(`${txid}:${vout}`, () => coinAt(url, txid, vout));
 
 async function beacon(round: number): Promise<Uint8Array> {
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
   return hex.decode((await until(`drand round ${round}`, () => fetchRound(round).catch(() => undefined))).signature);
 }
 

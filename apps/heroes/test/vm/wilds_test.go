@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"os"
 	"testing"
 
@@ -89,13 +88,7 @@ func loadWilds(t *testing.T) *wildsSuite {
 	}
 	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
 	vmtest.PutAssetID(t, values, "trophy", s.trophy)
-	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
-		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
-		if !ok {
-			t.Fatalf("beacon pk %s", coord)
-		}
-		values["beacon."+coord] = vmtest.ScriptBigInt(t, n)
-	}
+	values["beacon"] = unhex(t, w.f.Beacon.PublicKey)
 	s.inst = vmtest.Tree(t, s.art, values, w.server, w.emu.PubKey())
 	s.program = s.inst.PkScript[2:]
 	return s
@@ -189,10 +182,10 @@ func TestWildsHunt(t *testing.T) {
 	}
 	other := vmtest.Asset{ID: w.bag, Amount: 10}
 	common := []huntRow{
-		{"H3", "another round's signature", sig("other"), "Drand.verify("},
-		{"H4", "the signature of the round before", sig("before"), "Drand.verify("},
-		{"H5", "the signature of the round after", sig("after"), "Drand.verify("},
-		{"H6", "an altered signature", func(c *huntCase) { c.sig = patch(c.sig, 63, c.sig[63]^1) }, "Drand.verify("},
+		{"H3", "another round's signature", sig("other"), "Quicknet.verify("},
+		{"H4", "the signature of the round before", sig("before"), "Quicknet.verify("},
+		{"H5", "the signature of the round after", sig("after"), "Quicknet.verify("},
+		{"H6", "an altered signature", func(c *huntCase) { c.sig = flip(c.sig, len(c.sig)-1) }, "Quicknet.verify("},
 		{"H7", "element 8", entry(10, 8), "zone element"},
 		{"H8", "depth 33", entry(11, 33), "zone depth"},
 		{"H9", "a non-zero byte in the rest of the terms", entry(41, 1), "other terms zero"},
@@ -287,7 +280,7 @@ func TestWildsHunt(t *testing.T) {
 	s.run(t, func() huntCase { return s.start(t, s.f.Lost) }, append(lost, common...))
 	s.run(t, func() huntCase { return s.start(t, s.f.Bell) }, []huntRow{
 		{"B1", "hunt won at the bell", nil, ""},
-		{"B2", "the bell's winner recorded as the loser", func(c *huntCase) { c.outRoll = patch(c.outRoll, 9, 0) }, "outcome record"},
+		{"B2", "the opposite outcome recorded at the bell", outcome(9), "outcome record"},
 	})
 	for _, site := range s.art.Statements("hunt") {
 		if site.Message != "" && !fired[fmt.Sprintf("%s.hunt#%d", s.inst.Contract.Name, site.Index)] {

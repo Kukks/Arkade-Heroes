@@ -2,7 +2,7 @@ import { hex } from "@scure/base";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { buildOffchainTx } from "@arkade-os/sdk";
 import { ScriptNum } from "@scure/btc-signer";
-import { EVMNET, roundAt, timeOfRound } from "@arkade/beacon";
+import { BEACON, roundAt, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { heroOutput, p2tr } from "./address.ts";
 import type { Destination } from "./card.ts";
@@ -93,8 +93,8 @@ export function offerFunding(world: World, owner: Owner, laneId: bigint): { addr
 
 /** A round about 35 s ahead, inside the lane's LEAD_MIN..LEAD_MAX window. */
 export function nextRound(nowSeconds: number): number {
-  const r = roundAt(nowSeconds + ROUND_LEAD, EVMNET);
-  const ahead = timeOfRound(r, EVMNET) - nowSeconds;
+  const r = roundAt(nowSeconds + ROUND_LEAD, BEACON);
+  const ahead = timeOfRound(r, BEACON) - nowSeconds;
   if (!(ahead > LEAD_MIN && ahead <= LEAD_MAX)) throw new Error(`round ${r} is ${ahead}s ahead`);
   return r;
 }
@@ -534,9 +534,9 @@ export function attest(world: World, hero: Hero, reader: Leg & { coin: Pick<Coin
   };
 }
 
-/** A plain exit: the hero's HERO units burn and its whole value goes to `payout`. */
-export function retire(world: World, hero: Hero, r: { payout: Uint8Array; notAfter: bigint; sig: Uint8Array }): Spend {
-  if (hero.state.mode !== Mode.IDLE) throw new Error("hero idle");
+type ExitTerms = { payout: Uint8Array; notAfter: bigint; sig: Uint8Array };
+
+function plainExit(world: World, hero: Hero, r: ExitTerms): Spend {
   if (hero.coin.assets.length !== 1) throw new Error("bag empty");
   return {
     legs: [heroLeg(world, hero, RETIRE_FN, [BigInt(hero.slot), new Uint8Array(32), 0n, r.payout, r.notAfter, r.sig])],
@@ -545,6 +545,17 @@ export function retire(world: World, hero: Hero, r: { payout: Uint8Array; notAft
       assets: [{ assetId: world.assets.hero, inputs: [{ vin: 0, amount: hero.serial }], outputs: [] }],
     },
   };
+}
+
+/** A plain exit: the hero's HERO units burn and its whole value goes to `payout`. */
+export function retire(world: World, hero: Hero, r: ExitTerms): Spend {
+  if (hero.state.mode !== Mode.IDLE) throw new Error("hero idle");
+  return plainExit(world, hero, r);
+}
+
+export function abandonEgg(world: World, egg: Hero, r: ExitTerms): Spend {
+  if (egg.state.mode !== Mode.EGG) throw new Error("an egg");
+  return plainExit(world, egg, r);
 }
 
 export function immigrate(source: World, destination: World, hero: Hero, move: {

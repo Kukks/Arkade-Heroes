@@ -72,9 +72,9 @@ test("a manifest with roundCap and no module list opens with each kind's first s
   assert.equal(serializeManifest(manifest), text);
   const world = await openWorld(manifest, on("regtest", { type: "blocks", value: 10n }));
   assert.deepEqual([...world.modules.values()].map((m) => [m.id, m.script, m.contract === world[m.kind as ModuleKind]]), [
-    ["wilds.1", "5120cdf41fc5104780312e4c614826aa5bf3da3788709534db3ee344dbe1f4aa8de6", true],
-    ["duel.1", "51203e6b2e403387c32c7b3fee33bc73e401e0eaea6fa7bdb0fb2d5da225802cb3cd", true],
-    ["deathMatch.1", "51201f6c3eaa20de546e2b0e3f37ebd9daf53ed1acf124f44cc9e89983519f75d4c4", true],
+    ["wilds.1", "5120f7cea0f5793a88b9e1efd4819a6ad16f7cf11c4b651cb5426adad868a505cce3", true],
+    ["duel.1", "51202d1d5d698b867cb0b1eb1b536d6cd27d4cac856b2e04311ffce3d33815af55b5", true],
+    ["deathMatch.1", "5120f6a1ceec26e408fe9aec13cb4809b62eba78c4e4cc2110561a8a9456e9ca1565", true],
   ]);
 });
 

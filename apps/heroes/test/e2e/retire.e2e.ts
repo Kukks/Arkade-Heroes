@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress, arkade } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import readerArtifact from "../artifacts/reader.json" with { type: "json" };
 import * as A from "../../src/world/actions.ts";
 import { p2tr } from "../../src/world/address.ts";
@@ -108,7 +108,7 @@ async function hatchedHero(owner: Destination, wallet: FundedWallet): Promise<He
   const round = A.nextRound(Number(now()));
   const summon = A.summon(world, { lane: await laneCoin(world, 0n), offer, owner, round });
   const egg = await readHero(world, await coin(url, (await spend(world, summon.legs, summon.spec)).arkTxid, 0));
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
   const beacon = await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000);
   const hatch = A.hatch(world, egg, hex.decode(beacon.signature));
   return readHero(world, await coin(url, (await spend(world, hatch.legs, hatch.spec)).arkTxid, 0));

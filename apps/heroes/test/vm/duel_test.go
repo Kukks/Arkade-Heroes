@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math/big"
 	"os"
 	"slices"
 	"testing"
@@ -122,13 +121,7 @@ func (d *duel) bind(t *testing.T, roundCap int64) {
 	}
 	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
 	values["gear"] = gearTxid[:]
-	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
-		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
-		if !ok {
-			t.Fatalf("beacon pk %s", coord)
-		}
-		values["beacon."+coord] = vmtest.ScriptBigInt(t, n)
-	}
+	values["beacon"] = unhex(t, w.f.Beacon.PublicKey)
 	d.inst = vmtest.Tree(t, d.art, values, w.server, w.emu.PubKey())
 	d.program = d.inst.PkScript[2:]
 }
@@ -488,9 +481,9 @@ func TestDuel(t *testing.T) {
 				}
 			}, "session long enough"},
 			duelRow{"DR4", "a start two seconds earlier, the same round", shift(-2), ""},
-			duelRow{"DR5", "a start three seconds earlier, the round before", shift(-3), "Drand.verify("},
-			duelRow{"DR6", "a start one second later, the round after", shift(1), "Drand.verify("},
-			duelRow{"DR7", "the signature altered", func(c *duelCase) { c.args["sig"] = flip(sig, 63) }, "Drand.verify("},
+			duelRow{"DR5", "a start three seconds earlier, the round before", shift(-3), "Quicknet.verify("},
+			duelRow{"DR6", "a start one second later, the round after", shift(1), "Quicknet.verify("},
+			duelRow{"DR7", "the signature altered", func(c *duelCase) { c.args["sig"] = flip(sig, len(sig)-1) }, "Quicknet.verify("},
 			duelRow{"DR8", "a stage-one record in", func(c *duelCase) { c.rolls = pair(f.Friendly.Revealed) }, "rolls at entry"},
 			duelRow{"DR9", "the records swapped", func(c *duelCase) { c.outRolls[0], c.outRolls[1] = c.outRolls[1], c.outRolls[0] }, "stage-one records"},
 			duelRow{"DR10", "no roll packet", func(c *duelCase) { c.outRolls = nil }, "stage-one records"},

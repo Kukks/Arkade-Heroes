@@ -1,5 +1,5 @@
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, decode } from "@arkade/packet-state";
 import { duelRound } from "../engine/duel.ts";
 import { abort, type Spend } from "./actions.ts";
@@ -69,7 +69,7 @@ function hunting(world: World, s: Seen, now: number, entry: Derived): Step | und
   const terms = roll.slice(10, 42);
   if (hex.encode(huntTerms(terms[0]!, terms[1]!)) !== hex.encode(terms)) return undefined;
   const round = huntRound(h.state.sessionStart as bigint);
-  if (now < timeOfRound(round, EVMNET) + BEACON_DELAY) return undefined;
+  if (now < timeOfRound(round, BEACON) + BEACON_DELAY) return undefined;
   const sig = s.beacon;
   if (!sig) return { fn: "beacon", round };
   const hunter = { ...h, terms };
@@ -96,7 +96,7 @@ function dueling(world: World, s: Seen, now: number, entry: Derived): Step | und
   if (fn === "run") return step(() => roundCap !== undefined ? run(world, pool, pair, rolls, roundCap, contract) : DM.run(world, pool, pair, rolls, contract));
   if (fn === "bury") return step(() => DM.bury(world, pool, pair, rolls, contract));
   const round = duelRound(a.state.sessionStart as bigint);
-  if (now < timeOfRound(round, EVMNET) + BEACON_DELAY) return undefined;
+  if (now < timeOfRound(round, BEACON) + BEACON_DELAY) return undefined;
   const sig = s.beacon;
   return sig ? step(() => m.reveal(world, pool, pair, sig, rolls, contract)) : { fn: "beacon", round };
 }

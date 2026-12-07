@@ -1,7 +1,7 @@
 import { hex } from "@scure/base";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
-import { EVMNET } from "@arkade/beacon";
+import { BEACON } from "../beacon.ts";
 import { Roll, decode, encode, type RecordData } from "@arkade/packet-state";
 import * as F from "../engine/fight.ts";
 import { checkEntryLife, enter, moduleStep, type Renewal, type Spend } from "./actions.ts";
@@ -42,7 +42,7 @@ export function huntTerms(element: number, depth: number): Uint8Array {
 
 /** The first beacon round due at or after `start + HUNT_LEAD`, as the script computes it. */
 export const huntRound = (start: number | bigint): number =>
-  Math.floor((Number(start) + HUNT_LEAD - EVMNET.genesis + EVMNET.period - 1) / EVMNET.period) + 1;
+  Math.floor((Number(start) + HUNT_LEAD - BEACON.genesis + BEACON.period - 1) / BEACON.period) + 1;
 
 export const huntSeed = (signature: Uint8Array, sessionId: Uint8Array): Uint8Array => sha256(concatBytes(signature, sessionId));
 

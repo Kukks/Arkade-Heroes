@@ -19,7 +19,7 @@ The Arkade Script sources are in `contracts/`:
 
 - `contracts/kernel`: the world's own coins.
 - `contracts/modules`: what a hero can enter (hunts, duels and death matches), the Forge, which sells items for TROPHY, and the item offer, a player's standing offer to trade items.
-- `contracts/lib`: `fight.ark`, `gear.ark` and `genetics.ark`, libraries the contracts import, beside `auth.ark` from `packages/signed-actions/contracts` and `drand.ark` from `packages/beacon/contracts`.
+- `contracts/lib`: `fight.ark`, `gear.ark` and `genetics.ark`, libraries the contracts import, beside `auth.ark` from `packages/signed-actions/contracts` and `quicknet.ark` from `packages/beacon/contracts`.
 
 | Contract | Source | Its coins |
 | --- | --- | --- |
@@ -79,6 +79,10 @@ Both run the compiler that `ARKADEC` names, or `arkadec` on the `PATH`. CI build
 
 The module artifacts embed `contracts/lib/fight.ark`. Keep it and `src/engine/fight.ts` in step so predictions match the rules of the artifacts this build serves. Use `pnpm artifacts:check` and `pnpm fixture:check` to check the generated files.
 
+### Quicknet verification
+
+Heroes pins drand quicknet in `src/beacon.ts`. The client and keeper fetch the exact committed round. The contracts verify its canonical 48-byte signature and use those same bytes in game seeds. The verifier uses the native `OP_CHECKSIGFROMSTACK` scheme for G1 signatures and a G2 group key. VM tests and the operator require that scheme.
+
 ### The manifest
 
 The manifest identifies the world by its `genesis` and describes its operator, lanes, and [module list](#the-module-list). `planManifest` lists `wilds.1`, `duel.1`, and `deathMatch.1` with their initial pool plans, and `createWorld` funds those plans. The manifest requires `duel.roundCap`, which `planManifest` sets to 20 for `duel.1`. Each duel version's cap is a positive multiple of four through 20, so it ends on a run boundary and fits in a fight link.
@@ -96,6 +100,12 @@ For a move under one operator, pass the same Arkade client as `Deps.client` when
 `test/e2e/migration.e2e.ts` runs the move on the local operator between two worlds it creates: the immigrant keeps its serial and genome, carries `seq` and `epoch`, has its session fields cleared and then acts in the second world; the first world holds no hero, the lane's SEQ is unchanged, the second world passes its audit, and the move weighs 12,996 of the operator's `maxTxWeight` of 40,000. Before it, twelve altered moves are each refused at the input, file and line the test pins. In `test/vm/lane_test.go`, `I43` builds the retiring hero under another operator signer key: its address differs, its `retire` script does not, and the lane accepts it. That row proves the scripts; a move between two live operator keys has not been run.
 
 `fateOf` reports `moved` for a hero whose last coin in a world was spent through its `retire` beside a `MintLane.immigrate` that names that world as its source and mints the same serial at output 1. A plain exit stays `retired`. The source world's server lists a moved hero among its graves, as it lists every serial that leaves its ledger. The Graveyard shows it under "Listed, but not dead" and `#/grave/<serial>` without a headstone, both as "Moved to another world."
+
+### Recovering from a stalled beacon
+
+Unresolved hunts and matches can release their heroes at the session deadline or at the renewal window, with their held assets and sats intact. An egg stays pinned to its original round. Its owner can choose **Abandon egg** to burn the egg and recover its held sats. Summon, breeding and stud fees are already paid. Abandonment creates no replacement egg, and the signature cannot retire the hero after it hatches.
+
+Archive the manifest and matching artifacts for each published world. The migration command checks that this build can reconstruct the predecessor, including the source `retire` hash. A kernel change may require the receiving build to retain support for the predecessor's artifacts. Migration also depends on the source retirement path remaining spendable and on both worlds sharing an operator.
 
 ### The module list
 
@@ -256,6 +266,14 @@ With `--stack`, [`tools/genesis.ts`](tools/genesis.ts) funds a fresh regtest wal
 - `funding.key`, the funding wallet's secret key; that wallet also receives the lane's treasury payments, and the coordination server never reads it.
 
 It then reopens the written manifest and audits the world. These keys are for development only; git ignores `.world/` directories and `apps/heroes/public/world.json`. Relative `--stack` and `--out` paths resolve against the directory pnpm was started from.
+
+To prepare a successor, use the same operator and pass each predecessor's `manifest.json` to `--source`. The command opens and audits the predecessor kernel, rejects overlapping serial ranges, and gives each source a receiving lane with its native serials above all predecessors' ranges. `--dry-run` prints the lane plan and funding amount. It reads the operator and needs no funding wallet or output directory.
+
+```sh
+pnpm --filter @heroes/app genesis --stack <stack.json> --source <old-world/manifest.json> --dry-run
+```
+
+Run the same command with `--out <new-world>` in place of `--dry-run` to create the successor. This build must be able to open the source contracts. Once the successor is available, owners can move idle heroes with empty bags from its roster. See [Moving a hero between worlds](#moving-a-hero-between-worlds).
 
 ### The coordination server
 

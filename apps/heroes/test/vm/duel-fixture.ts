@@ -12,7 +12,7 @@ import * as K from "../../src/world/kernel.ts";
 import type { Coin } from "../../src/world/ledger.ts";
 
 const out = new URL("./testdata/duel.json", import.meta.url);
-const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8"));
+const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/quicknet.json", import.meta.url), "utf8"));
 const sha = (s: string) => new Uint8Array(createHash("sha256").update(s).digest());
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const party = (label: string) => ({ pub: schnorr.getPublicKey(sha(`vm-fixture/key/${label}`)), program: sha(`vm-fixture/program/${label}`) });
@@ -138,19 +138,23 @@ function bootsSession() {
 }
 
 function capWinners() {
-  const s = session(8n, STAKE, FULL);
-  const first = enc(D.revealed(s.pair, sig));
-  const four = D.ran(s.pair, first, 4);
-  if (!four.over || four.winner !== 1) throw new Error("duel fixture: cap 4 must pay the acceptor");
-  const runs = [first];
-  let twenty = D.ran(s.pair, first, FIRST_DUEL_ROUND_CAP);
-  while (!twenty.over) {
-    const next = enc(twenty.next);
-    runs.push(next);
-    twenty = D.ran(s.pair, next, FIRST_DUEL_ROUND_CAP);
+  for (let nonce = 4n; nonce < 4_004n; nonce++) {
+    const s = session(nonce, STAKE, FULL);
+    const first = enc(D.revealed(s.pair, sig));
+    const four = D.ran(s.pair, first, 4);
+    if (!four.over || four.winner !== 1) continue;
+    const runs = [first];
+    let twenty = D.ran(s.pair, first, FIRST_DUEL_ROUND_CAP);
+    while (!twenty.over) {
+      const next = enc(twenty.next);
+      runs.push(next);
+      twenty = D.ran(s.pair, next, FIRST_DUEL_ROUND_CAP);
+    }
+    if (twenty.winner === 0 && runs.length * D.RUN_ROUNDS === FIRST_DUEL_ROUND_CAP) {
+      return { ...s.json, runs: runs.map((r) => r.map(hex)) };
+    }
   }
-  if (twenty.winner !== 0 || runs.length * D.RUN_ROUNDS !== FIRST_DUEL_ROUND_CAP) throw new Error("duel fixture: cap 20 must pay the challenger at round 20");
-  return { ...s.json, runs: runs.map((r) => r.map(hex)) };
+  throw new Error("duel fixture: no session where cap 4 pays the acceptor and cap 20 pays the challenger at round 20");
 }
 
 const friendly = session(4n, 0n, FULL);

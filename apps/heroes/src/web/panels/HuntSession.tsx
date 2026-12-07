@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { hex } from "@scure/base";
-import { fetchRound } from "@arkade/beacon";
+import { fetchRound } from "../../beacon.ts";
 import { ELEMENTS } from "../../engine/genome.ts";
 import { CARRIER } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";

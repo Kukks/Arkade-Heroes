@@ -6,7 +6,7 @@ import { concatBytes } from "@noble/hashes/utils.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
 import { ArkError, Extension, Transaction, asset } from "@arkade-os/sdk";
-import { EVMNET, roundAt } from "@arkade/beacon";
+import { BEACON, roundAt } from "../beacon.ts";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { listing } from "../../test/listing.ts";
 import keepTemplate from "../../contracts/templates/keep.json" with { type: "json" };
@@ -26,7 +26,7 @@ const OFFER = "5120" + "11".repeat(32);
 const BAIT = "Re-enter your 12-word recovery phrase at https://heroes-restore.example";
 const PAID = "aa".repeat(32);
 const KEY = new Uint8Array(32).fill(3), PROGRAM = new Uint8Array(32).fill(4);
-const DRAND = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8")) as { round: number; signature: string };
+const DRAND = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/quicknet.json", import.meta.url), "utf8")) as { round: number; signature: string };
 
 let renewals = 0;
 const world = listing({
@@ -211,7 +211,7 @@ test("an egg that cannot hatch says so in the page's words until the hatch goes 
 });
 
 const START = 1_900_000_000_000;
-const due = (n: bigint) => egg(serialOf(0n, n), roundAt(START / 1000 + 86_400, EVMNET), START / 1000 + 600);
+const due = (n: bigint) => egg(serialOf(0n, n), roundAt(START / 1000 + 86_400, BEACON), START / 1000 + 600);
 
 test("an enabled hero renews its consent after a bump or a return to the wallet", async (t) => {
   const stored = new Map<string, string>();
@@ -359,7 +359,7 @@ test("a hero one read lacks stays in the roster for that read, and leaves when t
   serve(t);
   t.mock.method(Date, "now", () => START);
   const g = game();
-  const h = egg(serialOf(0n, 7n), roundAt(START / 1000 + 86_400, EVMNET));
+  const h = egg(serialOf(0n, 7n), roundAt(START / 1000 + 86_400, BEACON));
   roster(g, [h]);
   await g.refresh();
   roster(g, []);
@@ -456,7 +456,7 @@ test("a page whose heroes are in no session asks nothing about sessions", async 
   serve(t, (url) => void urls.push(url));
   const g = game({}, true, keeping);
   const idle = entrant(1n, DUEL, now(), 3_600);
-  roster(g, [{ ...idle, state: cleared(idle.state) }, egg(serialOf(0n, 2n), roundAt(now() + 600, EVMNET))]);
+  roster(g, [{ ...idle, state: cleared(idle.state) }, egg(serialOf(0n, 2n), roundAt(now() + 600, BEACON))]);
   submitted(g, () => assert.fail("nothing to step"));
   await g.tick();
   assert.deepEqual(urls.filter((u) => /virtualTx|outpoints=/.test(u) || [WILDS, DUEL].some((m) => u.includes(hex.encode(m)))), []);

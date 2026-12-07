@@ -1,7 +1,7 @@
 pragma arkade ^0.2.0;
 
 import "../../../../packages/signed-actions/contracts/auth.ark";
-import "../../../../packages/beacon/contracts/drand.ark";
+import "../../../../packages/beacon/contracts/quicknet.ark";
 import "../lib/genetics.ark";
 
 struct Rec {
@@ -33,6 +33,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, bytes beaconKey, bytes32 seria
   const int ORDER = 17;
   const int ACCEPT = 18;
   const int KEEP = 21;
+  const int ABANDON_EGG = 22;
   const int ENTRY_SLACK = 30;
   const int MAX_SESSION = 21600;
   const int ENERGY_RATE = 360;
@@ -106,7 +107,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, bytes beaconKey, bytes32 seria
     Rec h = hero(0, slot);
     require(substr(h.state, 31, 1) == 0x01, "an egg");
     require(right(h.sheet, 18) == int2bytes(0, 18), "first generation");
-    Drand.verifyKey(beaconKey, bytes2uint(substr(h.state, 32, 8)), sig);
+    Quicknet.verify(beaconKey, bytes2uint(substr(h.state, 32, 8)), sig);
     bytes seed = sha256(sig + h.mine);
     bytes genome = "";
     for (i) in 0..32 {
@@ -400,10 +401,14 @@ contract Hero(AssetId heroAsset, bytes32 worldId, bytes beaconKey, bytes32 seria
   private function signedAt(int i, int slot, int code, bytes params, int notAfter, bytes sig) Rec {
     Rec h = hero(i, slot);
     require(substr(h.state, 31, 1) == 0x00, "idle");
+    requireOwner(h, code, params, notAfter, sig);
+    return h;
+  }
+
+  private function requireOwner(Rec h, int code, bytes params, int notAfter, bytes sig) {
     require(!checkTime(notAfter), "not expired");
     bytes32 digest = Auth.actionDigest(worldId + int2bytes(code, 1) + h.mine + substr(h.state, 21, 4) + params + unsigned(notAfter, 5));
     require(checkSigFromStack(signature(sig), substr(h.sheet, 8, 32), digest), "owner signed");
-    return h;
   }
 
   // `state` is the next state but for seq, which advances here.
@@ -655,7 +660,7 @@ contract Hero(AssetId heroAsset, bytes32 worldId, bytes beaconKey, bytes32 seria
     require(tx.inputs[0].packet.has(74), "a roll record");
     bytes r = one(tx.inputs[0].packet(74), 96, h.mine);
     require(substr(r, 8, 1) == 0x00, "roll at stage 0");
-    Drand.verifyKey(beaconKey, bytes2uint(substr(h.state, 32, 8)), sig);
+    Quicknet.verify(beaconKey, bytes2uint(substr(h.state, 32, 8)), sig);
     bytes32 genome = Genetics.mix(sha256(sig + h.mine), bytes32(substr(r, 10, 32)), bytes32(substr(r, 42, 32)), g, substr(r, 9, 1) == 0x01);
     require(this.tunnel(0), "hero continues");
     require(tx.packet(72) == left(h.sheet, 72) + genome + right(h.sheet, 18), "sheet");
@@ -683,7 +688,16 @@ contract Hero(AssetId heroAsset, bytes32 worldId, bytes beaconKey, bytes32 seria
   function retire(int slot, bytes32 destination, int destinationIndex, bytes32 payout, int notAfter, bytes sig) {
     require(!tx.proof.has("type"), "not in a proof");
     int me = this.activeInputIndex;
-    Rec h = signedAt(me, slot, RETIRE, destination + payout, notAfter, sig);
+    Rec h = hero(me, slot);
+    bytes mode = substr(h.state, 31, 1);
+    bool egg = mode == 0x01;
+    if (egg) {
+      require(destination == int2bytes(0, 32), "egg cannot migrate");
+      requireOwner(h, ABANDON_EGG, payout, notAfter, sig);
+    } else {
+      require(mode == 0x00, "idle");
+      requireOwner(h, RETIRE, destination + payout, notAfter, sig);
+    }
     require(tx.inputs[me].assets.length == 1, "bag empty");
     require(tx.assetGroups.lookup(heroAsset).delta == 0 - bytes2uint(h.mine), "its HERO burned");
     let pay = tx.outputs[me].script;
@@ -693,9 +707,14 @@ contract Hero(AssetId heroAsset, bytes32 worldId, bytes beaconKey, bytes32 seria
     } else {
       // Only a named destination may write a record under this serial, and it pins every byte of its own.
       require(tx.inputs.length == 1, "one input");
-      require(!tx.packet.has(72) || find(tx.packet(72), 122, h.mine) == "", "no sheet with my serial");
-      require(!tx.packet.has(73) || find(tx.packet(73), 111, h.mine) == "", "no state with my serial");
-      require(!tx.packet.has(74) || find(tx.packet(74), 96, h.mine) == "", "no roll with my serial");
+      if (egg) {
+        burns(h.mine);
+        require(!tx.packet.has(72) && !tx.packet.has(73) && !tx.packet.has(74), "no hero records");
+      } else {
+        require(!tx.packet.has(72) || find(tx.packet(72), 122, h.mine) == "", "no sheet with my serial");
+        require(!tx.packet.has(73) || find(tx.packet(73), 111, h.mine) == "", "no state with my serial");
+        require(!tx.packet.has(74) || find(tx.packet(74), 96, h.mine) == "", "no roll with my serial");
+      }
     }
   }
 

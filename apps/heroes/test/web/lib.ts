@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createServer, type ViteDevServer } from "vite";
 import type { Page, Request } from "playwright-core";
-import { EVMNET_RELAYS } from "@arkade/beacon";
+import { BEACON_RELAYS } from "../../src/beacon.ts";
 import { parseManifest, type Manifest } from "../../src/world/manifest.ts";
 import { readStack } from "../../tools/regtest.ts";
 
@@ -101,7 +101,7 @@ function lightningOrigins(): string[] {
 /** Collects every console line, page error, failed request and origin of a page; anything unexpected is a problem. */
 export function watch(page: Page, name: string, base: string): Watch {
   const executor = process.env.HEROES_E2E_EXECUTOR ? [process.env.HEROES_E2E_EXECUTOR] : [];
-  const allowed = new Set([base, stack.arkdUrl, stack.esploraUrl, ...EVMNET_RELAYS, ...lightningOrigins(), ...executor].map((u) => new URL(u).origin));
+  const allowed = new Set([base, stack.arkdUrl, stack.esploraUrl, ...BEACON_RELAYS, ...lightningOrigins(), ...executor].map((u) => new URL(u).origin));
   const w: Watch = { problems: [], origins: new Map() };
   const problem = (s: string) => {
     w.problems.push(s);

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { schnorr } from "@noble/curves/secp256k1.js";
-import { EVMNET, timeOfRound, verifyBeacon } from "@arkade/beacon";
+import { BEACON, timeOfRound, verifyBeacon } from "../../src/beacon.ts";
 import { Mode, Roll, Sheet, State, encode, type RecordData } from "@arkade/packet-state";
 import { block, encodeState, fight, levelOf, monster } from "../../src/engine/fight.ts";
 import { gen0Genome } from "../../src/engine/genome.ts";
@@ -9,12 +9,12 @@ import * as K from "../../src/world/kernel.ts";
 import { HUNT_ENERGY, HUNT_LEAD, HUNT_ROUNDS, MAX_HUNT } from "../../src/world/wilds.ts";
 
 const out = new URL("./testdata/wilds.json", import.meta.url);
-const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8"));
+const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/quicknet.json", import.meta.url), "utf8"));
 // Signatures of the rounds beside the vector's, as the public relays serve them; each is verified below.
 const NEIGHBOURS = {
-  before: { round: 22_935_999, signature: "156a8885b98bf889b356ffbcbf80e5489c66d2311c22dfa233744d3100bf222a0884a78babbda282a4d61592d9997a03f25f7928539a74aac82de854a5bf5f18" },
-  after: { round: 22_936_001, signature: "283a18ff6478bc340f3d8c80ae3d58b638b5e8b41d822a0c8b0c98b25140d8fa03a040fb491af56a84fd8acd3f0382db6b1d73f36e3bcfedc00f4fd175091201" },
-  other: { round: 22_935_000, signature: "0ecd4b6c504b1e72062129cdbc6f640512bc87da9c772aadd5ff6bb35c0c469c0f60fdc8a97548cd5dd08854bcb8870cfb68c871ca1d8b5b669475abe6aaf1f1" },
+  before: { round: 34_609_142, signature: "b1a8f82d1ce8388a87d7ec9918b38429a2956776cec1f63034c1787b9f6c8bc3044873cdd361b6968b4c20f5703fe181" },
+  after: { round: 34_609_144, signature: "8364268c17a5b8b06181221f4ac4cba23cd6ee55878683beaf9d727b3f799def32ebc9722cf176c5075b78c384e92469" },
+  other: { round: 34_608_143, signature: "974d33b36a937ef4b6d19cac05f673da3ff826c5e162c6a54d7cc9725c959f5b21360d142863432c7095a0d7160135b2" },
 };
 
 const sha = (s: string | Uint8Array) => new Uint8Array(createHash("sha256").update(s).digest());
@@ -27,7 +27,7 @@ const serial = K.serialOf(0n, 7n);
 const ownerPriv = sha("vm-fixture/key/owner");
 const sheet: RecordData = { ...K.eggSheet(serial, schnorr.getPublicKey(ownerPriv), sha("vm-fixture/program/owner")), genome: gen0Genome(sha("vm-fixture/wilds/genome")) };
 const signature = Uint8Array.from(Buffer.from(vector.signature, "hex"));
-const start = BigInt(timeOfRound(vector.round, EVMNET) - HUNT_LEAD);
+const start = BigInt(timeOfRound(vector.round, BEACON) - HUNT_LEAD);
 
 function candidate(nonce: bigint, element: number, depth: number) {
   const idle: RecordData = { ...K.eggState(serial, 0n), mode: Mode.IDLE, xp: 120n, energyAt: start - 40_000n, seq: 5n, sessionNonce: nonce - 1n };

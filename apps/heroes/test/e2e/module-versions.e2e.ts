@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { EmulatorPacket, Extension, Transaction, arkade } from "@arkade-os/sdk";
-import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { BEACON, timeOfRound } from "../../src/beacon.ts";
 import { Mode, Roll, encode } from "@arkade/packet-state";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -126,7 +126,7 @@ async function prepare(label: string, version: OrderEntry, start: D.Pair, order:
   const cap = duelCap(version);
   const round = duelRound(start[0].state.sessionStart as bigint);
   const signature = await D.beaconAt(round);
-  await sleep(Math.max(0, (timeOfRound(round, EVMNET) + 2) * 1_000 - Date.now()));
+  await sleep(Math.max(0, (timeOfRound(round, BEACON) + 2) * 1_000 - Date.now()));
   const want = engine(start, order, signature, cap);
   assert.ok(want.inBand);
   return {

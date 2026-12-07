@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
+import { BEACON, fetchRound, verifyBeacon } from "../../beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { duelRound, duelSeed } from "../../engine/duel.ts";
 import { challengerOf, type Pair } from "../../world/duel.ts";
@@ -174,7 +174,7 @@ async function proofOf(world: World, s: Settled, round: number): Promise<Check[]
   if (lost === undefined) return [{ label: "Duel version", value: "This page does not know its rules", ok: false }];
   return [
     { label: `Signature of round ${round} from drand`, value: sig, ok: null },
-    { label: "Checks against the drand public key", value: EVMNET.publicKey, ok: verifyBeacon(EVMNET.publicKey, BigInt(round), sig) },
+    { label: "Checks against the drand public key", value: BEACON.publicKey, ok: verifyBeacon(BEACON.publicKey, BigInt(round), sig) },
     { label: "Seed from the signature and the session", value: hex.encode(duelSeed(hex.decode(sig), sidOf(s.pair))), ok: null },
     { label: "Loser of the fight from that seed, as on the ledger", value: serialLabel(s.pair[lost].serial), ok: s.loser === undefined ? null : s.loser === lost },
   ];

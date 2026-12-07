@@ -3,7 +3,6 @@ package vm
 import (
 	"bytes"
 	"maps"
-	"math/big"
 	"testing"
 
 	"github.com/Kukks/Arkade-Heroes/packages/vmtest"
@@ -284,12 +283,6 @@ func TestHeroHatch(t *testing.T) {
 		c.witness["sig"] = sig
 		c.outSheets[0] = patch(c.outSheets[0], 72, genomeOf(sig, serial)...)
 	}
-	fieldP, _ := new(big.Int).SetString("21888242871839275222246405745257275088696311157297823662689037894645226208583", 10)
-	shifted := new(big.Int).Add(new(big.Int).SetBytes(beaconSig[:32]), fieldP)
-	if shifted.BitLen() > 256 {
-		t.Fatalf("x + p does not fit 32 bytes")
-	}
-	nonCanonical := cat(shifted.FillBytes(make([]byte, 32)), beaconSig[32:])
 
 	w.runHero(t, start, []heroRow{
 		{"H1", "fixture's egg hatches by its round's signature", nil, "", nil},
@@ -299,10 +292,10 @@ func TestHeroHatch(t *testing.T) {
 		}, "", nil},
 		{"H2a", "one signature byte flipped", func(c *heroCase) {
 			withSig(c, patch(beaconSig, 40, beaconSig[40]^1))
-		}, "Drand.verifyKey(", nil},
+		}, "Quicknet.verify(", nil},
 		{"H2b", "egg pinned to the next round", func(c *heroCase) {
 			c.states[0] = patch(eggStateIn, 32, le(f.Beacon.Round+1, 8)...)
-		}, "Drand.verifyKey(", nil},
+		}, "Quicknet.verify(", nil},
 		{"H3", "packet genome differs in one byte", func(c *heroCase) {
 			c.outSheets[0] = patch(c.outSheets[0], 90, c.outSheets[0][90]^1)
 		}, "sheet", nil},
@@ -328,8 +321,8 @@ func TestHeroHatch(t *testing.T) {
 			c.outs = append(c.outs, vmtest.Output{Script: otherScript, Value: 0})
 			c.groups = asset.Packet{issue(1, 5)}
 		}, "nothing made or destroyed", nil},
-		{"H8", "x coordinate re-encoded as x + p", func(c *heroCase) { withSig(c, nonCanonical) }, "Drand.verifyKey(", nil},
-		{"H9", "a 63-byte signature", func(c *heroCase) { withSig(c, beaconSig[:63]) }, "Drand.verifyKey(", nil},
+		{"H8", "signature with compression flag removed", func(c *heroCase) { withSig(c, patch(beaconSig, 0, beaconSig[0]&0x7f)) }, "Quicknet.verify(", nil},
+		{"H9", "a truncated signature", func(c *heroCase) { withSig(c, beaconSig[:len(beaconSig)-1]) }, "Quicknet.verify(", nil},
 		{"H10", "slot past the records", func(c *heroCase) { c.witness["slot"] = vmtest.ScriptInt(t, 1) }, "slot in range", nil},
 		{"H11", "two records, slot names the other's", func(c *heroCase) {
 			c.sheets = [][]byte{eggSheet(base+99, w.stranger.pub, w.stranger.program), eggSheetIn}

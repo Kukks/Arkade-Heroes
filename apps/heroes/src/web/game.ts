@@ -1,6 +1,6 @@
 import { hex } from "@scure/base";
 import { ArkNote } from "@arkade-os/sdk";
-import { EVMNET, fetchLatest, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchLatest, fetchRound, timeOfRound } from "../beacon.ts";
 import { Grace } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
 import {
@@ -55,7 +55,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const nowSeconds = () => Math.floor(Date.now() / 1000);
 export const isEgg = (h: Hero) => h.state.mode === Mode.EGG;
 export const roundOf = (h: Hero) => Number(h.state.modeRound);
-export const dueAt = (round: number) => timeOfRound(round, EVMNET);
+export const dueAt = (round: number) => timeOfRound(round, BEACON);
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
 const bySerial = (a: Hero, b: Hero) => (a.serial < b.serial ? -1 : 1);
@@ -386,7 +386,7 @@ export class Game {
     const lane = await laneCoin(this.world, free.id);
     if (laneNearFloor(lane, nowSeconds())) return undefined;
     const latest = await fetchLatest();
-    const round = nextRound(timeOfRound(latest.round, EVMNET));
+    const round = nextRound(timeOfRound(latest.round, BEACON));
     return summon(this.world, { lane, offer, owner: this.dest, round });
   }
 

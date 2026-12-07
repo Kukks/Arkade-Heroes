@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
+import { BEACON, fetchRound, verifyBeacon } from "../../beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { ELEMENTS, LOCI, elementOf, expressed, gen0Genome, hatchSeed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
 import { rarity } from "../../engine/traits.ts";
@@ -39,7 +39,7 @@ async function prove(hero: Hero): Promise<Check[]> {
     return [{ label: `Signature of round ${round} from drand`, value: plain("Could not fetch it", e), ok: false }];
   }
   checks.push({ label: `Signature of round ${round} from drand`, value: sig, ok: null });
-  checks.push({ label: "Checks against the drand public key", value: EVMNET.publicKey, ok: verifyBeacon(EVMNET.publicKey, BigInt(round), sig) });
+  checks.push({ label: "Checks against the drand public key", value: BEACON.publicKey, ok: verifyBeacon(BEACON.publicKey, BigInt(round), sig) });
   const seed = hatchSeed(hex.decode(sig), hero.serial);
   checks.push({ label: "Seed from the signature and the serial", value: hex.encode(seed), ok: null });
   const derived = hex.encode(gen0Genome(seed));
@@ -167,11 +167,14 @@ export function HeroPage({ serial, closeListing }: { serial: bigint; closeListin
   }
   if (isEgg(hero)) {
     return (
-      <section className="card narrow">
-        <h1>Egg {serialLabel(serial)}</h1>
-        <HeroCard serial={serial} generation={0} genome={null} round={roundOf(hero)} />
-        <EggClock hero={hero} />
-      </section>
+      <>
+        <section className="card narrow">
+          <h1>Egg {serialLabel(serial)}</h1>
+          <HeroCard serial={serial} generation={0} genome={null} round={roundOf(hero)} />
+          <EggClock hero={hero} />
+        </section>
+        <Retire hero={hero} egg />
+      </>
     );
   }
   const genome = hero.sheet.genome as Uint8Array;

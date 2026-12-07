@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { Mode, Roll, encode } from "@arkade/packet-state";
 import * as A from "../../src/world/actions.ts";
 import { p2tr } from "../../src/world/address.ts";
@@ -94,7 +94,7 @@ test("hunts settle exactly as resolveHunt predicts, by a party that does not own
     const stock = pickStock(await W.stockCoins(settler), hunter, predicted);
     if (i === 0) {
       const earlier = await beacon(round - 1);
-      await expectRefused("settled with the signature of another round", W.hunt(settler, stock, hunter, earlier), 0, /Drand\.verify\(/);
+      await expectRefused("settled with the signature of another round", W.hunt(settler, stock, hunter, earlier), 0, /Quicknet\.verify\(/);
     }
     if (predicted.won && !hunts.some((h) => h.won)) {
       const s = W.hunt(settler, stock, hunter, signature);
@@ -149,7 +149,7 @@ test("a stock coin renewed by the publisher still settles a hunt", async () => {
 const expiry = (c: Coin) => ({ txid: c.txid, vout: c.vout, value: c.value, expiresAt: c.expiresAt });
 
 async function beacon(round: number): Promise<Uint8Array> {
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
   return hex.decode((await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000)).signature);
 }
 

@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { orderEntry } from "../../src/world/orders.ts";
 import { rating, resolveDuel } from "../../src/engine/duel.ts";
@@ -213,7 +213,7 @@ async function hatch(payer: FundedWallet, dests: readonly Destination[]): Promis
   }
   const heroes: Hero[] = [];
   for (const [egg, round] of eggs) {
-    await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+    await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
     const signature = hex.decode((await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000)).signature);
     const h = A.hatch(world, egg, signature);
     heroes.push(await readHero(world, await coin(url, (await spend(world, h.legs, h.spec)).arkTxid, 0)));

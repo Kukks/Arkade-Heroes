@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import * as A from "../../src/world/actions.ts";
 import { signCard } from "../../src/world/card.ts";
@@ -51,7 +51,7 @@ async function setup() {
     const offer = await coin(url, await wallet.send({ address: funding.address, amount: Number(funding.amount) }), 0);
     const round = A.nextRound(now());
     const egg = await spendHero(world, A.summon(world, { lane: await laneCoin(world, 0n), offer, owner, round }));
-    await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - now()) * 1_000);
+    await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - now()) * 1_000);
     const beacon = await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000);
     const hatched = await spendHero(world, A.hatch(world, egg, hex.decode(beacon.signature)));
     assert.equal(hatched.state.mode, Mode.IDLE);

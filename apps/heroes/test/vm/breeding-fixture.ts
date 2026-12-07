@@ -6,7 +6,7 @@ import { kinOf } from "../../src/engine/breed.ts";
 import { gen0Genome } from "../../src/engine/genome.ts";
 import * as K from "../../src/world/kernel.ts";
 
-const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8"));
+const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/quicknet.json", import.meta.url), "utf8"));
 const sha = (s: string) => new Uint8Array(createHash("sha256").update(s).digest());
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const sign = (digest: Uint8Array, priv: Uint8Array) => schnorr.sign(digest, priv, new Uint8Array(32));

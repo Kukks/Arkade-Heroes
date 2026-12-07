@@ -3,7 +3,7 @@ import { after } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress, RestExecutorProvider } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../../src/beacon.ts";
 import { Mode, Roll, Sheet, State } from "@arkade/packet-state";
 import * as A from "../../../src/world/actions.ts";
 import { signCard } from "../../../src/world/card.ts";
@@ -28,7 +28,7 @@ export async function heroAfter(world: World, step: A.Spend, vout = 0): Promise<
 }
 
 export async function beacon(round: number): Promise<Uint8Array> {
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - now()) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - now()) * 1_000);
   const value = await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000);
   return hex.decode(value.signature);
 }

@@ -169,6 +169,12 @@ export async function auditFixed(world: World): Promise<void> {
   await auditSources(world);
 }
 
+export async function auditSourceWorld(world: World): Promise<void> {
+  await auditKernel(world);
+  await checkControl(world, [], true, undefined);
+  await auditSources(world);
+}
+
 async function auditSources(world: World): Promise<void> {
   const { lanes } = world.manifest;
   const heroes = new Set([world.assets.hero]);
@@ -185,9 +191,7 @@ async function auditSources(world: World): Promise<void> {
     ids.add(id);
     ranges.push({ floor, ceil });
     try {
-      await auditKernel(source);
-      await checkControl(source, [], true, undefined);
-      await auditSources(source);
+      await auditSourceWorld(source);
     } catch (e) {
       check(false, 8, `source ${id}: ${e instanceof Error ? e.message : String(e)}`);
     }

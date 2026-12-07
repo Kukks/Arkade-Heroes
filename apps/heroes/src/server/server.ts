@@ -6,7 +6,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { hex } from "@scure/base";
 import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../beacon.ts";
 import { Grace, every } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
 import { buy, dueForRenewal, hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
@@ -260,7 +260,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     for (const h of bySerial.values()) {
       if (h.state.mode !== Mode.EGG) continue;
       const round = Number(h.state.modeRound);
-      if (now < timeOfRound(round, EVMNET) + 2 + PAGE_GRACE_MS / 1000) continue;
+      if (now < timeOfRound(round, BEACON) + 2 + PAGE_GRACE_MS / 1000) continue;
       const sig = await fetchRound(round).then((b) => hex.decode(b.signature), (e: unknown) => void unserved(h.serial, round, e));
       if (!sig) continue;
       try {

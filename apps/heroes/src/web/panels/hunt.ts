@@ -1,5 +1,5 @@
 import { hex } from "@scure/base";
-import { EVMNET, verifyBeacon } from "@arkade/beacon";
+import { BEACON, verifyBeacon } from "../../beacon.ts";
 import { Mode, type RecordData } from "@arkade/packet-state";
 import { block, fight, levelOf, monster } from "../../engine/fight.ts";
 import { ENERGY_RATE, XP_PER_ENERGY, energyAt } from "../../world/kernel.ts";
@@ -124,7 +124,7 @@ export function proofOf(t: Tracked, outcome: Outcome, sig: Uint8Array): Check[] 
   const ledger = hex.encode(outcome.data);
   return [
     { label: `Signature of drand round ${t.round}`, value: hex.encode(sig), ok: null },
-    { label: "Checks against the drand public key", value: EVMNET.publicKey, ok: verifyBeacon(EVMNET.publicKey, BigInt(t.round), sig) },
+    { label: "Checks against the drand public key", value: BEACON.publicKey, ok: verifyBeacon(BEACON.publicKey, BigInt(t.round), sig) },
     { label: "Seed from the signature and the session id", value: hex.encode(r.seed), ok: null },
     { label: "The fight from the seed", value: r.won ? `won, ${r.reward} TROPHY` : "lost", ok: null },
     { label: "Equals the outcome on the ledger", value: ledger, ok: hex.encode(r.outcome.data as Uint8Array) === ledger },

@@ -1,10 +1,13 @@
+import { QUICKNET_SCHEME, QUICKNET_SIGNATURE_BYTES } from "./quicknet.ts";
+import type { BeaconChain } from "./relays.ts";
+
 export interface Witness {
   readonly round: bigint;
   readonly sig: Uint8Array;
 }
 
 // The script's verify entrypoint takes (round: int, sig: bytes). Its witness lists
-// the last parameter first: the 64-byte signature, then round as a minimal Script number.
+// the last parameter first: the signature, then round as a minimal Script number.
 
 function encodeScriptNum(value: bigint): Uint8Array {
   if (value === 0n) return new Uint8Array(0);
@@ -33,13 +36,18 @@ function checkRound(round: bigint): void {
   if (round < 1n || round >= 1n << 63n) throw new RangeError(`round ${round} is outside 1 <= round < 2^63`);
 }
 
-export function encodeWitness(w: Witness): Uint8Array[] {
+function checkSignatureLength(sig: Uint8Array, chain?: BeaconChain): void {
+  const size = chain?.scheme === QUICKNET_SCHEME ? QUICKNET_SIGNATURE_BYTES : 64;
+  if (sig.length !== size) throw new TypeError(`sig must be ${size} bytes, got ${sig.length}`);
+}
+
+export function encodeWitness(w: Witness, chain?: BeaconChain): Uint8Array[] {
   checkRound(w.round);
-  if (w.sig.length !== 64) throw new TypeError(`sig must be 64 bytes, got ${w.sig.length}`);
+  checkSignatureLength(w.sig, chain);
   return [new Uint8Array(w.sig), encodeScriptNum(w.round)];
 }
 
-export function decodeWitness(items: readonly Uint8Array[]): Witness {
+export function decodeWitness(items: readonly Uint8Array[], chain?: BeaconChain): Witness {
   if (items.length !== 2) throw new Error(`expected 2 witness items, got ${items.length}`);
   const sig = items[0]!;
   const encoded = items[1]!;
@@ -47,6 +55,6 @@ export function decodeWitness(items: readonly Uint8Array[]): Witness {
   const minimal = encodeScriptNum(round);
   if (minimal.length !== encoded.length || minimal.some((b, i) => b !== encoded[i])) throw new RangeError("round is not minimally encoded");
   checkRound(round);
-  if (sig.length !== 64) throw new TypeError(`sig must be 64 bytes, got ${sig.length}`);
+  checkSignatureLength(sig, chain);
   return { round, sig: new Uint8Array(sig) };
 }
