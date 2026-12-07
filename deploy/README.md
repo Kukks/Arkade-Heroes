@@ -1,5 +1,11 @@
 # Deploy Arkade Heroes on Mutinynet
 
+## Deployments from main
+
+The [CI workflow](../.github/workflows/ci.yml) requests a Dokploy deployment after the repository gate and Docker build pass for a push to `main`. It checks that the tested commit is still at the tip of `main`, then forwards the push event. Dokploy builds its configured source branch. Check Dokploy’s deployment log for the build result after it accepts the request.
+
+Store the application’s deploy URL as the repository Actions secret `DOKPLOY_DEPLOY_WEBHOOK_URL`. Keep **Auto Deploy** enabled in Dokploy so its endpoint accepts requests. Disable the separate push webhook in the GitHub repository settings when switching to Actions as the trigger.
+
 Configure the host for `heroes.mutinynet.arkade.sh` to build the root `Dockerfile` using the repository root as the build context on every push to `main`. The build uses Node 24, the pnpm version in `package.json`, and the committed lockfile. The resulting image runs the coordination server and serves the built page, `/world.json`, and `/api` on the same origin. Route HTTPS traffic for the host to container port `5310`.
 
 Attach one persistent volume at `/data`. It holds `heroes.sqlite` and any SQLite sidecar files. The process runs as the `node` user, UID and GID `1000`. Give that user write access to the mounted directory. The image prepares `/data` for a new named volume.

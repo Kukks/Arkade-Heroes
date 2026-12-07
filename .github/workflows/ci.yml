@@ -47,3 +47,38 @@ jobs:
       - uses: actions/checkout@v4
       # The image sees only what .dockerignore lets in, so a page import outside it passes the gate and fails here.
       - run: docker build -t heroes:ci .
+  deploy:
+    name: Deploy to Dokploy
+    needs: [gate, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request deployment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOKPLOY_DEPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "main has advanced. Deployment skipped."
+            exit 0
+          fi
+
+          if [[ -z "$DOKPLOY_DEPLOY_WEBHOOK_URL" ]]; then
+            echo "::error::Set the DOKPLOY_DEPLOY_WEBHOOK_URL Actions secret."
+            exit 1
+          fi
+
+          response=$(mktemp)
+          trap 'rm -f -- "$response"' EXIT
+          status=$(curl --silent --show-error --proto '=https' --connect-timeout 10 --max-time 30 \
+            --request POST --header 'Content-Type: application/json' --header 'X-GitHub-Event: push' \
+            --data-binary "@$GITHUB_EVENT_PATH" --output "$response" --write-out '%{http_code}' \
+            --url "$DOKPLOY_DEPLOY_WEBHOOK_URL")
+          if [[ "$status" != 200 ]] || ! jq -e '.message == "Application deployed successfully"' "$response" >/dev/null 2>&1; then
+            echo "::error::Dokploy did not accept the deployment (HTTP $status)."
+            exit 1
+          fi
+          echo "Dokploy accepted the deployment request for $GITHUB_SHA."

@@ -24,7 +24,7 @@ Built and tested at this commit:
 
 In progress: moving heroes across a change of the operator's signer key, and further server and kernel hardening.
 
-CI runs `pnpm gate` and builds the image on every pull request and every push to `main`, and the operator end-to-end suite against a pinned regtest operator and executor on every push to `main`.
+CI runs `pnpm gate` and builds the image on pull requests and pushes to `main`. On `main`, successful checks trigger the [Mutinynet deployment](deploy/README.md#deployments-from-main). A separate workflow runs the operator end-to-end suite against pinned regtest services.
 
 Next: serving the Mutinynet world's page to players.
 
