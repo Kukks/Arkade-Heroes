@@ -12,7 +12,7 @@ import type { Signer } from "./tx.ts";
 import type { World } from "./world.ts";
 
 export { keepDigest };
-export const keepTemplateId = "9b5281540607e477363db0425cd14bf7ab0f7d80135399ddacf95b80b36ff78d";
+export const keepTemplateId = "bc48707e919a95bcb45b94c84950187eb83058aa1096e5888a75ddc18713266f";
 
 const utf8 = new TextEncoder();
 const scriptNum = ScriptNum();

@@ -9,7 +9,7 @@ import { hex } from "@scure/base";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { ArkAddress } from "@arkade-os/sdk";
 import { Sheet, State, decode } from "@arkade/packet-state";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import * as A from "../../src/world/actions.ts";
 import { audit, liveCheck } from "../../src/world/audit.ts";
 import { encodeDestination, signCard, type Destination } from "../../src/world/card.ts";
@@ -244,7 +244,7 @@ test("kill and converge: killed after a payment and again before the egg's round
   await kill(s);
   s = await startServer();
   const egg = await waitFor("second egg", async () => (await listed(s, away.key)).find((h) => !before.has(h.serial) && modeOf(h) === 1n), 90_000);
-  const due = timeOfRound(Number(decode(State, hex.decode(egg.state)).modeRound), EVMNET) + 2;
+  const due = timeOfRound(Number(decode(State, hex.decode(egg.state)).modeRound), BEACON) + 2;
   assert.ok(now() < due, `the egg's round was due ${now() - due}s ago`);
   await kill(s);
   s = await startServer();
@@ -285,7 +285,7 @@ test("the server completes an accepted hatch while staying ready", async () => {
   const round = A.nextRound(now());
   const sm = A.summon(world, { lane: await laneCoin(world, 0n), offer, owner: p.dest, round });
   const egg = await readHero(world, await coin(url, (await spend(world, sm.legs, sm.spec)).arkTxid, 0));
-  await sleep(Math.max(0, (timeOfRound(round, EVMNET) + 2 - now()) * 1000));
+  await sleep(Math.max(0, (timeOfRound(round, BEACON) + 2 - now()) * 1000));
   const sig = await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 30_000);
   const h = A.hatch(world, egg, hex.decode(sig.signature));
   const req = await build(world, h.legs, h.spec);

@@ -1,0 +1,10 @@
+pragma arkade ^0.2.0;
+
+import "./quicknet.ark";
+
+contract QuicknetExample(bytes pk) {
+  @allow(unsigned-spend-path, "exercise the public beacon verification")
+  function reveal(int round, bytes sig) {
+    Quicknet.verify(pk, round, sig);
+  }
+}

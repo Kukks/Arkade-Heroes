@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
-import { EVMNET, type ChainInfo } from "@arkade/beacon";
+import { BEACON, type ChainInfo } from "../beacon.ts";
 import { block, critOf, dodgeOf, fight, levelOf, ringPct, type FighterBlock, type Side } from "./fight.ts";
 
 export const DUEL_LEAD = 42;
@@ -10,7 +10,7 @@ export const MAX_REPLAY_ROUNDS = 20;
 export const rating = (b: FighterBlock): number => b.hp + b.atk + b.mag + b.def + b.init + b.grace + b.fortune;
 
 /** The first beacon round due at or after `start + DUEL_LEAD`. */
-export const duelRound = (start: number | bigint, chain: ChainInfo = EVMNET): number =>
+export const duelRound = (start: number | bigint, chain: ChainInfo = BEACON): number =>
   Math.floor((Number(start) + DUEL_LEAD - chain.genesis + chain.period - 1) / chain.period) + 1;
 
 export const duelSeed = (sig: Uint8Array, sessionId: Uint8Array): Uint8Array => sha256(concatBytes(sig, sessionId));

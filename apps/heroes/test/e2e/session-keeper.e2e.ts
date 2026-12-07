@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
-import { fetchRound } from "@arkade/beacon";
+import { fetchRound } from "../../src/beacon.ts";
 import { Mode, Roll, encode } from "@arkade/packet-state";
 import { orderEntry } from "../../src/world/orders.ts";
 import { duelRound, resolveDuel } from "../../src/engine/duel.ts";

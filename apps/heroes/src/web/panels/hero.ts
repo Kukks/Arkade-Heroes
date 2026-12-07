@@ -60,16 +60,18 @@ export function unstashRefusal(world: Pick<World, "assets">, hero: Pick<Hero, "c
 }
 
 /** Why the hero cannot retire now, as `retire` refuses it, or null. */
-export function retireBlock(world: Pick<World, "assets">, hero: Pick<Hero, "coin" | "state">): string | null {
-  if (hero.state.mode !== Mode.IDLE) return "It is in a session, and can retire once the session ends.";
+export function retireBlock(world: Pick<World, "assets">, hero: Pick<Hero, "coin" | "state">, egg = false): string | null {
+  if (egg && hero.state.mode !== Mode.EGG) return "This egg has already hatched.";
+  if (!egg && hero.state.mode !== Mode.IDLE) return "It is in a session, and can retire once the session ends.";
   const kinds = bagOf(world, hero).length;
   return kinds ? `Its bag holds ${kinds} kind${kinds === 1 ? "" : "s"} of asset. Unstash ${kinds === 1 ? "it" : "them"} first.` : null;
 }
 
 /** The hero as the ledger has it now, or why a panel will not act on it. */
-export async function liveHero(game: Pick<Game, "world" | "player">, serial: bigint): Promise<Hero | string> {
+export async function liveHero(game: Pick<Game, "world" | "player">, serial: bigint, egg = false): Promise<Hero | string> {
   const live = await heroBySerial(game.world, serial);
   if (!live || hex.encode(live.sheet.ownerKey as Uint8Array) !== hex.encode(game.player.key)) return "This hero is no longer in your wallet.";
+  if (egg) return live.state.mode === Mode.EGG ? live : "This egg has already hatched.";
   return live.state.mode === Mode.IDLE ? live : "This hero is busy. It can act again once its session ends.";
 }
 

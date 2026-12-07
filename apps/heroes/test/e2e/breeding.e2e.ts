@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { breedsOf, cooldownOf, kinOf, mix } from "../../src/engine/breed.ts";
 import { Locus, expressed, hatchSeed } from "../../src/engine/genome.ts";
@@ -235,6 +235,6 @@ async function measured(name: string, s: A.Spend) {
 }
 
 async function beacon(round: number): Promise<Uint8Array> {
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
   return hex.decode((await waitFor(`drand round ${round}`, () => fetchRound(round).catch(() => undefined), 60_000)).signature);
 }

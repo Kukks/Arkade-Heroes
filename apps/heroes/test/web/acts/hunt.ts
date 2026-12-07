@@ -1,7 +1,7 @@
 // The hunt: a depth-0 hunt from its own screen, the sheet's facts, the drand wait, the fight and the page's own settlement, each against the ledger.
 import assert from "node:assert/strict";
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../../src/beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { levelOf } from "../../../src/engine/fight.ts";
 import { p2tr } from "../../../src/world/address.ts";
@@ -82,7 +82,7 @@ const act: Act = async (kit) => {
   await kit.shot(page, "hero-page");
   await go(`/hunt?hero=${serial}`);
 
-  const due = timeOfRound(round, EVMNET);
+  const due = timeOfRound(round, BEACON);
   const beacon = await waitFor(`drand round ${round}`, async () =>
     (Date.now() / 1000 >= due + 2 ? fetchRound(round).catch(() => undefined) : undefined), (due + 120) * 1000 - Date.now());
   const expected = resolveHunt(hunter, hex.decode(beacon.signature));

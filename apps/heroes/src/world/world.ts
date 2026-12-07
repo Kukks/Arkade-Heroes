@@ -2,7 +2,7 @@ import { hex } from "@scure/base";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { arkade, asset, getNetwork, networks, type ArkProvider, type IndexerProvider, type NetworkName } from "@arkade-os/sdk";
-import { EVMNET, publicKeyFields } from "@arkade/beacon";
+import { BEACON } from "../beacon.ts";
 import heroArtifact from "../../contracts/artifacts/hero.json" with { type: "json" };
 import laneArtifact from "../../contracts/artifacts/mint_lane.json" with { type: "json" };
 import offerArtifact from "../../contracts/artifacts/offer.json" with { type: "json" };
@@ -215,8 +215,8 @@ function derive(client: arkade.Arkade, e: ModuleEntry, worldWide: Readonly<Recor
 
 function moduleArgs(manifest: Manifest, hero: string) {
   return {
-    heroAsset: assetArg(hero), worldId: hex.decode(manifest.genesis), beacon: publicKeyFields(EVMNET.publicKey),
-    beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), renewWindow: BigInt(validateRenewWindow(manifest.renewWindow)),
+    heroAsset: assetArg(hero), worldId: hex.decode(manifest.genesis), beacon: hex.decode(BEACON.publicKey),
+    beaconGenesis: BigInt(BEACON.genesis), beaconPeriod: BigInt(BEACON.period), renewWindow: BigInt(validateRenewWindow(manifest.renewWindow)),
     publisher: hex.decode(manifest.publisher), gear: manifest.gear ? assetArg(manifest.gear.ctrl).txid : new Uint8Array(32),
   } satisfies Record<(typeof WORLD_WIDE)[number], arkade.ArkadeNestedValue>;
 }
@@ -284,7 +284,7 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
   const assets = assetIds(manifest.genesis);
   const worldWide = moduleArgs(manifest, assets.hero);
   const { heroAsset, worldId, renewWindow, publisher } = worldWide;
-  const beaconKey = hex.decode(EVMNET.publicKey);
+  const beaconKey = hex.decode(BEACON.publicKey);
   validateRoundCap(manifest.duel?.roundCap, "manifest.duel.roundCap");
   const client = deps.client ?? await connect(deps, manifest.network);
   const p = programsOf(deps);
@@ -335,7 +335,7 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
   const lanes = new Map(manifest.lanes.map((l) => [l.id, client.contract(p.lane, {
     heroAsset, heroCtrl: assetArg(assets.heroCtrl), seqAsset, gen0Asset: assetArg(assets.gen0),
     worldId, laneId: l.id, seqSupply: l.seqSupply, treasury: hex.decode(l.treasury), price: l.price, publisher,
-    beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), ...constants,
+    beaconGenesis: BigInt(BEACON.genesis), beaconPeriod: BigInt(BEACON.period), ...constants,
     breedHash, breedPrice: l.breedPrice, ...pieces,
     ...(l.source ? { srcHero: assetArg(l.source.hero), srcRetire: hex.decode(l.source.retireHash), srcFloor: l.source.floor, srcCeil: l.source.ceil } : NO_SOURCE),
   })]));

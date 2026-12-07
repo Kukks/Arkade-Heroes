@@ -11,7 +11,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { base64, hex } from "@scure/base";
 import { CSVMultisigTapscript, Extension, Transaction, asset, type ExtensionPacket } from "@arkade-os/sdk";
-import { EVMNET, EVMNET_RELAYS, roundAt, timeOfRound } from "@arkade/beacon";
+import { BEACON, BEACON_RELAYS, roundAt, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
 import { gen0Genome } from "../engine/genome.ts";
 import { p2tr } from "../world/address.ts";
@@ -29,9 +29,9 @@ import { start } from "./server.ts";
 
 const realFetch = globalThis.fetch;
 const GRACE_MS = 5_000;
-const DRAND = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8")) as { round: number; signature: string };
+const DRAND = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/quicknet.json", import.meta.url), "utf8")) as { round: number; signature: string };
 // A duel started at the vector's round must still fit the session cap, so these tests run at that round, not today.
-const AT_ROUND = (timeOfRound(DRAND.round, EVMNET) + 60) * 1000;
+const AT_ROUND = (timeOfRound(DRAND.round, BEACON) + 60) * 1000;
 
 interface Vtxo {
   readonly outpoint: { readonly txid: string; readonly vout: number };
@@ -148,7 +148,7 @@ async function operator(t: TestContext) {
       return fail.has(kind) ? unavailable() : Response.json(body());
     };
     const q = u.searchParams;
-    if (EVMNET_RELAYS.some((r) => u.href.startsWith(r))) return reply("relay", () => relay.body);
+    if (BEACON_RELAYS.some((r) => u.href.startsWith(r))) return reply("relay", () => relay.body);
     if (u.origin === url && u.pathname === "/v1/info") return reply("info", () => info);
     const one = u.pathname.match(/^\/v1\/indexer\/virtualTx\/([0-9a-f]{64})$/)?.[1];
     if (u.origin === url && one && txs.has(one)) return reply(`tx ${one}`, () => ({ txs: [txs.get(one)] }));
@@ -425,7 +425,7 @@ test("the offer scan asks the indexer for spendable coins only", async (t) => {
 
 test("a tick phase that throws is logged and the phases after it still run", async (t) => {
   const f = await operator(t);
-  f.egg(roundAt(nowSeconds() - 600, EVMNET));
+  f.egg(roundAt(nowSeconds() - 600, BEACON));
   await f.start();
   await f.ready();
   const d = await f.destination(60);
@@ -443,7 +443,7 @@ test("a tick phase that throws is logged and the phases after it still run", asy
 
 test("ready waits for a scan that read every hero coin and lapses three ticks after the last complete one; hero answers say when they are stale", async (t) => {
   const f = await operator(t);
-  const egg = f.egg(roundAt(nowSeconds() + 3_600, EVMNET));
+  const egg = f.egg(roundAt(nowSeconds() + 3_600, BEACON));
   const read = `tx ${egg.outpoint.txid}`;
   f.fail.add(read);
   await f.start(100);
@@ -473,10 +473,10 @@ test("ready waits for a scan that read every hero coin and lapses three ticks af
 test("a tick that works two and a half intervals after its scan leaves the server ready: the view ages from the end of that tick", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const f = await operator(t);
-  f.egg(roundAt(nowSeconds() - 600, EVMNET));
+  f.egg(roundAt(nowSeconds() - 600, BEACON));
   const tickMs = 100;
   // The clock moves only here: the relays take 2.5 intervals in the hatch, and one idle interval passes before each scan.
-  f.before.set("relay", () => t.mock.timers.tick(2.5 * tickMs / EVMNET_RELAYS.length));
+  f.before.set("relay", () => t.mock.timers.tick(2.5 * tickMs / BEACON_RELAYS.length));
   const atScan: string[] = [];
   f.before.set("heroes", async () => {
     t.mock.timers.tick(tickMs);
@@ -492,7 +492,7 @@ test("a tick that works two and a half intervals after its scan leaves the serve
 test("the relay log forgets a serial once a scan no longer finds it an egg", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const f = await operator(t);
-  const egg = f.egg(roundAt(nowSeconds() - 600, EVMNET));
+  const egg = f.egg(roundAt(nowSeconds() - 600, BEACON));
   const failures = () => f.logs.filter((l) => l.step === "hatch" && l.error);
   await f.start();
   await until("a relay failure logged", () => failures().length === 1);
@@ -501,7 +501,7 @@ test("the relay log forgets a serial once a scan no longer finds it an egg", asy
   await until("two scans without the egg", () => f.count("heroes") >= scans + 2);
   egg.isSpent = false;
   const asked = f.count("relay");
-  await until("the relays asked again", () => f.count("relay") >= asked + EVMNET_RELAYS.length);
+  await until("the relays asked again", () => f.count("relay") >= asked + BEACON_RELAYS.length);
   await f.stop();
   assert.equal(failures().length, 2, "within ten minutes, so only a forgotten serial is logged again");
   assert.deepEqual(f.unexpected, []);
@@ -510,15 +510,15 @@ test("the relay log forgets a serial once a scan no longer finds it an egg", asy
 test("when every relay fails for a due egg the server logs its serial, round and the relays' errors, at most once every ten minutes", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const f = await operator(t);
-  const round = roundAt(nowSeconds() - 600, EVMNET);
+  const round = roundAt(nowSeconds() - 600, BEACON);
   f.egg(round);
   await f.start();
   const failures = () => f.logs.filter((l) => l.step === "hatch" && l.error);
-  await until("relays asked on three ticks", () => f.count("relay") >= 3 * EVMNET_RELAYS.length);
+  await until("relays asked on three ticks", () => f.count("relay") >= 3 * BEACON_RELAYS.length);
   assert.equal(failures().length, 1);
   const line = failures()[0]!;
   assert.deepEqual([line.serial, line.round], [BASE.toString(), round]);
-  for (const relay of EVMNET_RELAYS) assert.ok(line.error!.includes(relay), line.error);
+  for (const relay of BEACON_RELAYS) assert.ok(line.error!.includes(relay), line.error);
   t.mock.timers.tick(10 * 60_000);
   await until("a second failure line", () => failures().length === 2);
   await f.stop();
@@ -691,7 +691,7 @@ test("each tick decides every session once: a duel's pair is revealed in one ste
   f.relay.body = DRAND;
   const now = nowSeconds();
   const [a, b, lone] = [serialOf(0n, 2n), serialOf(0n, 3n), serialOf(0n, 4n)];
-  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const t0 = BigInt(timeOfRound(DRAND.round, BEACON) - DUEL_LEAD);
   const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
     module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
   });
@@ -724,7 +724,7 @@ function revealing(f: Awaited<ReturnType<typeof operator>>) {
   f.relay.body = DRAND;
   const now = nowSeconds();
   const [a, b] = [serialOf(0n, 2n), serialOf(0n, 3n)];
-  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const t0 = BigInt(timeOfRound(DRAND.round, BEACON) - DUEL_LEAD);
   const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
     module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
   });
@@ -854,7 +854,7 @@ test("the renewal round passes over a pool coin within the life of a duel past i
   const f = await operator(t);
   const now = nowSeconds();
   const [a, b] = [serialOf(0n, 2n), serialOf(0n, 3n)];
-  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const t0 = BigInt(timeOfRound(DRAND.round, BEACON) - DUEL_LEAD);
   const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
     module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
   });
@@ -879,7 +879,7 @@ test("the renewal round passes over a pool coin within the life of a duel past i
 function pastReveal(f: Awaited<ReturnType<typeof operator>>) {
   const now = nowSeconds();
   const [a, b] = [serialOf(0n, 2n), serialOf(0n, 3n)];
-  const t0 = BigInt(timeOfRound(DRAND.round, EVMNET) - DUEL_LEAD);
+  const t0 = BigInt(timeOfRound(DRAND.round, BEACON) - DUEL_LEAD);
   const duelist = (serial: bigint, partner: bigint) => entrant(f.world, serial, {
     module: f.world.duel.pkScript.slice(2), t: t0, length: BigInt(now + 3_600) - t0, partner, sid: sessionId(a, 1n),
   });

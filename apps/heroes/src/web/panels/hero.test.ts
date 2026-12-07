@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Mode } from "@arkade/packet-state";
-import { retire, stashFunding, unstash } from "../../world/actions.ts";
+import { abandonEgg, retire, stashFunding, unstash } from "../../world/actions.ts";
 import { p2tr } from "../../world/address.ts";
-import { CARRIER, ENERGY_CAP, ENERGY_RATE, PURSE_CAP, eggSheet, eggState, serialOf, trained } from "../../world/kernel.ts";
+import { CARRIER, ENERGY_CAP, ENERGY_RATE, PURSE_CAP, abandonEggDigest, eggSheet, eggState, retireDigest, serialOf, trained } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { assetIds, type World } from "../../world/world.ts";
 import { bagOf, retireBlock, stashRefusal, trainPreview, trainRefusal, unstashRefusal } from "./hero.ts";
@@ -102,4 +102,23 @@ test("retire is disabled with its reason while the hero is in a session or its b
     assert.equal(retireBlock(world, h), reason);
     assert.equal(throws(() => retire(world, h, { payout: KEY, notAfter: 9n, sig: new Uint8Array(64) })), reason !== null, reason ?? "idle and empty");
   }
+});
+
+
+test("abandoning an egg recovers its held sats, burns its serial, and signs a distinct action", () => {
+  const terms = { payout: KEY, notAfter: 9n, sig: new Uint8Array(64) };
+  const state = eggState(serial, 123n);
+  const egg = hero(CARRIER, [], state);
+  assert.equal(retireBlock(world, egg, true), null);
+  assert.equal(retireBlock(world, hero(CARRIER), true), "This egg has already hatched.");
+  assert.throws(() => abandonEgg(world, hero(CARRIER), terms), /an egg/);
+  assert.throws(() => abandonEgg(world, hero(CARRIER, [[kinds[0]!, 1n]], state), terms), /bag empty/);
+  const exit = abandonEgg(world, egg, terms);
+  assert.equal(exit.legs[0]?.fn, "retire");
+  assert.deepEqual(exit.legs[0]?.args?.slice(1, 3), [new Uint8Array(32), 0n]);
+  assert.deepEqual(exit.spec.outputs, [{ script: p2tr(KEY), amount: CARRIER }]);
+  assert.deepEqual(exit.spec.assets, [{ assetId: HERO, inputs: [{ vin: 0, amount: serial }], outputs: [] }]);
+  assert.equal(exit.spec.packets, undefined);
+  const signed = { ...terms, worldId: KEY, serial, seq: 0n };
+  assert.notDeepEqual(abandonEggDigest(signed), retireDigest({ ...signed, destination: new Uint8Array(32) }));
 });

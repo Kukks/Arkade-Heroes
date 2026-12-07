@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
 import { ArkAddress, Transaction } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import * as A from "../../src/world/actions.ts";
 import { audit } from "../../src/world/audit.ts";
 import { signCard, type Destination } from "../../src/world/card.ts";
@@ -58,7 +58,7 @@ async function until<T>(what: string, fn: () => Promise<T | undefined | null | f
 const listed = (txid: string, vout: number) => until(`${txid}:${vout}`, () => coinAt(url, txid, vout));
 
 async function beacon(round: number): Promise<Uint8Array> {
-  await sleep(Math.max(0, timeOfRound(round, EVMNET) + 2 - Number(now())) * 1_000);
+  await sleep(Math.max(0, timeOfRound(round, BEACON) + 2 - Number(now())) * 1_000);
   return hex.decode((await until(`drand round ${round}`, () => fetchRound(round).catch(() => undefined))).signature);
 }
 

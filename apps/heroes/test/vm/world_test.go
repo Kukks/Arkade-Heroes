@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math/big"
 	"os"
 	"strconv"
 	"strings"
@@ -79,11 +78,11 @@ type fixtureJSON struct {
 		Program string `json:"program"`
 	} `json:"keys"`
 	Beacon struct {
-		Genesis   int64             `json:"genesis"`
-		Period    int64             `json:"period"`
-		Round     int64             `json:"round"`
-		Signature string            `json:"signature"`
-		PK        map[string]string `json:"pk"`
+		Genesis   int64  `json:"genesis"`
+		Period    int64  `json:"period"`
+		Round     int64  `json:"round"`
+		Signature string `json:"signature"`
+		PublicKey string
 	} `json:"beacon"`
 	Hero struct {
 		Serial  string     `json:"serial"`
@@ -249,15 +248,7 @@ func (w *world) heroTreeIn(t *testing.T, worldID []byte, heroAsset asset.AssetId
 	maps.Copy(values, w.bidPieces(t))
 	vmtest.PutAssetID(t, values, "heroAsset", heroAsset)
 	vmtest.PutAssetID(t, values, "seqAsset", w.seq)
-	beaconKey := make([]byte, 128)
-	for i, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
-		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
-		if !ok {
-			t.Fatalf("beacon pk %s", coord)
-		}
-		n.FillBytes(beaconKey[i*32 : (i+1)*32])
-	}
-	values["beaconKey"] = beaconKey
+	values["beaconKey"] = unhex(t, w.f.Beacon.PublicKey)
 	first := vmtest.Tree(t, w.heroArt, values, server, w.emu.PubKey())
 	engageHash := arkade.ArkadeScriptHash(first.Scripts["engage"])
 	breedHash := arkade.ArkadeScriptHash(first.Scripts["breed"])

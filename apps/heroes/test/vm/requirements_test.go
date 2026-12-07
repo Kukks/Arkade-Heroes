@@ -87,17 +87,22 @@ func TestHatchRequirements(t *testing.T) {
 		c.witness["sig"] = sig
 		c.outSheets[0] = patch(c.outSheets[0], 72, genomeOf(sig, serial)...)
 	}
-	// Library requires carry no message in the source map; the 63-byte refusal locates "sig length".
+	// Library requires carry no message in the source map; the truncated refusal locates "sig length".
 	short := w.hatchCase(t)
-	withSig(&short, beaconSig[:63])
+	withSig(&short, beaconSig[:len(beaconSig)-1])
 	ptx, vin := w.buildHero(t, short)
 	err := w.run(ptx, vin, short.clock, 0, "")
 	if err == nil || positionRe.FindString(err.Error()) == "" {
-		t.Fatalf("a 63-byte signature was not refused at a script position: %v", err)
+		t.Fatalf("a truncated signature was not refused at a script position: %v", err)
 	}
 	sizeCheck := positionRe.FindString(err.Error())
-	p, _ := new(big.Int).SetString("21888242871839275222246405745257275088696311157297823662689037894645226208583", 10)
-	yPlusP := cat(beaconSig[:32], new(big.Int).Add(new(big.Int).SetBytes(beaconSig[32:]), p).FillBytes(make([]byte, 32)))
+	p, _ := new(big.Int).SetString("1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab", 16)
+	x := new(big.Int).SetBytes(patch(beaconSig, 0, beaconSig[0]&0x1f))
+	xPlusP := x.Add(x, p).FillBytes(make([]byte, len(beaconSig)))
+	if xPlusP[0]&0xe0 != 0 {
+		t.Fatal("x + p does not fit the compressed coordinate")
+	}
+	xPlusP[0] |= beaconSig[0] & 0xe0
 	bred := func(c *heroCase) {
 		c.sheets[0] = patch(c.sheets[0], 104, cat(le(base+1, 8), le(base+2, 8), le(1, 2))...)
 		c.outSheets[0] = patch(c.outSheets[0], 104, c.sheets[0][104:]...)
@@ -113,15 +118,15 @@ func TestHatchRequirements(t *testing.T) {
 	}
 
 	w.runHero(t, func() heroCase { return w.hatchCase(t) }, []heroRow{
-		{"U1", "a 65-byte signature, its genome ground from the extra byte", func(c *heroCase) {
+		{"U1", "a 49-byte signature, its genome ground from the extra byte", func(c *heroCase) {
 			withSig(c, cat(beaconSig, []byte{0x2a}))
-		}, "Drand.verifyKey(", []string{"OP_NUMEQUALVERIFY", sizeCheck + ":"}},
-		{"U1h", "honest: the 64-byte signature", func(c *heroCase) { withSig(c, beaconSig) }, "", nil},
+		}, "Quicknet.verify(", []string{"OP_NUMEQUALVERIFY", sizeCheck + ":"}},
+		{"U1h", "honest: the 48-byte signature", func(c *heroCase) { withSig(c, beaconSig) }, "", nil},
 		{"U7", "a bred egg (sire, dam, generation 1) hatches by the beacon", bred, "first generation", nil},
 		{"U7h", "honest: the first-generation egg", nil, "", nil},
 		{"U9", "sixteen groups kept, a seventeenth issues", seventeenth, "at most 16 asset groups", nil},
 		{"U9h", "honest: sixteen groups kept", sixteen, "", nil},
-		{"X1", "y coordinate re-encoded as y + p", func(c *heroCase) { withSig(c, yPlusP) }, "Drand.verifyKey(", []string{"OP_ECPAIRING"}},
+		{"X1", "x coordinate re-encoded as x + p", func(c *heroCase) { withSig(c, xPlusP) }, "Quicknet.verify(", []string{"OP_CHECKSIGFROMSTACK"}},
 	})
 }
 

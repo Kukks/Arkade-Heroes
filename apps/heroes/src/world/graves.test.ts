@@ -118,6 +118,16 @@ test("a hero whose last coin retire spent is retired, at that transaction's time
   assert.deepEqual(fate && { ...fate, last: fate.last.serial }, { kind: "retired", txid: retire.id, at: DIED, last: S });
 });
 
+test("an egg abandoned by its owner is recorded as abandoned", async (t) => {
+  const egg = txOf([{ script: world.heroScript(S), units: S }], {
+    [Sheet.type]: [encode(Sheet, eggSheet(S, owner, owner))], [State.type]: [encode(State, eggState(S, 1n))],
+  });
+  const exit = txOf([{ script: p2tr(owner) }], {}, [world.hero(S), "retire"]);
+  serve(t, [{ tx: egg, spentBy: exit }, { tx: exit, createdAt: DIED }]);
+  const fate = await fateOf(world, S);
+  assert.deepEqual(fate && { ...fate, last: fate.last.state.mode }, { kind: "abandoned", txid: exit.id, at: DIED, last: Mode.EGG });
+});
+
 test("a hero retired into a destination lane's immigrate is recorded as moved", async (t) => {
   const lane = world.manifest.lanes[0]!, serial = serialOf(lane.id, 21n), retiring = world.hero(serial);
   const destination = await instantiate({ ...world.manifest, genesis: "42".repeat(32), lanes: [{ ...lane, id: 4n }] }, deps);

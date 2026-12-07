@@ -1,12 +1,12 @@
 pragma arkade ^0.2.0;
 
-import "../../../../packages/beacon/contracts/drand.ark";
+import "../../../../packages/beacon/contracts/quicknet.ark";
 import "../lib/fight.ark";
 
 // A stock coin holds sats and TROPHY. `hunt` settles the hunt of the hero at input 1: the first
 // beacon round due HUNT_LEAD seconds after the session's start picks the creature and every roll.
 // ponytail: stock cannot be withdrawn; add a publisher-signed, single-input function when a world needs to close its Wilds.
-contract Wilds(AssetId heroAsset, AssetId trophy, G2Point beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int stockWindow, pubkey publisher) {
+contract Wilds(AssetId heroAsset, AssetId trophy, bytes beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int stockWindow, pubkey publisher) {
   const int BASE = 4294967296;
   const int CARRIER = 330;
   const int HUNT_ENERGY = 10;
@@ -50,7 +50,7 @@ contract Wilds(AssetId heroAsset, AssetId trophy, G2Point beacon, int beaconGene
     require(substr(entry, 12, 30) == int2bytes(0, 30), "other terms zero");
 
     int round = (start + HUNT_LEAD - beaconGenesis + beaconPeriod - 1) / beaconPeriod + 1;
-    Drand.verify(beacon, round, sig);
+    Quicknet.verify(beacon, round, sig);
     bytes32 seed = sha256(sig + substr(st, 72, 12));
     bytes a = Fight.block(bytes32(substr(sheet, 72, 32)), Fight.levelOf(bytes2uint(substr(st, 8, 4))));
     bytes b = Fight.monster(seed, element, depth);

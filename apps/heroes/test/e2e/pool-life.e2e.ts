@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { ArkAddress } from "@arkade-os/sdk";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../../src/beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import * as A from "../../src/world/actions.ts";
 import { signCard, type Destination } from "../../src/world/card.ts";
@@ -42,7 +42,7 @@ const signerOf = (h: Hero) => keySigner(owners.find((o) => hex.encode(o.pub) ===
 const expiry = (c: Coin) => BigInt(c.expiresAt!);
 const u32 = (p: Uint8Array | undefined) => (p?.length === 4 ? BigInt(new DataView(p.buffer, p.byteOffset, 4).getUint32(0, true)) : undefined);
 const beacon = (round: number) => waitFor(`drand round ${round}`, async () =>
-  Date.now() / 1000 > timeOfRound(round, EVMNET) && fetchRound(round).then((r) => hex.decode(r.signature), () => undefined), Infinity);
+  Date.now() / 1000 > timeOfRound(round, BEACON) && fetchRound(round).then((r) => hex.decode(r.signature), () => undefined), Infinity);
 
 let world: World;
 let heroes: Hero[];

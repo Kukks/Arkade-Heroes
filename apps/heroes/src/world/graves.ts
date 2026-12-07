@@ -29,6 +29,7 @@ export interface Fought {
 export type Fate =
   | { readonly kind: "buried"; readonly txid: string; readonly at: number | undefined; readonly last: Hero; readonly by: bigint; readonly fight: Fought }
   | { readonly kind: "retired"; readonly txid: string; readonly at: number | undefined; readonly last: Hero }
+  | { readonly kind: "abandoned"; readonly txid: string; readonly at: number | undefined; readonly last: Hero }
   | { readonly kind: "moved"; readonly txid: string; readonly at: number | undefined; readonly last: Hero }
   | { readonly kind: "lapsed" | "frozen"; readonly last: Hero };
 
@@ -186,7 +187,7 @@ export async function fateOf(world: World, serial: bigint): Promise<Fate | undef
   if (!moved && lead !== "retire" && lead !== "deathMatch.bury") throw new Error(`${txid} spent hero ${serial}'s last coin by an unknown path`);
   const at = (await coin(url, txid, 0).catch(() => undefined))?.createdAt;
   if (moved) return { kind: "moved", txid, at, last };
-  if (lead === "retire") return { kind: "retired", txid, at, last };
+  if (lead === "retire") return { kind: last.state.mode === Mode.EGG ? "abandoned" : "retired", txid, at, last };
   if (sessionKind(world, last) !== "deathMatch") throw new Error(`hero ${serial}: this build cannot derive its last death match`);
   const by = last.state.partner as bigint;
   if (!outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === by && hex.encode(tx.getOutput(v).script!) === hex.encode(world.heroScript(by)))) {

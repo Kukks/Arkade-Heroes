@@ -1,7 +1,7 @@
 pragma arkade ^0.2.0;
 
 import "../../../../packages/signed-actions/contracts/auth.ark";
-import "../../../../packages/beacon/contracts/drand.ark";
+import "../../../../packages/beacon/contracts/quicknet.ark";
 import "../lib/fight.ark";
 import "../lib/gear.ark";
 
@@ -18,7 +18,7 @@ struct Pair {
 
 // A roll from stage 1, 96 B: serial 0, stage 8, role 9, block 10, own side of the fight state 35,
 // next round 40, seed 41, own side of the matchup 73, zeros 76. Side a is the challenger.
-contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int poolWindow, int roundCap, pubkey publisher, bytes32 gear) {
+contract Duel(AssetId heroAsset, bytes32 worldId, bytes beacon, int beaconGenesis, int beaconPeriod, int renewWindow, int poolWindow, int roundCap, pubkey publisher, bytes32 gear) {
   const int BASE = 4294967296;
   const int DUEL_LEAD = 42;
   const int MIN_LENGTH = 3600;
@@ -195,7 +195,7 @@ contract Duel(AssetId heroAsset, bytes32 worldId, G2Point beacon, int beaconGene
     require(inBand(challengerRoll, bb), "acceptor inside the band");
     int start = bytes2uint(substr(p.one.state, 101, 4));
     require(bytes2uint(substr(p.one.state, 105, 4)) - start >= MIN_LENGTH, "session long enough");
-    Drand.verify(beacon, (start + DUEL_LEAD - beaconGenesis + beaconPeriod - 1) / beaconPeriod + 1, sig);
+    Quicknet.verify(beacon, (start + DUEL_LEAD - beaconGenesis + beaconPeriod - 1) / beaconPeriod + 1, sig);
     bytes tail = 0x00 + sha256(sig + substr(p.one.state, 72, 12));
     bytes m = Fight.matchup(ba, bb);
     bytes rc = c.mine + 0x0100 + ba + left(ba, 2) + 0x000000 + tail + left(m, 3) + int2bytes(0, 20);

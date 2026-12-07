@@ -5,7 +5,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
-import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { BEACON, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
 import { listing } from "../../test/listing.ts";
 import { gen0Genome } from "../engine/genome.ts";
@@ -80,7 +80,7 @@ test("so when that first challenge is the one accepted and its hero loses, the p
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ round: f.friendly.round, signature: f.friendly.signature })));
   const signed: string[] = [];
   const seen = { heroes: pair, rolls: f.staked.rolls.map((r: string) => hex.decode(r)), stock: [], pool: [coin({ script: hex.encode(world.duel.pkScript), expiresAt: f.t + f.length + f.renewWindow })] };
-  await concession(world, seen, { fn: "beacon", round: f.friendly.round }, timeOfRound(f.friendly.round, EVMNET) + 2,
+  await concession(world, seen, { fn: "beacon", round: f.friendly.round }, timeOfRound(f.friendly.round, BEACON) + 2,
     (h) => h === challenger, async (d) => { signed.push(hex.encode(d)); return new Uint8Array(64); });
   assert.deepEqual(signed, [], `the fixture's concession digest for the challenger is ${f.staked.concessions[0]}`);
 });

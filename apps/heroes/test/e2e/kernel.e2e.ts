@@ -4,7 +4,7 @@ import { hex } from "@scure/base";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { ArkAddress, Extension } from "@arkade-os/sdk";
 import { Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
-import { EVMNET, fetchRound, roundAt, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, roundAt, timeOfRound } from "../../src/beacon.ts";
 import * as K from "../../src/world/kernel.ts";
 import { COMMON } from "../../src/engine/genome.ts";
 import { heroOutput, p2tr } from "../../src/world/address.ts";
@@ -198,12 +198,12 @@ async function summon(stepName: string, lane: Coin, offer: Coin, serial: bigint)
     await refused(stepName, "eggToNextSerialsAddress", toNext, at, "the address of this serial", [lane, offer]);
     const strangerCard = { ...buyerDest, card: await signCard(world.worldId, buyerProgram, stranger.sign) };
     await refused(stepName, "cardSignedByAnotherKey", go(plan({ owner: strangerCard })), at, "owner's payout card", [lane, offer]);
-    await refused(stepName, "roundInThePast", go(plan({ round: roundAt(now(), EVMNET) - 10 })), at, "round too near", [lane, offer]);
+    await refused(stepName, "roundInThePast", go(plan({ round: roundAt(now(), BEACON) - 10 })), at, "round too near", [lane, offer]);
   }
   const r = A.nextRound(now());
   const s = plan({ round: r });
   const req = await build(world, s.legs, s.spec);
-  const leadAtSubmit = timeOfRound(r, EVMNET) - now();
+  const leadAtSubmit = timeOfRound(r, BEACON) - now();
   const sent = await submit(world, req);
   const egg = await coin(url, sent.arkTxid, 0);
   const next = await coin(url, sent.arkTxid, 1);
@@ -234,7 +234,7 @@ test("e. summon mints the egg at its serial's address and refuses a wrong addres
 });
 
 async function beaconSig(r: number) {
-  await sleep(Math.max(0, (timeOfRound(r, EVMNET) + 2 - now()) * 1000));
+  await sleep(Math.max(0, (timeOfRound(r, BEACON) + 2 - now()) * 1000));
   const b = await waitFor(`drand round ${r}`, () => fetchRound(r).catch(() => undefined), 60_000);
   return hex.decode(b.signature);
 }

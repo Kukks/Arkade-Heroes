@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
-import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { BEACON, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, Sheet, State, decode, encode } from "@arkade/packet-state";
 import { listing } from "../../test/listing.ts";
 import { duelRound, rating } from "../engine/duel.ts";
@@ -37,7 +37,7 @@ const deadline = Number(huntState.sessionExpiry);
 const hunter: Hero = { serial: BigInt(f.serial), slot: 0, coin: coin({ value: f.value, expiresAt: deadline + 2 * RENEW }), sheet: decode(Sheet, hex.decode(f.sheet)), state: huntState };
 const stock = (over: Partial<Stock> = {}): Stock => ({ ...coin({ script: hex.encode(world.wilds.pkScript), value: 2_000, expiresAt: deadline + RENEW }), trophy: 100n, ...over });
 const hunt = (entry: string, over: Partial<Seen> = {}): Seen => ({ heroes: [hunter], rolls: [hex.decode(entry)], stock: [stock()], pool: [], ...over });
-const due = timeOfRound(f.round, EVMNET) + 2;
+const due = timeOfRound(f.round, BEACON) + 2;
 const sig = hex.decode(f.signatures.hunt);
 
 test("a hunt waits for its round, asks for the beacon, then settles on a stock coin that can pay the outcome", () => {
@@ -140,7 +140,7 @@ const entry = (band: Uint8Array) => [encode(Roll, K.entryRoll(challenger.serial,
 const duel = (rolls: Uint8Array[], over: Partial<Seen> = {}): Seen => ({ heroes: pair, rolls, stock: [], pool: [pool], ...over });
 const full = entry(duelTerms(0, 0xffff_ffff));
 const round = duelRound(START);
-const revealAt = timeOfRound(round, EVMNET) + 2;
+const revealAt = timeOfRound(round, BEACON) + 2;
 
 test("a duel before its reveal waits for the round, asks for the beacon, then reveals on a pool coin", () => {
   assert.equal(nextStep(world, duel(full), revealAt - 1), undefined);
@@ -256,7 +256,7 @@ test("the session keeper steps a death match as it steps a duel, instead of leav
 
 const matchEnd = dm.t + dm.length;
 const matchPool = coin({ script: hex.encode(world.deathMatch.pkScript), expiresAt: matchEnd + RENEW });
-const matchAt = timeOfRound(dm.round, EVMNET) + 2;
+const matchAt = timeOfRound(dm.round, BEACON) + 2;
 const fighters = (s: { states: string[] }): Pair => [0, 1].map((i) => ({
   serial: BigInt(dm.heroes[i].serial), slot: i, coin: coin({ value: dm.value, expiresAt: matchEnd + 2 * RENEW }),
   sheet: decode(Sheet, hex.decode(dm.heroes[i].sheet)), state: decode(State, hex.decode(s.states[i]!)),

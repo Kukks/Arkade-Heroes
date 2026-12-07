@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math/big"
 	"os"
 	"slices"
 	"testing"
@@ -110,13 +109,7 @@ func loadMatch(t *testing.T) *match {
 	}
 	vmtest.PutAssetID(t, values, "heroAsset", w.hero)
 	values["gear"] = gearTxid[:]
-	for _, coord := range []string{"xC1", "xC0", "yC1", "yC0"} {
-		n, ok := new(big.Int).SetString(w.f.Beacon.PK[coord], 10)
-		if !ok {
-			t.Fatalf("beacon pk %s", coord)
-		}
-		values["beacon."+coord] = vmtest.ScriptBigInt(t, n)
-	}
+	values["beacon"] = unhex(t, w.f.Beacon.PublicKey)
 	m.inst = vmtest.Tree(t, m.art, values, w.server, w.emu.PubKey())
 	m.program = m.inst.PkScript[2:]
 	return m
@@ -411,9 +404,9 @@ func TestDeathMatch(t *testing.T) {
 				}
 			}, "session long enough", nil},
 			matchRow{"MR4", "a start two seconds earlier, the same round", shift(-2), "", nil},
-			matchRow{"MR5", "a start three seconds earlier, the round before", shift(-3), "Drand.verify(", nil},
-			matchRow{"MR6", "a start one second later, the round after", shift(1), "Drand.verify(", nil},
-			matchRow{"MR7", "the signature altered", func(c *matchCase) { c.args["sig"] = flip(sig, 63) }, "Drand.verify(", nil},
+			matchRow{"MR5", "a start three seconds earlier, the round before", shift(-3), "Quicknet.verify(", nil},
+			matchRow{"MR6", "a start one second later, the round after", shift(1), "Quicknet.verify(", nil},
+			matchRow{"MR7", "the signature altered", func(c *matchCase) { c.args["sig"] = flip(sig, len(sig)-1) }, "Quicknet.verify(", nil},
 			matchRow{"MR8", "a stage-one record in", func(c *matchCase) { c.rolls = pair(f.Reveal.Revealed) }, "rolls at entry", nil},
 			matchRow{"MR9", "the records swapped", func(c *matchCase) { c.outRolls[0], c.outRolls[1] = c.outRolls[1], c.outRolls[0] }, "stage-one records", nil},
 			matchRow{"MR10", "no roll packet", func(c *matchCase) { c.outRolls = nil }, "stage-one records", nil},

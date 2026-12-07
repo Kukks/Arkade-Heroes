@@ -5,7 +5,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
-import { EVMNET, timeOfRound } from "@arkade/beacon";
+import { BEACON, timeOfRound } from "../../beacon.ts";
 import { Mode, Roll, Sheet, State, decode } from "@arkade/packet-state";
 import { listing } from "../../../test/listing.ts";
 import { orderEntry } from "../../world/orders.ts";
@@ -121,7 +121,7 @@ interface Burial { states: string[]; before: string[]; decided: string[]; winner
 test("in session a death match forfeits an acceptor outside the range, waits for its round, runs, is burying once decided, and is freed at its deadline", () => {
   assert.deepEqual(deathLive(world, fighters(dm.forfeit, dm.forfeit.rolls), dm.t), { kind: "forfeit", rating: dm.acceptorRating, ...dm.forfeit.band });
   const reveal = fighters(dm.reveal, dm.reveal.rolls);
-  assert.deepEqual(deathLive(world, reveal, dm.t), { kind: "waiting", round: dm.round, at: timeOfRound(dm.round, EVMNET) });
+  assert.deepEqual(deathLive(world, reveal, dm.t), { kind: "waiting", round: dm.round, at: timeOfRound(dm.round, BEACON) });
   assert.deepEqual(deathLive(world, reveal, dm.t + dm.length - MARGIN), { kind: "deadline" });
   for (const [kind, b] of Object.entries(dm.burials) as [string, Burial][]) {
     assert.equal(deathLive(world, fighters(b, b.before), dm.t).kind, "running", kind);

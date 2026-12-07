@@ -129,7 +129,7 @@ test("a read older than the hunt changes nothing, and a newer hunt or another he
   assert.equal(follow(world, running, hunting("won")), running);
   const settled = follow(world, running, ended("won"))!;
   const again = hunting("lost");
-  const next = follow(world, settled, { ...again, state: { ...again.state, sessionNonce: 2n } });
+  const next = follow(world, settled, { ...again, state: { ...again.state, sessionNonce: (hunting("won").state.sessionNonce as bigint) + 1n } });
   assert.ok(next?.kind === "running" && next.hunt.element === f.lost.element);
   assert.equal(follow(world, settled, { ...hero("won"), serial: 5n }), undefined);
   assert.equal(follow(world, undefined, ended("won")), undefined, "an outcome this page never saw start");

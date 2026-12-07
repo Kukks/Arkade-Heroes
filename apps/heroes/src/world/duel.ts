@@ -1,7 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { BEACON, fetchRound, timeOfRound } from "../beacon.ts";
 import { Mode, Roll, type RecordData } from "@arkade/packet-state";
 import { DOMAIN, Kind } from "@arkade/signed-actions";
 import { DEATH_MATCH_ROUND_CAP } from "../engine/death-match.ts";
@@ -251,7 +251,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Waits for `round`; relays publish a round shortly after it is due. */
 export async function beaconAt(round: number, tries = 30): Promise<Uint8Array> {
-  await pause(Math.max(0, (timeOfRound(round, EVMNET) + 1) * 1000 - Date.now()));
+  await pause(Math.max(0, (timeOfRound(round, BEACON) + 1) * 1000 - Date.now()));
   for (let i = 1; ; i++) {
     try {
       return hex.decode((await fetchRound(round)).signature);

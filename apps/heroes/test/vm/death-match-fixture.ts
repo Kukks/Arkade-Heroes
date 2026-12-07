@@ -16,7 +16,7 @@ import type { Coin } from "../../src/world/ledger.ts";
 import { GEARED, geared } from "./duel-fixture.ts";
 
 const out = new URL("./testdata/death-match.json", import.meta.url);
-const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8"));
+const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/quicknet.json", import.meta.url), "utf8"));
 const sha = (s: string) => new Uint8Array(createHash("sha256").update(s).digest());
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const party = (label: string) => ({ pub: schnorr.getPublicKey(sha(`vm-fixture/key/${label}`)), program: sha(`vm-fixture/program/${label}`) });

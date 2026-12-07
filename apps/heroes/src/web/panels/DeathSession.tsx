@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { hex } from "@scure/base";
-import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
+import { BEACON, fetchRound, verifyBeacon } from "../../beacon.ts";
 import { Mode } from "@arkade/packet-state";
 import { duelRound, duelSeed } from "../../engine/duel.ts";
 import { block, equip, fight } from "../../engine/fight.ts";
@@ -120,7 +120,7 @@ async function proofOf(b: Buried): Promise<Check[]> {
   const lost = fight(seed, equip(block(x.genome, x.level), b.items[0]), equip(block(y.genome, y.level), b.items[1]), b.fight.rounds).winner === 0 ? 1 : 0;
   return [
     { label: `Signature of round ${b.round} from drand`, value: sig, ok: null },
-    { label: "Checks against the drand public key", value: EVMNET.publicKey, ok: verifyBeacon(EVMNET.publicKey, BigInt(b.round), sig) },
+    { label: "Checks against the drand public key", value: BEACON.publicKey, ok: verifyBeacon(BEACON.publicKey, BigInt(b.round), sig) },
     { label: "Seed from the signature and the session, as in the records", value: hex.encode(seed), ok: hex.encode(seed) === hex.encode(b.fight.seed) },
     { label: "Loser of the fight from that seed, as buried on the ledger", value: serialLabel(b.dead), ok: lost === b.deadSide },
   ];

@@ -5,7 +5,7 @@ import { worldServer } from "../coordination.ts";
 import { plain } from "../plain.ts";
 import { useGame } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
-import { APART, GoneMark, MOVED, isDead, leftTheWorld, timeOf } from "./Grave.tsx";
+import { ABANDONED, APART, GoneMark, MOVED, isDead, leftTheWorld, timeOf } from "./Grave.tsx";
 import "./Grave.css";
 
 type Check = { readonly state: "checking" } | { readonly state: "failed"; readonly error: string } | { readonly state: "checked"; readonly fate: Fate | undefined };
@@ -20,6 +20,7 @@ function Entry({ serial, check, retry }: { serial: string; check: Check; retry: 
     : check.state === "failed" ? `${check.error}.`
     : fate?.kind === "buried" ? <>Lost a death match to <a className="mono" href={`#/hero/${fate.by}`}>{serialLabel(fate.by)}</a></>
     : fate?.kind === "retired" ? "Retired"
+    : fate?.kind === "abandoned" ? ABANDONED
     : fate?.kind === "moved" ? MOVED
     : fate ? APART[fate.kind]
     : "The server listed this hero, but the ledger shows it is not dead.";
@@ -30,7 +31,7 @@ function Entry({ serial, check, retry }: { serial: string; check: Check; retry: 
         ? <a className="who mono" href={check.state === "checked" && !fate ? `#/hero/${serial}` : `#/grave/${serial}`}>{gone ? <s>{n}</s> : n}</a>
         : <span className="who mono">{n}</span>}
       <span className="what">{what}</span>
-      {(gone || fate?.kind === "moved") && fate.at !== undefined && <span className="when mono">{timeOf(fate.at)}</span>}
+      {(gone || fate?.kind === "moved" || fate?.kind === "abandoned") && fate.at !== undefined && <span className="when mono">{timeOf(fate.at)}</span>}
       {check.state === "failed" && <button type="button" className="btn sm" onClick={retry}>Try again</button>}
     </li>
   );

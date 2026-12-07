@@ -374,7 +374,7 @@ func TestHeroRetire(t *testing.T) {
 			at(c, int64(index))
 		}
 	}
-	shared := []string{"key", "serial", "world", "seq", "expired", "live", "egg", "session", "proof", "notAfter", "slot", "other", "sheetslot", "othersheet", "base"}
+	shared := []string{"key", "serial", "world", "seq", "expired", "live", "session", "proof", "notAfter", "slot", "other", "sheetslot", "othersheet", "base"}
 	owner := []purseRow{
 		{"M9", "the destination input at index 15", far(15), "", "", nil},
 		{"M10", "the destination input at index 16", far(16), "", "", nil},
@@ -387,6 +387,52 @@ func TestHeroRetire(t *testing.T) {
 		}
 	}
 	w.runPurse(t, start, owner)
+}
+
+func TestHeroAbandonEgg(t *testing.T) {
+	w, f := loadAttestRetire(t)
+	serial := num(t, w.f.Hero.Serial)
+	sheet := unhex(t, w.f.Hero.Idle.Sheet)
+	idle := unhex(t, w.f.Hero.Idle.State)
+	egg := patch(idle, 31, 1)
+	payout := unhex(t, f.Payout)
+	digest := purseDigest(w.worldID, 22, serial, egg[21:25], payout, f.NotAfter)
+	sig := vmtest.SignBIP340(t, w.owner.priv, digest)
+	start := func() heroCase {
+		return heroCase{
+			fn: retireFn, serial: serial, tree: serial, assets: w.heroCoin(serial),
+			sheets: [][]byte{sheet}, states: [][]byte{egg}, clock: now,
+			witness: map[string][]byte{"slot": {}, "destination": make([]byte, 32), "destinationIndex": {}, "payout": payout, "notAfter": vmtest.ScriptInt(t, f.NotAfter), "sig": sig},
+			outs:    []vmtest.Output{{Script: p2tr(payout), Value: heroValue}},
+		}
+	}
+	w.runBeside(t, start, []purseRow{
+		{"E1", "an owner abandons their egg without a beacon witness", nil, "", "", nil},
+		{"E2", "a bred egg is abandoned without copying its roll", func(c *heroCase) {
+			c.sheets[0] = patch(sheet, 120, 1, 0)
+			c.rolls = [][]byte{roll(serial, 0)}
+		}, "", "", nil},
+		{"E3", "the egg signature is replayed after hatch with the same seq", func(c *heroCase) { c.states[0] = idle }, "owner signed", "", nil},
+		{"E4", "the old retirement signature is presented for an egg", func(c *heroCase) {
+			c.witness["sig"] = unhex(t, f.Retire.Sig)
+		}, "owner signed", "", nil},
+		{"E5", "an egg exit names a migration destination", func(c *heroCase) {
+			c.witness["destination"] = bytes.Repeat([]byte{1}, 32)
+		}, "egg cannot migrate", "", nil},
+		{"E6", "a stranger signs for the egg", func(c *heroCase) {
+			c.witness["sig"] = vmtest.SignBIP340(t, w.stranger.priv, digest)
+		}, "owner signed", "", nil},
+		{"E7", "the whole value goes elsewhere", func(c *heroCase) {
+			c.outs[0].Script = p2tr(w.stranger.program)
+		}, "whole value to the payout", "", nil},
+		{"E8", "a replacement egg record is written", func(c *heroCase) { c.outStates = [][]byte{egg} }, "no hero records", "", nil},
+		{"E9", "an asset is issued beside the burn", func(c *heroCase) {
+			c.groups = asset.Packet{issue(0, 5)}
+		}, "nothing else made or destroyed", "", nil},
+		{"E10", "a second input tries to migrate the egg", func(c *heroCase) {
+			c.extra = []vmtest.Input{{Script: otherScript, Value: besideValue}}
+		}, "one input", "", nil},
+	})
 }
 
 func TestAttestRetireFixtureAgreement(t *testing.T) {

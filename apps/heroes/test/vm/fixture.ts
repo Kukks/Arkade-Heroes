@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { Sheet, State, Roll, Mode, encode, type RecordData } from "@arkade/packet-state";
-import { publicKeyFields } from "@arkade/beacon";
 import { gen0Genome, hatchSeed } from "../../src/engine/genome.ts";
 import * as K from "../../src/world/kernel.ts";
 import { writeFightFixture } from "./fight-fixture.ts";
@@ -21,7 +20,7 @@ import { writeMarketItemsFixture } from "./market-items-fixture.ts";
 import { writeMarketFixture } from "./market-fixture.ts";
 
 const out = new URL("./testdata/kernel.json", import.meta.url);
-const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8"));
+const vector = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/quicknet.json", import.meta.url), "utf8"));
 
 const sha = (s: string | Uint8Array) => new Uint8Array(createHash("sha256").update(s).digest());
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -84,14 +83,13 @@ const acceptState = K.entered(acceptingState, {
 const entryRoll = (serial: bigint, role: 0 | 1, terms: Uint8Array) => hex(encode(Roll, K.entryRoll(serial, role, terms)));
 const stateHex = (state: RecordData) => hex(encode(State, state));
 
-const pk = publicKeyFields(vector.publicKey);
 const fixture = {
   worldId: hex(worldId),
   assets: { heroCtrl: 0, seq: 1, gen0: 2, hero: 3 },
   keys: Object.fromEntries(Object.entries(who).map(([n, k]) => [n, { priv: hex(k.priv), pub: hex(k.pub), program: hex(k.program) }])),
   beacon: {
     genesis: vector.genesis, period: vector.period, round: vector.round, signature: vector.signature,
-    pk: { xC1: pk.xC1.toString(), xC0: pk.xC0.toString(), yC1: pk.yC1.toString(), yC0: pk.yC0.toString() },
+    publicKey: vector.publicKey,
   },
   hero: {
     serial: serial.toString(),
