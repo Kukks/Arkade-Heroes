@@ -103,6 +103,7 @@ export class Kit {
     this.watches.push(seen);
     const phrase = newPhrase();
     await page.goto(base);
+    await page.getByText("Restore a wallet", { exact: true }).click();
     await page.getByLabel("Recovery phrase").fill(phrase);
     await page.getByRole("button", { name: "Restore" }).click();
     await page.locator('nav[aria-label="Main"]').waitFor(LONG);
@@ -124,7 +125,11 @@ export class Kit {
   async summon(p: Player): Promise<bigint> {
     const before = new Set((await heroesOf(this.world, p.key)).map((h) => h.serial));
     await p.page.goto(`${p.base}#/summon`);
-    await p.page.getByRole("button", { name: /^Pay / }).click();
+    const pay = p.page.getByRole("button", { name: /^Pay / });
+    const again = p.page.getByRole("button", { name: "Summon another hero" });
+    await pay.or(again).waitFor(LONG);
+    if (await again.isVisible()) await again.click();
+    await pay.click();
     await text(p.page, /Your egg waits for drand round \d+/);
     const egg = (await heroesOf(this.world, p.key)).find((h) => !before.has(h.serial));
     assert.ok(egg, `${p.name}'s egg is on the ledger`);

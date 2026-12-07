@@ -1,26 +1,54 @@
+.grave-page, .graveyard { max-width: 57rem; }
+.grave-page h1, .graveyard h1 { margin: 0 0 .75rem; font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1; }
+.grave-back { margin-bottom: 1rem; }
+.grave-record {
+    display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+    border: 1px solid var(--line); background: var(--bg-2);
+}
+.grave-portrait {
+    display: grid; position: relative; place-items: center; min-height: 13rem;
+    background: radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--faint) 35%, var(--bg-2)), var(--bg-2) 65%);
+    border-right: 1px solid var(--line);
+}
+.grave-portrait .creature { width: min(80%, 16rem); }
+.grave-egg { color: var(--muted); }
 .gone-mark { color: var(--danger); font-size: .8rem; line-height: 1; }
-.headstone .portrait { position: relative; border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); }
-.headstone .portrait .gone-mark { position: absolute; top: .75rem; right: .8rem; padding: .2rem .42rem; border-radius: 4px; background: rgba(8,11,17,.62); }
-.headstone .portrait .creature { filter: grayscale(.85) brightness(.72); }
-.headstone .hud { color: color-mix(in srgb, var(--danger) 55%, var(--muted)); margin-bottom: .5rem; }
-.headstone h1 { font-size: clamp(1.9rem, 6vw, 2.6rem); line-height: 1.1; }
-.headstone s, .graves s {
-    color: var(--muted); text-decoration-thickness: 2px;
-    text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent);
+.headstone .grave-portrait { border-top: 2px solid color-mix(in srgb, var(--danger) 55%, var(--line)); }
+.grave-portrait .gone-mark {
+    position: absolute; top: .7rem; right: .75rem; padding: .35rem .45rem;
+    border-radius: var(--radius-sm); background: var(--bg-2);
 }
-.cause { font-size: 1.05rem; margin-bottom: .35rem; }
-.lineage { margin-top: 1.4rem; }
-
-.graveyard { max-width: 760px; }
-.graves { list-style: none; margin: .9rem 0 0; padding: 0; }
+.headstone .creature, .graves .gone .creature { filter: grayscale(.85) brightness(.78); }
+.grave-inscription { padding: clamp(1rem, 4vw, 1.8rem); min-width: 0; }
+.grave-time { display: block; color: var(--muted); font-size: .75rem; margin-bottom: .35rem; }
+.headstone s, .graves s { text-decoration-thickness: 2px; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.grave-inscription .cause { font-size: 1.02rem; margin-bottom: .75rem; }
+.grave-inscription .lineage { padding-top: .9rem; margin: .9rem 0 0; border-top: 1px solid var(--line); }
+.grave-inscription .kv { margin-bottom: 0; }
+.grave-intro { max-width: 52ch; }
+.grave-empty { padding: 1.4rem; color: var(--muted); border: 1px dashed var(--line); background: var(--bg-2); }
+.grave-empty p { margin: 0; }
+.graves { list-style: none; padding: 0; margin: .9rem 0 0; border-top: 1px solid var(--line); }
 .graves li {
-    display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem;
-    padding: .7rem .1rem; border-bottom: 1px solid var(--line-soft);
+    display: grid; grid-template-columns: 2.85rem minmax(3.75rem, auto) minmax(0, 1fr) max-content;
+    align-items: center; gap: .45rem .8rem; padding: .55rem .15rem; border-bottom: 1px solid var(--line-soft);
 }
-.graves li:last-child { border-bottom: 0; }
-.graves .mark { flex: none; width: 1rem; display: inline-flex; justify-content: center; }
-.graves .who { min-width: 4.6rem; }
-.graves .what { flex: 1 1 15rem; min-width: 0; color: var(--muted); }
+.grave-thumb {
+    display: grid; place-items: center; position: relative; width: 2.85rem; aspect-ratio: 1;
+    background: var(--surface); border-radius: var(--radius-sm);
+}
+.grave-thumb .creature { width: 100%; }
+.grave-thumb .mark { position: absolute; display: grid; place-items: center; inset: auto .12rem .1rem auto; }
+.grave-thumb:not(:has(.creature)) .mark { inset: 0; }
+.graves .who { overflow-wrap: anywhere; }
+.graves .what { color: var(--muted); }
 .graves li.gone .what { color: var(--text); }
 .graves .when { font-size: .72rem; color: var(--muted); }
 .apart-title { margin-top: 1.6rem; }
+@media (max-width: 620px) {
+    .grave-record { grid-template-columns: 1fr; }
+    .grave-portrait { border-right: 0; border-bottom: 1px solid var(--line); }
+    .grave-portrait .creature { width: min(60%, 13rem); }
+    .graves li { grid-template-columns: 2.85rem minmax(2.5rem, auto) minmax(0, 1fr); column-gap: .55rem; }
+    .graves :is(.when, .btn) { grid-column: 3; justify-self: start; }
+}

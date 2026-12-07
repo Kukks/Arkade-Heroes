@@ -30,7 +30,7 @@ function payLine(dam: Hero, sire: Hero, studFee = 0) {
 async function deposit(kit: Kit, p: Player, serial: bigint, amount: number) {
   const { page } = p, n = label(serial);
   const confirm = (name: string) => page.getByRole("dialog", { name }).getByRole("button", { name }).click();
-  await page.goto(`${kit.base}#/hero/${serial}`);
+  await page.goto(`${kit.base}#/hero/${serial}?panel=kit`);
   await page.getByLabel("Amount in sats").fill(String(amount));
   await page.getByRole("button", { name: `Deposit ${sat(amount)}` }).click();
   await confirm(`Fund hero ${n}`);
@@ -90,13 +90,16 @@ const act: Act = async (kit) => {
   await kit.shot(page, "bred");
 
   await page.goto(`${kit.base}#/`);
-  const card = page.getByTestId("roster").locator(".roster-item", { has: page.locator(".hero-num", { hasText: new RegExp(`^${label(egg.serial)}$`) }) });
+  const card = page.getByTestId("roster").locator(".roster-item", { has: page.locator(".hero-num", { hasText: new RegExp(`^Egg ${label(egg.serial)}$`) }) });
   await card.getByTestId("next").filter({ hasText: /^Hatching( in \d+ s)?$/ }).waitFor(SHORT);
   await kit.shot(page, "roster-egg");
   await page.goto(`${kit.base}#/breed`);
   const hatched = page.getByTestId("bred-hatched");
   await hatched.getByText("Hatched.").waitFor(LONG);
-  await hatched.locator(".crawl-seal").waitFor({ state: "detached", ...SHORT });
+  const reveal = hatched.locator('.hatch-portrait[data-reveal="true"]');
+  await reveal.locator(".opening-shell").waitFor({ state: "attached", ...SHORT });
+  await reveal.evaluate(async (el) => { await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)); });
+  await reveal.getByRole("img", { name: `Hero ${label(egg.serial)}`, exact: true }).waitFor(SHORT);
   await kit.shot(page, "hatched");
   const child = await read(kit, egg.serial);
   assert.ok(child.state.mode === Mode.IDLE && (child.state.breedsLeft as bigint) >= 1n, "the child hatched with breeds of its own");

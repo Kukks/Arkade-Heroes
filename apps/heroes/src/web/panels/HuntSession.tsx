@@ -8,7 +8,9 @@ import { HUNT_ENERGY, huntSeed } from "../../world/wilds.ts";
 import { fightPath, type FightLink } from "../fight-link.ts";
 import { PACE, replay } from "../fight-replay.ts";
 import { dueAt } from "../game.ts";
+import { FightStage } from "../pages/Fight.tsx";
 import { plain } from "../plain.ts";
+import { Creature } from "../render/Creature.tsx";
 import { sats, useGame, useNow } from "../state.ts";
 import { fightOf, follow, followed, nonceOf, proofOf, readHuntEnding, type Check, type Entry, type Hunt, type Outcome, type Tracked } from "./hunt.ts";
 import "../pages/Hunt.css";
@@ -37,7 +39,7 @@ function useBeacon(round: number, now: number, wanted: boolean) {
   return got?.round === round ? got : undefined;
 }
 
-export function HuntSession({ hero, entry }: { hero: Hero; entry?: Entry | undefined }) {
+export function HuntSession({ hero, entry, onNext }: { hero: Hero; entry?: Entry | undefined; onNext?: (() => void) | undefined }) {
   const { world } = useGame();
   const next = follow(world, followed.get(hero.serial), hero);
   const reading = next?.kind === "reading" ? next.hunt : undefined;
@@ -59,7 +61,7 @@ export function HuntSession({ hero, entry }: { hero: Hero; entry?: Entry | undef
     });
     return () => { live = false; clearTimeout(retry); };
   }, [world, reading, attempt]);
-  if (hunt) return <HuntCard key={`${hero.serial}:${nonceOf(hunt.hunt.hunter)}`} hunt={hunt} />;
+  if (hunt) return <HuntCard key={`${hero.serial}:${nonceOf(hunt.hunt.hunter)}`} hunt={hunt} onNext={onNext} />;
   if (!entry) return null;
   return (
     <section className="card hunt-session" aria-labelledby="hunt-entry-title">
@@ -71,7 +73,7 @@ export function HuntSession({ hero, entry }: { hero: Hero; entry?: Entry | undef
   );
 }
 
-function HuntCard({ hunt }: { hunt: Hunt }) {
+function HuntCard({ hunt, onNext }: { hunt: Hunt; onNext?: (() => void) | undefined }) {
   // A fight first seen already settled shows whole; one seen waiting plays out.
   const [play] = useState(() => hunt.kind !== "settled");
   const now = useNow();
@@ -80,6 +82,7 @@ function HuntCard({ hunt }: { hunt: Hunt }) {
   const seed = hunt.kind === "settled" ? hunt.outcome.seed : beacon?.sig && huntSeed(beacon.sig, t.hunter.state.sessionId as Uint8Array);
   const link = seed && fightOf(t, seed);
   const reading = hunt.kind === "reading" && <p className="status-line" role="status"><span className="dot wait" />Reading the hunt result…</p>;
+  const next = onNext && <div className="btn-row"><button type="button" className="btn primary" onClick={onNext}>Plan another hunt</button></div>;
   return (
     <section className="card hunt-session" aria-labelledby="hunt-session-title">
       <h2 id="hunt-session-title">{hunt.kind === "running" ? "Hunting" : "Hunt"} in the {ELEMENTS[t.element]} zone, depth {t.depth}</h2>
@@ -90,12 +93,13 @@ function HuntCard({ hunt }: { hunt: Hunt }) {
           Freed at the deadline: nobody settled this hunt by {clock(t.hunter.state.sessionExpiry as bigint)}, so it ended with nothing gained. The {HUNT_ENERGY.toString()} energy stays spent.
         </p>
       ) : link ? (
-        <FightLog link={link} play={play}>
+        <FightLog key={fightPath(link)} link={link} play={play}>
           {hunt.kind === "settled"
             ? <Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} />
             : reading || <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
         </FightLog>
       ) : reading || <Waiting t={t} now={now} error={beacon?.error} />}
+      {hunt.kind !== "running" && next}
     </section>
   );
 }
@@ -105,39 +109,50 @@ function Waiting({ t, now, error }: { t: Tracked; now: number; error: string | u
   const left = due - now, late = -left > BEACON_DELAY + LATE;
   const filled = Math.min(100, Math.max(0, (100 * (now - start)) / Math.max(1, due - start)));
   return (
-    <>
-      <p className="status-line" role="status">
-        <span className="dot wait" />
-        {left > 0 ? `Waiting for drand round ${t.round}: in ${left} s`
-          : late ? `Waiting for drand round ${t.round}: late by ${-left} s` : `Drand round ${t.round} is drawn. Fetching it…`}
-      </p>
-      <div className="round-track" aria-hidden="true"><i style={{ width: `${filled}%` }} /></div>
-      {error && late && <p className="muted">{error}. Trying again.</p>}
-      <p className="muted">That public round decides the fight, so nobody can pick the outcome.</p>
-    </>
+    <div className="hunt-waiting">
+      <Creature genome={t.hunter.sheet.genome as Uint8Array} transparent />
+      <div>
+        <p className="status-line" role="status">
+          <span className="dot wait" />
+          {left > 0 ? `Waiting for drand round ${t.round}: in ${left} s`
+            : late ? `Waiting for drand round ${t.round}: late by ${-left} s` : `Drand round ${t.round} is drawn. Fetching it…`}
+        </p>
+        <div className="round-track" aria-hidden="true"><i style={{ width: `${filled}%` }} /></div>
+        {error && late && <p className="muted">{error}. Trying again.</p>}
+        <p className="muted">The public round reveals the creature and decides the fight.</p>
+      </div>
+    </div>
   );
 }
 
 function FightLog({ link, play, children }: { link: FightLink; play: boolean; children: ReactNode }) {
   const path = fightPath(link);
-  const { lines, verdict } = useMemo(() => {
+  const { r, lines } = useMemo(() => {
     const r = replay(link);
-    return { lines: r.rounds.flatMap((round) => round.lines.map((line) => ({ round: round.round, line }))), verdict: r.verdict };
+    return { r, lines: r.rounds.flatMap((round) => round.lines.map((line) => ({ round: round.round, line }))) };
   }, [path]);
   const [still] = useState(() => !play || matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [shown, setShown] = useState(still ? lines.length : 0);
+  const [shown, setShown] = useState(still ? lines.length + 1 : 0);
+  const [between, setBetween] = useState(false);
   useEffect(() => {
-    if (shown >= lines.length) return;
-    const t = setTimeout(() => setShown(shown + 1), shown ? PACE[lines[shown - 1]!.line.kind] : 0);
+    if (shown > lines.length) return;
+    const t = shown && !between
+      ? setTimeout(() => setBetween(true), PACE[lines[shown - 1]!.line.kind])
+      : setTimeout(() => { setBetween(false); setShown(shown + 1); }, shown ? 120 : 0);
     return () => clearTimeout(t);
-  }, [shown, lines]);
-  const done = shown >= lines.length;
+  }, [shown, between, lines]);
+  const done = shown > lines.length;
+  const latest = lines[Math.min(shown, lines.length) - 1];
+  const round = (latest?.round ?? -1) + 1;
   return (
     <>
+      <FightStage r={r} frame={shown} round={done ? `Finished after round ${round}` : round ? `Round ${round} of ${r.rounds.length}` : "Before round 1"}
+        hp={latest?.line.hp} beat={!still && !done && !between ? latest?.line : undefined} closing={done}
+        outcome={done ? { headline: r.winner === 0 ? "Hunt won" : "Hunt lost", you: r.winner === 0 ? "won" : "lost" } : undefined} />
       <ol className="hunt-log" role="log" aria-label="The fight" aria-live="polite">
-        {lines.slice(0, shown).map(({ round, line }, i) => <li key={i}><span className="hud">Round {round + 1}</span><span>{line.text}</span></li>)}
+        {latest && <li key={shown}>{latest.line.text}</li>}
       </ol>
-      {done && <><p className="hunt-verdict">{verdict}</p>{children}</>}
+      {done && <><p className="hunt-verdict">{r.verdict}</p>{children}</>}
     </>
   );
 }

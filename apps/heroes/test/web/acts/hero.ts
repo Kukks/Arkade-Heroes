@@ -28,7 +28,6 @@ const act: Act = async (kit) => {
   const script = hex.encode(ArkAddress.decode(address).pkScript);
   const serial = await kit.summon(a);
   await kit.hatched(serial);
-  await page.getByRole("button", { name: /^Pay / }).waitFor(LONG);
   const fresh = await kit.summon(a);
   const n = label(serial);
   const live = async () => (await heroBySerial(kit.world, serial))!;
@@ -36,13 +35,24 @@ const act: Act = async (kit) => {
   const confirm = (name: string) => sheet(name).getByRole("button", { name, exact: true }).click();
 
   await page.goto(`${kit.base}#/hero/${serial}`);
+  const trainingTab = page.getByRole("link", { name: "Training", exact: true });
+  await trainingTab.click();
   const train = page.getByRole("region", { name: "Train", exact: true });
   await train.getByTestId("level").filter({ hasText: /^0$/ }).waitFor(LONG);
   await kit.shot(page, "fresh");
-  await train.getByLabel("Energy to spend").fill("10");
-  await train.getByText("Level 0 → 2, XP 0 → 100.").waitFor(SHORT);
-  await train.getByRole("button", { name: "Train with 10 energy", exact: true }).click();
-  await sheet(`Train hero ${n}`).getByText("Spends 10 energy for 100 XP (level 0 → 2).").waitFor(LONG);
+  const training = sheet(`Train hero ${n}`);
+  const openTraining = async () => {
+    await train.getByLabel("Energy to spend").fill("10");
+    await train.getByText("Level 0 → 2, XP 0 → 100.").waitFor(SHORT);
+    await train.getByRole("button", { name: "Train with 10 energy", exact: true }).click();
+    await training.getByText("Spends 10 energy for 100 XP (level 0 → 2).").waitFor(LONG);
+  };
+  await openTraining();
+  await page.goBack();
+  await page.locator("dialog[open]").waitFor({ state: "detached", ...SHORT });
+  assert.equal((await live()).state.xp, 0n, "going back leaves the training unsigned");
+  await trainingTab.click();
+  await openTraining();
   await kit.shot(page, "train-sheet", false);
   await confirm(`Train hero ${n}`);
   await text(page, `Trained. Hero ${n} is level 2 with 100 XP.`);
@@ -52,6 +62,7 @@ const act: Act = async (kit) => {
   assert.equal(trained.state.xp, 100n, "the hero's XP on the ledger after training");
   await kit.shot(page, "trained");
 
+  await page.getByRole("link", { name: "Manage", exact: true }).click();
   await page.getByRole("region", { name: "Withdraw all", exact: true }).getByRole("button", { name: `Withdraw all for ${n}`, exact: true }).click();
   await sheet(`Withdraw all for hero ${n}`).getByText(`Withdraws every open challenge and stud offer of ${n} at once.`).waitFor(LONG);
   await kit.shot(page, "withdraw-all-sheet", false);
@@ -74,6 +85,8 @@ const act: Act = async (kit) => {
   await issuer.send({ recipients: [{ address, amount: 1_000, assets: [{ assetId, amount: 21n }] }] });
   await wallet(1_000, 21n);
 
+  const heroTab = (name: string) => page.getByRole("navigation", { name: "Hero sections" }).getByRole("link", { name, exact: true }).click();
+  await heroTab("Kit");
   const bag = page.getByRole("region", { name: "Bag", exact: true });
   const amount = bag.getByLabel("Units", { exact: true });
   await bag.locator("option", { hasText: `${asset}: 21 in your wallet` }).waitFor({ state: "attached", ...LONG });
@@ -93,10 +106,12 @@ const act: Act = async (kit) => {
   const stashed = await live();
   assert.deepEqual([held(stashed.coin, assetId), stashed.coin.value], [21n, 660], "the hero's coin carries the 21 units and the stash's carrier");
   await bag.getByTestId("bag").getByText("21", { exact: true }).waitFor(LONG);
+  await heroTab("Manage");
   await page.getByTestId("retire-reason").filter({ hasText: "Its bag holds 1 kind of asset. Unstash it first." }).waitFor(LONG);
   assert.equal(await page.getByRole("button", { name: `Retire ${n}`, exact: true }).isDisabled(), true, "retire waits for an empty bag");
   await kit.shot(page, "stashed");
 
+  await heroTab("Kit");
   await amount.fill("21");
   await bag.getByRole("button", { name: "Unstash 21 units", exact: true }).click();
   const out = sheet(`Unstash from hero ${n}`);
@@ -139,7 +154,7 @@ const act: Act = async (kit) => {
   await kit.hatched(fresh);
   const m = label(fresh);
   const value = (await heroBySerial(kit.world, fresh))!.coin.value;
-  await page.goto(`${kit.base}#/hero/${fresh}`);
+  await page.goto(`${kit.base}#/hero/${fresh}?panel=manage`);
   await page.getByRole("region", { name: "Retire", exact: true }).getByRole("button", { name: `Retire ${m}`, exact: true }).click();
   const last = sheet(`Retire hero ${m}`);
   await last.getByText(`Its HERO units burn and its whole value ${value.toLocaleString("en-US")} sat goes to your wallet; it leaves the world for good.`).waitFor(LONG);

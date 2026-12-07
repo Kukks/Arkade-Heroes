@@ -40,10 +40,10 @@ export function ArenaDeath({ route }: { route: string }) {
   return (
     <div className="death-board">
       <header className="page-head"><h1>Death match</h1></header>
-      <ArenaTabs kind="deathMatch" />
-      <p className="muted arena-intro">
-        Both heroes stake the same sats from their purses, and the loser's hero is burned for good. The winner's wallet takes the stake, and {DEATH_ABSORB}.
-        A hero enters only with at most {BAG_KINDS} kinds of assets in its bag besides HERO.
+      <div className="arena-mode"><ArenaTabs kind="deathMatch" /></div>
+      <p className="arena-intro death-warning">
+        <strong>The losing hero is destroyed.</strong> Both heroes stake the same sats. The winner takes the stake, and {DEATH_ABSORB}.
+        Entry requires at most {BAG_KINDS} kinds of assets in the hero’s bag besides HERO.
       </p>
 
       <ArenaBoard arena={arena} post={deathPostRefusal} chip={PERMANENT}

@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { gen0Genome } from "../../engine/genome.ts";
+import { Creature } from "../render/Creature.tsx";
 import { isPhrase, newPhrase, normalPhrase } from "../wallet.ts";
+import "./Roster.css";
+
+const WELCOME_GENOME = gen0Genome(new Uint8Array(32).fill(127));
 
 function pickTwo(n: number): [number, number] {
   const a = crypto.getRandomValues(new Uint32Array(1))[0]! % n;
@@ -66,14 +71,15 @@ export function Welcome({ onEnter }: { onEnter: (phrase: string) => void }) {
   }
 
   return (
-    <div className="grid two">
-      <section className="card">
+    <div className="welcome">
+      <section className="welcome-scene">
+        <div className="welcome-art" aria-hidden="true"><Creature genome={WELCOME_GENOME} transparent /></div>
         <h1>Welcome</h1>
-        <p className="muted">Summon heroes, watch them hatch, and keep them in a wallet only you control.</p>
+        <p>Hatch a hero, explore the Wilds, and breed new bloodlines. Your wallet holds your heroes and your sats.</p>
         <div className="btn-row"><button type="button" className="btn primary" onClick={() => setPhrase(newPhrase())}>Create a new wallet</button></div>
       </section>
-      <section className="card">
-        <h2>Restore a wallet</h2>
+      <details className="page-disclosure">
+        <summary>Restore a wallet</summary>
         <form className="form" onSubmit={restoreIt}>
           <label className="field">
             <span>Recovery phrase</span>
@@ -83,7 +89,7 @@ export function Welcome({ onEnter }: { onEnter: (phrase: string) => void }) {
           {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
           <div className="btn-row"><button type="submit" className="btn" disabled={!restore.trim()}>Restore</button></div>
         </form>
-      </section>
+      </details>
     </div>
   );
 }

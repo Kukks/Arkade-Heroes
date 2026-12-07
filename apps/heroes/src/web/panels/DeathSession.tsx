@@ -17,7 +17,7 @@ import { plain } from "../plain.ts";
 import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { LOCI_LABELS, serialLabel, tierName } from "../ui/HeroCard.tsx";
 import { deathLive, endedOf, engagementOf, forgetEngagement, onEngagement, rememberDeathMatch, type Ended, type Took } from "./death.ts";
-import { Items, Status, listedUntil, useBeacon } from "./DuelSession.tsx";
+import { Items, Matchup, Status, listedUntil, useBeacon } from "./DuelSession.tsx";
 import "../pages/Arena.css";
 import "../pages/ArenaDeath.css";
 
@@ -74,6 +74,8 @@ function InDeathMatch({ hero, entry }: { hero: Hero; entry: Derived }) {
   const runs = Number(ready[0].roll!.stage) - 1;
   return (
     <Panel title={`In a death match: ${n} against ${k}`}>
+      <Matchup pair={ready} waiting={state.kind === "waiting" ? { left: state.at - now, total: state.at - Number(hero.state.sessionStart) } : undefined} />
+      {state.kind === "waiting" && <Status tone="wait">Waiting for drand round {state.round}, due in {state.at - now} s.</Status>}
       <div className="kv">
         <div><span>Version</span><b className="mono">{entry.id}</b></div>
         <div><span>Stake</span><b className="mono">{stake > 0n ? `${sats(stake)} each` : "Nothing staked"}</b></div>
@@ -81,7 +83,6 @@ function InDeathMatch({ hero, entry }: { hero: Hero; entry: Derived }) {
         <div><span>Can die</span><b className="dies">Yes, both heroes</b></div>
         <Items pair={ready} />
       </div>
-      {state.kind === "waiting" && <Status tone="wait">Waiting for drand round {state.round}, due in {state.at - now} s.</Status>}
       {state.kind === "deadline" && <Status tone="info">The death match reached its deadline without a result. Both heroes are being freed: nobody dies, and nothing changes hands.</Status>}
       {state.kind === "forfeit" && (
         <Status tone="info">{serialLabel(ready[1 - c]!.serial)} rates {state.rating}, outside the rating range {state.low}–{state.high}, so it forfeits its stake. Nobody dies.</Status>

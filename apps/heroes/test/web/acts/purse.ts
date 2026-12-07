@@ -28,7 +28,7 @@ const act: Act = async (kit) => {
   const amount = page.getByLabel("Amount in sats");
   const purse = page.getByTestId("purse");
 
-  await page.goto(`${kit.base}#/hero/${serial}`);
+  await page.goto(`${kit.base}#/hero/${serial}?panel=kit`);
   await purse.filter({ hasText: /^0 sat$/ }).waitFor(LONG);
   await kit.shot(page, "fresh");
 

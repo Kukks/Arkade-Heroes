@@ -3,6 +3,7 @@ import { ELEMENTS, expressed, tierOf } from "../../engine/genome.ts";
 import { rarity, traits } from "../../engine/traits.ts";
 import type { Next } from "../modules.ts";
 import { Creature } from "../render/Creature.tsx";
+import { EggSprite } from "./Incubation.tsx";
 import "./HeroCard.css";
 
 export const TIERS = ["Common", "Uncommon", "Rare", "Epic", "Legendary"] as const;
@@ -38,12 +39,13 @@ interface HeroCardProps {
   problem?: string | undefined;
   /** the one next thing the roster says about this hero */
   next?: Next | undefined;
+  compact?: boolean;
 }
 
 export const Problem = ({ text }: { text: string }) =>
   <p className="status-line" role="status"><span className="dot bad" />{text}. Trying again.</p>;
 
-export function HeroCard({ serial, generation, genome, round, reveal = false, onOpen, problem, next }: HeroCardProps) {
+export function HeroCard({ serial, generation, genome, round, reveal = false, onOpen, problem, next, compact = false }: HeroCardProps) {
   const [stage, setStage] = useState<"sealed" | "opening" | "open">(reveal ? "sealed" : "open");
   const hatched = genome !== null;
   useEffect(() => {
@@ -61,7 +63,7 @@ export function HeroCard({ serial, generation, genome, round, reveal = false, on
     const t = tierOf(expressed(genome, i));
     return t === 0 ? [] : [{ name, code, tier: tierName(t) }];
   }) : [];
-  const sealed = !genome || stage !== "open";
+  const sealed = (!genome && !compact) || stage !== "open";
   const cls = ["hero-card", genome && reveal && "reveal", genome && stage === "sealed" && "crawl-sealed"].filter(Boolean).join(" ");
 
   const inner = (
@@ -75,25 +77,26 @@ export function HeroCard({ serial, generation, genome, round, reveal = false, on
         </span>
       )}
       <span className={`hero-tile tier-${r ? r.tier : 0}`}>
-        {genome && <Creature genome={genome} label={`Hero ${serialLabel(serial)}`} />}
+        {genome ? <Creature genome={genome} label={`Hero ${serialLabel(serial)}`} transparent={compact} /> : compact && <EggSprite phase="waiting" />}
         <span className="hero-foil" />
-        <span className="hero-gen mono">GEN·{generation}</span>
+        {(!compact || genome) && <span className="hero-gen mono">GEN·{generation}</span>}
       </span>
       <span className="hero-body">
         <span className="hero-head">
-          <span className="hero-num">{serialLabel(serial)}</span>
+          <span className="hero-num">{compact && !genome ? "Egg " : ""}{serialLabel(serial)}</span>
           {r && <span className={`tier tag-${key}`}>{tierName(r.tier)}</span>}
         </span>
-        <span className="rar-pips" title={r ? tierName(r.tier) : undefined}>
+        {!compact && <span className="rar-pips" title={r ? tierName(r.tier) : undefined}>
           {TIERS.map((_, i) => <span key={i} className={r && i <= r.tier ? "pip on" : "pip"} />)}
-        </span>
-        {genome && r && (
+        </span>}
+        {compact && genome && <span className="roster-element">{ELEMENTS[traits(genome).element]}</span>}
+        {!compact && genome && r && (
           <span className="chips">
             <span className="chip">{ELEMENTS[traits(genome).element]}</span>
             <span className="chip">rarity <b>{r.score}</b></span>
           </span>
         )}
-        {badges.length > 0 && (
+        {!compact && badges.length > 0 && (
           <span className="trait-badges">
             {badges.map(({ name, code, tier }) => (
               <span key={code} className={`tbadge tag-${tier.toLowerCase()}`} title={`${name} · ${tier}`}>{code}</span>

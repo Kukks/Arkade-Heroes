@@ -1,0 +1,348 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createRoot } from "react-dom/client";
+import { EVMNET, roundAt } from "@arkade/beacon";
+import { Mode } from "@arkade/packet-state";
+import { hex } from "@scure/base";
+import "@fontsource/space-grotesk/400.css";
+import "@fontsource/space-grotesk/600.css";
+import "@fontsource/space-grotesk/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/600.css";
+import "@fontsource/jetbrains-mono/700.css";
+import "../../src/web/theme.css";
+import "../../src/web/app.css";
+import { K } from "../../src/engine/fight.ts";
+import vectors from "../../src/engine/fight-vectors.json" with { type: "json" };
+import { gen0Genome } from "../../src/engine/genome.ts";
+import { CARRIER, eggSheet, eggState, serialOf } from "../../src/world/kernel.ts";
+import type { Coin, Hero } from "../../src/world/ledger.ts";
+import type { Manifest } from "../../src/world/manifest.ts";
+import { kindId } from "../../src/world/forge.ts";
+import { assetIds } from "../../src/world/world.ts";
+import { fightPath } from "../../src/web/fight-link.ts";
+import { type Game, type Snapshot, isEgg, nowSeconds } from "../../src/web/game.ts";
+import { Arena } from "../../src/web/pages/Arena.tsx";
+import { ArenaDeath } from "../../src/web/pages/ArenaDeath.tsx";
+import { Breed } from "../../src/web/pages/Breed.tsx";
+import { Fight } from "../../src/web/pages/Fight.tsx";
+import { Forge } from "../../src/web/pages/Forge.tsx";
+import { HeroPage } from "../../src/web/pages/HeroPage.tsx";
+import { Hunt } from "../../src/web/pages/Hunt.tsx";
+import { Play } from "../../src/web/pages/Play.tsx";
+import { Roster } from "../../src/web/pages/Roster.tsx";
+import { Summon } from "../../src/web/pages/Summon.tsx";
+import { GameContext, sats } from "../../src/web/state.ts";
+import { MockMarket, mockMarketClient, mockMarketDestination, mockMarketFetch, mockMarketState } from "./mock-market.tsx";
+import "./game-mocks.css";
+
+const vector = vectors[32]!;
+const genomeA = hex.decode(vector.a.genome);
+const genomeB = hex.decode(vector.b.genome);
+const genomeC = gen0Genome(hex.decode(vectors[16]!.seed));
+const fight = fightPath({
+  seed: hex.decode(vector.seed),
+  a: { genome: genomeA, level: vector.a.level },
+  b: { genome: genomeB, level: vector.b.level },
+  rounds: 6,
+});
+const heroRoute = `/hero/${serialOf(0n, 7n)}`;
+const recordRoute = `${heroRoute}?panel=record`;
+const SCREENS = [
+  { label: "Play", route: "/play" },
+  { label: "Roster", route: "/" },
+  { label: "Hero", route: heroRoute },
+  { label: "Hero record", route: recordRoute },
+  { label: "Hunt", route: `/hunt?hero=${serialOf(0n, 7n)}` },
+  { label: "Arena", route: "/arena" },
+  { label: "Hatchery", route: "/summon" },
+  { label: "Breeding", route: "/breed" },
+  { label: "Forge", route: "/forge" },
+  { label: "Market", route: "/market?tab=items" },
+  { label: "Fight replay", route: fight },
+] as const;
+const NOTES_KEY = "arkade-heroes:mock-review-notes";
+const ACCENT_KEY = "arkade-heroes:mock-review-accent";
+const DEFAULT_ACCENT = "#35f0d0";
+const PAGE = location.pathname;
+const program = (byte: string) => "5120" + byte.repeat(32);
+const asset = (byte: string) => byte.repeat(32) + "0000";
+const lane = { id: 0n, seqSupply: 1000n, treasury: "ab".repeat(32), price: 2500n, script: program("0a"), breedPrice: 880n };
+const gear = {
+  txid: "92".repeat(32), ctrl: asset("92"), script: program("0b"),
+  kinds: [
+    { name: "Iron Blade", price: 6n }, { name: "Oak Ward", price: 6n },
+    { name: "Swift Boots", price: 4n }, { name: "Lucky Charm", price: 9n },
+  ],
+};
+const manifest = {
+  network: "regtest", operator: "https://fixtures.invalid", signer: "", genesis: "33".repeat(32), publisher: "", renewWindow: 43_200,
+  lanes: [lane], wilds: { trophy: asset("91"), stockWindow: 50_400 }, duel: { poolWindow: 68_400, roundCap: 20 },
+  deathMatch: { poolWindow: 68_400 }, gear,
+} satisfies Manifest;
+const key = new Uint8Array(32).fill(1);
+const assets = assetIds(manifest.genesis);
+const coin = (txid: string, value: number, script: string, holdings: Coin["assets"] = []): Coin => ({
+  txid, vout: 0, value, script, isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: nowSeconds() + 172_800,
+  assets: holdings, commitmentTxids: [],
+});
+const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0): Hero => {
+  const serial = serialOf(0n, number);
+  const round = roundAt(nowSeconds() + 50, EVMNET);
+  const sheet = eggSheet(serial, key, key);
+  const state = eggState(serial, BigInt(round));
+  return {
+    serial, slot: 0, coin: coin(number.toString(16).padStart(64, "0"), genome ? 6100 : Number(CARRIER), program("0c"),
+      [{ assetId: assets.hero, amount: String(serial) }]),
+    sheet: genome ? { ...sheet, genome, generation: BigInt(generation) } : sheet,
+    state: genome ? { ...state, mode: Mode.IDLE, xp: BigInt(level * level * K.LEVEL_DIV) } : state,
+  };
+};
+const defaults = [makeHero(7n, genomeA, 4, vector.a.level), makeHero(12n, genomeB, 5, vector.b.level)];
+let snapshot: Snapshot = {
+  heroes: defaults, offers: [], balance: 18430, recoverable: 0, loaded: true,
+  refreshError: null, unlisted: [], problems: new Map(), halted: null,
+};
+const subscriptions = new Set<() => void>();
+function update(changes: Partial<Snapshot>) {
+  snapshot = { ...snapshot, ...changes };
+  subscriptions.forEach((notify) => notify());
+}
+
+const walletCoin = {
+  txid: "68".repeat(32), vout: 0, value: snapshot.balance,
+  assets: [{ assetId: manifest.wilds.trophy, amount: 8n }, { assetId: kindId(gear, 1), amount: 1n }],
+};
+const forgeCoin = coin("47".repeat(32), 330, gear.script, [{ assetId: gear.ctrl, amount: "1" }]);
+const walletScript = program("0d");
+const demoContract = {
+  pkScript: hex.decode(program("0e")),
+  vtxoScript: { functionByName: () => ({ arkadeScript: Uint8Array.of(0x51) }) },
+};
+const fixture = {
+  lane, cost: lane.price + CARRIER, dest: mockMarketDestination, market: mockMarketState,
+  world: {
+    manifest, assets, worldId: key, sources: [], modules: new Map(), client: mockMarketClient,
+    heroScript: () => hex.decode(program("0c")), hero: () => demoContract, fund: () => demoContract,
+  },
+  player: {
+    key, program: key,
+    wallet: { getSpendableVtxos: async () => [walletCoin], getWalletScripts: async () => [walletScript] },
+  },
+  closed: new Set<bigint>(), closedForge: new Set<string>(),
+  get snapshot() { return snapshot; },
+  subscribe: (notify: () => void) => {
+    subscriptions.add(notify);
+    return () => { subscriptions.delete(notify); };
+  },
+  inFlight: (snap: Snapshot) => snap.heroes.some(isEgg),
+  heroRenewal: () => undefined,
+  pay: async () => {
+    const egg = makeHero(24n);
+    update({ heroes: [...defaults, egg], balance: 18430 - Number(lane.price + CARRIER) });
+  },
+  signer: () => async () => { throw new Error("This design mock has no signing keys."); },
+};
+
+function installFixtureReads() {
+  window.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (method !== "GET") return Response.json({ error: "The mock does not submit transactions." }, { status: 403 });
+    const market = mockMarketFetch(url, gear, manifest.wilds.trophy);
+    if (market) return market;
+    if (url.pathname === "/api/studs") return Response.json({ studs: [] });
+    if (url.pathname === "/api/orders") return Response.json({ orders: [] });
+    if (url.pathname === "/v1/indexer/vtxos") {
+      const selected = url.searchParams.get("assetIds") === gear.ctrl ? forgeCoin
+        : url.searchParams.getAll("scripts").includes(walletScript) ? coin(walletCoin.txid, snapshot.balance ?? 0, walletScript,
+          walletCoin.assets.map(({ assetId, amount }) => ({ assetId, amount: String(amount) })))
+        : undefined;
+      const vtxos = selected ? [{
+        ...selected, outpoint: { txid: selected.txid, vout: selected.vout }, amount: selected.value,
+      }] : [];
+      return Response.json({ vtxos });
+    }
+    return Response.json({ error: "No fixture for this request." }, { status: 404 });
+  };
+}
+
+function useRoute() {
+  const read = () => location.hash.slice(1) || "/play";
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const change = () => setRoute(read());
+    addEventListener("hashchange", change);
+    return () => removeEventListener("hashchange", change);
+  }, []);
+  return route;
+}
+
+function MockCanvas() {
+  const route = useRoute();
+  const snap = useSyncExternalStore(fixture.subscribe, () => fixture.snapshot);
+  const [path, search] = route.split("?");
+  const hero = /^\/hero\/(\d+)$/.exec(path ?? "");
+  const eggInView = path === "/summon" || (hero && snap.heroes.some((item) => item.serial === BigInt(hero[1]!) && isEgg(item)));
+  const page = path === "/play" ? <Play />
+    : path === "/" ? <Roster showMoves={false} />
+    : path === "/hunt" ? <Hunt route={route} />
+    : path === "/arena" ? (new URLSearchParams(search).get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
+    : path === "/summon" ? <Summon />
+    : path === "/breed" ? <Breed route={route} />
+    : path === "/forge" ? <Forge />
+    : path === "/market" ? <MockMarket route={route} />
+    : path === "/fight" ? <Fight route={route} />
+    : hero ? <HeroPage key={hero[1]} serial={BigInt(hero[1]!)} panel={new URLSearchParams(search).get("panel")} />
+    : <section><h1>Choose a mock to explore</h1><p>This destination is outside the review set.</p><a href="#/play">Back to Play</a></section>;
+  return (
+    <GameContext.Provider value={fixture as unknown as Game}>
+      <header className="topbar mock-game-topbar">
+        <a className="brand" href="#/play"><span aria-hidden="true" />Arkade Heroes</a>
+        <nav className="nav" aria-label="Game preview">
+          <a className={path === "/" ? "active" : undefined} href="#/">Roster</a>
+          <a className={path === "/play" ? "active" : undefined} href="#/play">Play</a>
+        </nav>
+        <span className="spacer" />
+        <span className="mock-indicator">Mock</span><span className="pill">{sats(snap.balance ?? 0)}</span>
+      </header>
+      <main className="content">
+        {page}
+        {eggInView && snap.heroes.some(isEgg) && (
+          <button type="button" className="btn ghost mock-advance" onClick={() => update({ heroes: [...defaults, makeHero(24n, genomeC)] })}>Advance to hatch</button>
+        )}
+      </main>
+    </GameContext.Provider>
+  );
+}
+
+function savedNotes(): Record<string, string> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(NOTES_KEY) ?? "{}");
+    if (typeof saved === "object" && saved !== null) {
+      return Object.fromEntries(Object.entries(saved).filter(([, value]) => typeof value === "string"));
+    }
+  } catch {}
+  return {};
+}
+
+function savedAccent() {
+  try {
+    const value = localStorage.getItem(ACCENT_KEY);
+    if (value && /^#[a-f0-9]{6}$/i.test(value)) return value;
+  } catch {}
+  return DEFAULT_ACCENT;
+}
+
+function accentInk(color: string) {
+  const channels = [1, 3, 5].map((at) => {
+    const channel = Number.parseInt(color.slice(at, at + 2), 16) / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * channels[0]! + .7152 * channels[1]! + .0722 * channels[2]! > .179 ? "#000000" : "#ffffff";
+}
+
+function Review() {
+  const [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("screen") === "hero-record"
+    ? SCREENS.findIndex(({ route }) => route === recordRoute) : 0);
+  const [mobile, setMobile] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [canvasRoute, setCanvasRoute] = useState<string>(SCREENS[selected]!.route);
+  const [notes, setNotes] = useState(savedNotes);
+  const [accent, setAccent] = useState(savedAccent);
+  const [storage, setStorage] = useState("Saved in this browser.");
+  const frame = useRef<HTMLIFrameElement>(null);
+  const screen = SCREENS[selected]!;
+  const note = notes[screen.label] ?? "";
+  const paintAccent = (color: string) => {
+    const style = frame.current?.contentDocument?.documentElement.style;
+    style?.setProperty("--accent", color);
+    style?.setProperty("--accent-ink", color === DEFAULT_ACCENT ? "#04120f" : accentInk(color));
+  };
+  const reviseAccent = (color: string) => {
+    setAccent(color);
+    paintAccent(color);
+    try { localStorage.setItem(ACCENT_KEY, color); }
+    catch { setStorage("Export your notes before leaving."); }
+  };
+  const revise = (text: string) => {
+    const updated = { ...notes, [screen.label]: text };
+    setNotes(updated);
+    try { localStorage.setItem(NOTES_KEY, JSON.stringify(updated)); }
+    catch { setStorage("Export your notes before leaving."); }
+  };
+  const exportNotes = () => {
+    const text = SCREENS.filter(({ label }) => notes[label]?.trim())
+      .map(({ label }) => `## ${label}\n\n${notes[label]!.trim()}`).join("\n\n");
+    const color = accent === DEFAULT_ACCENT ? "" : `Preview accent \`${accent}\`\n\n`;
+    const url = URL.createObjectURL(new Blob([`# Arkade Heroes design review\n\n${color}${text}\n`], { type: "text/markdown" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "heroes-design-notes.md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const syncSelected = () => {
+    const route = frame.current?.contentWindow?.location.hash.slice(1);
+    const [path, search] = route?.split("?") ?? [];
+    const heroScreen = new URLSearchParams(search).get("panel") === "record" ? recordRoute : heroRoute;
+    const screenRoute = path?.startsWith("/hero/") ? heroScreen : route;
+    const exact = SCREENS.findIndex((entry) => entry.route === screenRoute);
+    const picked = exact === -1 ? SCREENS.findIndex((entry) => entry.route.split("?")[0] === path) : exact;
+    if (picked !== -1) setSelected(picked);
+  };
+  const followFrame = () => {
+    frame.current?.contentWindow?.addEventListener("hashchange", syncSelected);
+    syncSelected();
+    paintAccent(accent);
+  };
+  const selectScreen = (index: number) => {
+    setSelected(index);
+    const route = SCREENS[index]!.route;
+    const preview = frame.current?.contentWindow;
+    if (preview) preview.location.hash = route;
+  };
+  const reset = () => {
+    setCanvasRoute(screen.route);
+    setRevision((n) => n + 1);
+  };
+  return (
+    <main className="mock-review">
+      <header className="mock-review-head">
+        <div><h1>Arkade Heroes design mocks</h1><p>Explore sample game states and keep revision notes per screen.</p></div>
+        <span className="mock-indicator">Sample world</span>
+      </header>
+      <div className="mock-tools">
+        <nav aria-label="Mock screens">
+          {SCREENS.map(({ label }, i) => <button key={label} type="button" className="btn ghost" aria-pressed={i === selected} onClick={() => selectScreen(i)}>{label}</button>)}
+        </nav>
+        <div role="group" aria-label="Preview width">
+          <button type="button" className="btn ghost" aria-pressed={!mobile} onClick={() => setMobile(false)}>Desktop</button>
+          <button type="button" className="btn ghost" aria-pressed={mobile} onClick={() => setMobile(true)}>Phone</button>
+          <button type="button" className="btn ghost" onClick={reset}>Reset preview</button>
+        </div>
+      </div>
+      <div className="mock-review-workspace">
+        <div className="mock-canvas-frame">
+          <iframe ref={frame} onLoad={followFrame} key={revision} title={`${screen.label} design preview`}
+            className={mobile ? "phone" : undefined} src={`${PAGE}?canvas#${canvasRoute}`} />
+        </div>
+        <aside className="mock-review-notes">
+          <div className="mock-accent">
+            <label htmlFor="mock-accent">Preview accent</label>
+            <input id="mock-accent" type="color" value={accent} onChange={(e) => reviseAccent(e.target.value)} />
+            <button type="button" className="btn ghost sm" onClick={() => reviseAccent(DEFAULT_ACCENT)} disabled={accent === DEFAULT_ACCENT}>Restore</button>
+          </div>
+          <h2>{screen.label} notes</h2>
+          <label htmlFor="mock-notes">What should change?</label>
+          <textarea id="mock-notes" className="wallet-input" value={note} onChange={(e) => revise(e.target.value)} rows={9} />
+          <p role="status">{storage}</p>
+          <button type="button" className="btn" onClick={exportNotes} disabled={accent === DEFAULT_ACCENT && !Object.values(notes).some((text) => text.trim())}>Export notes</button>
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+const canvas = new URLSearchParams(location.search).has("canvas");
+if (canvas) installFixtureReads();
+createRoot(document.getElementById("root")!).render(canvas ? <MockCanvas /> : <Review />);

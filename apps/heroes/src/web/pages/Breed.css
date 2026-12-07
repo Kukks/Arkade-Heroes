@@ -1,21 +1,92 @@
-.breed > .grid + .grid { margin-top: 1.1rem; }
-.breed h3 { font-size: .95rem; margin: 1.4rem 0 .3rem; }
-.breed-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .8rem; }
+.breed-workbench {
+    scroll-margin-top: 7rem; border: 1px solid var(--line); border-radius: var(--radius);
+    overflow: hidden; background: var(--bg-2);
+}
+.breed-tableau {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "dam egg sire";
+    gap: clamp(.5rem, 3vw, 2rem); align-items: start; padding: clamp(.7rem, 3vw, 2rem);
+    background:
+        radial-gradient(ellipse at 50% 70%, #a1804936, transparent 47%),
+        repeating-linear-gradient(90deg, transparent 0 2.45rem, #afe9d016 2.45rem 2.5rem),
+        linear-gradient(180deg, #1a2a3b, #0d1421 82%);
+}
+.breed-slot { position: relative; z-index: 1; min-width: 0; }
+.breed-dam { grid-area: dam; --parent-light: #76c1b2; }
+.breed-sire { grid-area: sire; --parent-light: #a9a0c8; }
+.breed-slot .field { margin-top: .75rem; }
+.breed-slot .field > span { color: var(--parent-light); }
+.breed-slot small { display: block; color: var(--muted); line-height: 1.3; margin-top: .38rem; }
+.breed-portrait {
+    display: grid; place-items: center; position: relative; isolation: isolate;
+    aspect-ratio: 1.39; min-height: 5rem; border: 1px solid #53697c;
+    background: radial-gradient(ellipse at 50% 77%, color-mix(in srgb, var(--parent-light) 19%, transparent), transparent 59%), #111c2c;
+    border-radius: var(--radius); overflow: hidden;
+}
+.breed-portrait::before {
+    content: ""; position: absolute; z-index: -1; width: 63%; height: 23%; bottom: 10%;
+    border: 1px solid color-mix(in srgb, var(--parent-light) 37%, transparent); border-radius: 50%;
+}
+.breed-portrait[data-selected="true"] { border-color: color-mix(in srgb, var(--parent-light) 50%, #304056); }
+.breed-portrait .creature { width: min(74%, 12rem); animation: breed-arrive .36s ease-out both; }
+.breed-empty { color: var(--parent-light); font-size: clamp(1.8rem, 4vw, 3rem); opacity: .7; }
+.breed-parent-info {
+    margin-top: .45rem; display: flex; flex-wrap: wrap; align-items: baseline;
+    justify-content: space-between; gap: .2rem .5rem; font-size: .82rem;
+}
+.breed-parent-info > span { color: var(--muted); }
+.breed-strand { flex-basis: 100%; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; margin-top: .12rem; }
+.breed-strand i { height: 4px; background: var(--r-common); }
+.breed-strand i:nth-child(n + 17) { opacity: .53; }
+.breed-strand [data-tier="1"] { background: var(--r-uncommon); }
+.breed-strand [data-tier="2"] { background: var(--r-rare); }
+.breed-strand [data-tier="3"] { background: var(--r-epic); }
+.breed-strand [data-tier="4"] { background: var(--r-legendary); }
+.breed-output { grid-area: egg; position: relative; display: grid; justify-items: center; text-align: center; color: var(--gold); }
+.breed-output::before, .breed-output::after {
+    content: ""; position: absolute; top: clamp(2.4rem, 8vw, 5.85rem); width: 32%; height: 1px;
+    background: linear-gradient(90deg, transparent, currentColor); opacity: .27;
+}
+.breed-output::before { left: 0; }
+.breed-output::after { right: 0; transform: scaleX(-1); }
+.breed-tableau[data-paired="true"] .breed-output { animation: breed-arrive .36s ease-out both; }
+.breed-tableau[data-paired="true"] .breed-output .egg-shell { opacity: 1; }
+.breed-output > span:last-child { color: var(--muted); font-size: .82rem; }
+.breed-output .egg-sprite { width: min(84%, 11rem); }
+.breed-output strong { font-size: clamp(.9rem, 2.3vw, 1.15rem); }
+.breed-controls { padding: clamp(.8rem, 3vw, 1.4rem) clamp(.8rem, 3vw, 2rem); border-top: 1px solid var(--line); }
+.breed-action { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+.breed-action > span { font-size: .85rem; }
+.breed-details { border-top: 1px solid var(--line); margin-top: .65rem; padding-top: .55rem; }
+.breed-details summary { color: var(--muted); cursor: pointer; }
+.breed-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.breed-details p { max-width: 62ch; margin-top: .45rem; }
+.breed-details .kv { max-width: 38rem; }
 
-/* The pair as one line: your hero in the accent, another player's in the second accent, the egg in the egg clock's gold. */
-.cross { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; margin: 1.1rem 0 .2rem; font-family: var(--font-hud); font-size: 1.35rem; }
-.cross i { font-style: normal; color: var(--faint); }
-.cross .dam, .cross .sire { color: var(--accent); }
-.cross .sire.theirs { color: var(--accent-2); }
-.cross .egg { margin-left: auto; color: var(--gold); font-size: .8rem; letter-spacing: .08em; }
-
-.breed-list { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .5rem; }
+.breed-secondary.grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1.2rem; }
+.breed-section { min-width: 0; padding: .8rem 0; border-top: 1px solid var(--line); }
+.breed-section h3 { font-size: .95rem; margin: 1.15rem 0 .3rem; }
+.breed-offer { grid-column: 1 / -1; }
+.breed-offer form { max-width: 38rem; }
+.breed-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; }
+.breed-list { list-style: none; padding: 0; margin: .5rem 0 0; }
 .breed-list li {
-    display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .9rem;
-    padding: .6rem .75rem; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--bg);
+    display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem;
+    padding: .55rem 0; border-bottom: 1px solid var(--line-soft);
 }
 .breed-list .who { margin-right: auto; font-family: var(--font-hud); }
 .breed-list .who small { margin-left: .35rem; color: var(--muted); font-weight: 400; }
 .breed-list .facts { color: var(--muted); font-size: .8rem; }
 .breed-list .facts b { color: var(--text); font-weight: 500; }
 .breed-list .status-line { margin: 0; }
+
+@keyframes breed-arrive { from { opacity: .25; } to { opacity: 1; } }
+@media (max-width: 620px) {
+    .breed-tableau { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "dam sire" "egg egg"; }
+    .breed-output .egg-sprite { max-width: 7rem; margin-top: -.5rem; }
+    .breed-output::before, .breed-output::after { width: 34%; top: 3rem; }
+    .breed-secondary.grid.two { grid-template-columns: minmax(0, 1fr); }
+    .breed-slot .wallet-input { padding-inline: .5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .breed-portrait .creature, .breed-tableau[data-paired="true"] .breed-output { animation: none; }
+}

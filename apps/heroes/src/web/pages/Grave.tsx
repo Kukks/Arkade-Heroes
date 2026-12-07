@@ -40,7 +40,7 @@ export function Grave({ serial }: { serial: bigint }) {
 
   if (!read || "error" in read || !read.fate) {
     return (
-      <section className="card narrow" data-testid="grave">
+      <section className="grave-page" data-testid="grave">
         <h1>Hero {label}</h1>
         {!read ? <p className="status-line"><span className="dot wait" />Reading the ledger…</p>
           : "error" in read ? (
@@ -56,20 +56,22 @@ export function Grave({ serial }: { serial: bigint }) {
   const { fate } = read, { last } = fate, gone = isDead(fate);
   const generation = Number(last.sheet.generation);
   return (
-    <div data-testid="grave">
-      <p><a href="#/graveyard">← Graveyard</a></p>
-      <div className={gone ? "hero-detail headstone" : "hero-detail"} data-testid={gone ? "headstone" : undefined}>
-        <section className="card portrait">
-          {!isEgg(last) && <Creature genome={last.sheet.genome as Uint8Array} label={`Hero ${label} as it last was`} />}
+    <div className="grave-page" data-testid="grave">
+      <p className="grave-back"><a href="#/graveyard">← Graveyard</a></p>
+      <div className={gone ? "grave-record headstone" : "grave-record"} data-testid={gone ? "headstone" : undefined}>
+        <div className="grave-portrait">
+          {isEgg(last) ? <span className="grave-egg">Unhatched egg</span>
+            : <Creature genome={last.sheet.genome as Uint8Array} label={`Hero ${label} as it last was`} />}
           {gone && <GoneMark />}
-        </section>
-        <section className="card">
-          {gone && <p className="hud">{fate.kind === "buried" ? "died" : "retired"}{fate.at !== undefined && ` · ${timeOf(fate.at)}`}</p>}
+        </div>
+        <section className="grave-inscription">
+          {(gone || fate.kind === "moved") && fate.at !== undefined
+            && <time className="grave-time mono" dateTime={new Date(fate.at * 1000).toISOString()}>{timeOf(fate.at)}</time>}
           <h1>{gone ? <s>Hero {label}</s> : `Hero ${label}`}</h1>
           {fate.kind === "buried" ? (
             <>
               <p className="cause">Lost a death match to {heroLink(fate.by)}; {burialPaid(last, player.program)}.</p>
-              <p><a href={`#${fightPath(fate.fight)}`}>Replay the fight</a></p>
+              <p><a className="btn sm" href={`#${fightPath(fate.fight)}`}>Replay the fight</a></p>
             </>
           ) : fate.kind === "retired" ? <p className="cause">Retired</p>
             : <p className="status-line"><span className="dot info" />{fate.kind === "moved" ? MOVED : APART[fate.kind]}</p>}

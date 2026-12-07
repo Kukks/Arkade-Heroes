@@ -40,7 +40,7 @@ const act: Act = async (kit) => {
 
   await go("/wallet");
   const code = (await page.getByTestId("hero-code").textContent())!;
-  await go(`/hero/${serial}`);
+  await go(`/hero/${serial}?panel=manage`);
   await page.getByLabel("Receiver's hero code").fill(code);
   const sheet = page.getByRole("dialog", { name: `Give hero ${label(serial)}` });
   await page.getByRole("button", { name: "Check code" }).click();
@@ -85,7 +85,7 @@ const act: Act = async (kit) => {
     ["/graveyard", "graveyard", "Play", heading("Graveyard")],
     ["/forge", "forge", "Play", heading("Forge")],
     [`/grave/${none}`, "grave", "Play", grave],
-    [`/hero/${serial}`, "hero-hunting", "Roster", heading("Sixteen loci")],
+    [`/hero/${serial}`, "hero-hunting", "Roster", heading(`Hero ${label(serial)}`)],
     [`/hero/${none}`, "hero-no-coin", "Roster", grave],
     [fight, `fight-${MAX_ROUNDS}-rounds`, "Play", heading("Fight replay")],
     ["/gallery", "gallery", "Roster", heading("Hero gallery")],
@@ -95,7 +95,11 @@ const act: Act = async (kit) => {
     await ready(page).first().waitFor(LONG);
     await strip.waitFor(SHORT);
     assert.equal(await page.locator('nav[aria-label="Main"] a.active').textContent(), tab, `${route}: the tab`);
-    if (route === `/hero/${serial}`) await text(page, "A hero can be given once its session ends.");
+    if (route === `/hero/${serial}`) {
+      await page.getByRole("link", { name: "Manage", exact: true }).click();
+      await text(page, "A hero can be given once its session ends.");
+      await page.getByRole("link", { name: "Field", exact: true }).click();
+    }
     await kit.shot(page, name);
   }
 };

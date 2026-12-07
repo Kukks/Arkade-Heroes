@@ -64,7 +64,7 @@ const danger = (n: string): (string | RegExp)[] => [
 
 async function deposit(kit: Kit, p: Player, serial: bigint) {
   const n = label(serial);
-  await go(kit, p, `/hero/${serial}`);
+  await go(kit, p, `/hero/${serial}?panel=kit`);
   await p.page.getByTestId("purse").filter({ hasText: /^0 sat$/ }).waitFor();
   await p.page.getByLabel("Amount in sats").fill(String(STAKE));
   await p.page.getByRole("button", { name: `Deposit ${STAKE} sat` }).click();

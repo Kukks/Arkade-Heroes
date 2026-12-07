@@ -48,7 +48,6 @@ const act: Act = async (kit) => {
   await kit.fund(a, 24_000);
   const dam = await kit.summon(a);
   let d = await live(dam, idle);
-  await page.getByRole("button", { name: /^Pay / }).waitFor();
   const sire = await kit.summon(a);
   let s = await live(sire, idle);
 
@@ -73,7 +72,7 @@ const act: Act = async (kit) => {
   await live(dam, (h) => idle(h) && h.coin.txid !== bredTx && h.coin.txid !== entered);
   await live(child, idle);
 
-  await go(`/hero/${dam}`);
+  await go(`/hero/${dam}?panel=record`);
   const hunt = history.locator("li").filter({ hasText: "a hunt against a wild" });
   await hunt.waitFor();
   await said(`Bred with ${label(sire)} as dam; the egg is ${label(child)}.`);
@@ -84,7 +83,7 @@ const act: Act = async (kit) => {
   assert.equal(await page.getByTestId("headline").textContent(), won ? "You won" : "You lost", "the replay ends as History says the hunt did");
 
   const m = label(child);
-  await go(`/hero/${child}`);
+  await go(`/hero/${child}?panel=manage`);
   await page.getByRole("region", { name: "Retire", exact: true }).getByRole("button", { name: `Retire ${m}`, exact: true }).click();
   await page.getByRole("dialog", { name: `Retire hero ${m}` }).getByRole("button", { name: `Retire hero ${m}`, exact: true }).click();
   await until(`${m} to leave the ledger`, async () => (await heroBySerial(world, child)) === undefined);
@@ -108,7 +107,7 @@ const act: Act = async (kit) => {
   await go(`/grave/${child}`);
   await stone.waitFor();
   assert.equal(await stone.locator(".cause").textContent(), "Retired");
-  assert.match((await stone.locator(".hud").textContent())!, /^retired · \d\d\/\d\d\/\d{4}, /);
+  assert.match((await stone.locator("time").textContent())!, /^\d\d\/\d\d\/\d{4}, /);
   for (const [role, parent] of [["Dam", dam], ["Sire", sire]] as const) {
     const link = stone.locator(".kv > div").filter({ hasText: role }).getByRole("link");
     assert.deepEqual([await link.textContent(), await link.getAttribute("href")], [label(parent), `#/hero/${parent}`], role);
@@ -139,7 +138,7 @@ const act: Act = async (kit) => {
   // At stake 0 the loser's owner gets its whole coin back.
   const whole = pair.find((h) => h.serial === loser)!.coin.value;
   assert.equal(await stone.locator(".cause").textContent(), `Lost a death match to ${label(winner)}; ${whole.toLocaleString("en-US")} sat and its bag went to your wallet.`);
-  assert.match((await stone.locator(".hud").textContent())!, /^died · \d\d\/\d\d\/\d{4}, /);
+  assert.match((await stone.locator("time").textContent())!, /^\d\d\/\d\d\/\d{4}, /);
   await kit.shot(page, "headstone-buried");
   await stone.getByRole("link", { name: "Replay the fight" }).click();
   await page.getByRole("button", { name: "Jump to the end" }).click();
@@ -151,7 +150,7 @@ const act: Act = async (kit) => {
   await page.locator(`.frame.side-${side === 0 ? "a" : "b"}.win`).waitFor();
   await kit.shot(page, "replay-death-match");
 
-  await go(`/hero/${winner}`);
+  await go(`/hero/${winner}?panel=record`);
   await said(`Won a death match against ${label(loser)}.`);
   await kit.shot(page, "history-survivor");
 

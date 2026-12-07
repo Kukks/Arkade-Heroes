@@ -7,17 +7,18 @@ interface CreatureProps {
   /** CSS width in px; the height follows the 64:60 canvas. */
   size?: number;
   label?: string;
+  transparent?: boolean;
 }
 
-export function Creature({ genome, size, label }: CreatureProps) {
+export function Creature({ genome, size, label, transparent }: CreatureProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const ctx = ref.current?.getContext("2d");
     if (!ctx) return;
     const img = ctx.createImageData(W, H);
-    img.data.set(paint(traits(genome)));
+    img.data.set(paint(traits(genome), transparent));
     ctx.putImageData(img, 0, 0);
-  }, [genome]);
+  }, [genome, transparent]);
   return (
     <canvas
       ref={ref}

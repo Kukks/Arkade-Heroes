@@ -13,8 +13,9 @@ import { ANY, fightRule, openUntil, rangeText, ratingOf, when } from "../duels.t
 import { isEgg, nowSeconds } from "../game.ts";
 import { amountOf, purseOf } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
+import { Creature } from "../render/Creature.tsx";
 import { sats, useGame, useSnapshot } from "../state.ts";
-import { HeroCard, serialLabel } from "../ui/HeroCard.tsx";
+import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import {
   READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, choicesOf, hours, lengthsOf, linkOf, orderItem, ownedBy, pct, readBoard, readChallenge,
@@ -37,13 +38,13 @@ function Terms({ row }: { row: Row }) {
   const p = row.posted, item = orderItem(world, row);
   return (
     <dl className="terms">
-      <div><dt>Module version</dt><dd><b className="mono">{row.entry.id}</b><br /><span>{fightRule(row.entry)}</span></dd></div>
+      <div><dt>Stake per hero</dt><dd className="mono">{sats(p.stake)}</dd></div>
       <div><dt>Rating</dt><dd className="mono">{ratingOf(row.orderer, heldKind(world, row.orderer, p.item))}</dd></div>
-      <div><dt>Rating range</dt><dd className="mono">{rangeText(p)}</dd></div>
-      <div><dt>Stake</dt><dd className="mono">{sats(p.stake)}</dd></div>
-      <div><dt>Length</dt><dd className="mono">{hours(p.length)}</dd></div>
+      <div><dt>Opponent rating</dt><dd className="mono">{rangeText(p)}</dd></div>
+      <div><dt>Time limit</dt><dd className="mono">{hours(p.length)}</dd></div>
       {item && <div><dt>Item</dt><dd>{item}</dd></div>}
       <div><dt>Open until</dt><dd className="mono">{when(p.expiry)}</dd></div>
+      <div><dt>Rules</dt><dd><b className="mono">{row.entry.id}</b><br /><span>{fightRule(row.entry)}</span></dd></div>
     </dl>
   );
 }
@@ -67,11 +68,14 @@ function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: Re
   const { roundCap } = orderRules(row.entry);
   return (
     <li className="challenge" aria-label={`Challenge from hero ${serialLabel(row.orderer.serial)}`}>
-      <HeroCard serial={row.orderer.serial} generation={Number(row.orderer.sheet.generation)} genome={row.orderer.sheet.genome as Uint8Array} />
-      <div className="challenge-body">
+      <div className="challenge-fighter">
+        <Creature genome={row.orderer.sheet.genome as Uint8Array} transparent />
+        <b>Hero {serialLabel(row.orderer.serial)}</b>
         {chip}
+      </div>
+      <div className="challenge-body">
         <Terms row={row} />
-        <h3>Your heroes</h3>
+        <h3>Choose your fighter</h3>
         {!takers ? <p className="status-line"><span className="dot wait" />Checking your heroes…</p>
           : takers.length === 0 ? <p className="muted">You have no hatched hero to send.</p> : (
             <ul className="takers">
@@ -80,7 +84,7 @@ function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: Re
                 const share = refusal ? 0 : chanceOf(row.orderer, hero, roundCap, item);
                 return (
                   <li key={hero.serial.toString()} className={refusal ? "taker out" : "taker"}>
-                    <span><b>{k}</b> <span className="mono muted">rating {ratingOf(hero)}</span></span>
+                    <span className="taker-fighter"><Creature genome={hero.sheet.genome as Uint8Array} transparent /><span><b>{k}</b><small>Rating {ratingOf(hero)}</small></span></span>
                     {refusal ? <span>{row.entry.id}: {refusal}</span> : (
                       <>
                         <span className="chance" title={`${k} won ${pct(share)} of 256 practice fights against this hero`}>
@@ -299,13 +303,14 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
 
       {served === null ? <p className="status-line"><span className="dot wait" />Looking for the world's server…</p>
         : !served ? <section className="card"><h2>Open challenges</h2><p className="muted">This page runs without the world's server, so there is no board. A challenge link still opens here.</p></section> : (
-          <>
-            <section className="card" aria-labelledby="open-title">
+          <div className="arena-board-layout">
+            <div className="arena-board-feed">
+            <section className="arena-board-section" aria-labelledby="open-title">
               <h2 id="open-title">Open challenges</h2>
               {reading ?? (theirs.length === 0 ? <p className="muted">No other player has a challenge open. Post one below, or send a link.</p>
                 : <ul className="challenges">{theirs.map((r) => <Challenge key={r.text} row={r} chip={chip} takers={takers.get(r.text)} status={statusAt(r.text)} onAccept={accepting} />)}</ul>)}
             </section>
-            <section className="card" aria-labelledby="yours-title">
+            {(yours.length > 0 || statusAt("yours")) && <section className="arena-board-section" aria-labelledby="yours-title">
               <h2 id="yours-title">Your open challenges</h2>
               {reading ?? (yours.length === 0 ? <p className="muted">You have no challenge on the board.</p> : (
                 <ul className="yours">
@@ -326,8 +331,9 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
                 </ul>
               ))}
               <Line status={statusAt("yours")} />
-            </section>
-            <section className="card" aria-labelledby="post-title">
+            </section>}
+            </div>
+            <section className="card challenge-post" aria-labelledby="post-title">
               <h2 id="post-title">Post a challenge</h2>
               {!entry ? <p className="muted">No module version on this tab takes new challenges.</p>
                 : idle.length === 0 ? <p className="muted">{mine.length ? "Your heroes are all in sessions. A hero can post once its session ends." : "You have no hatched hero yet."}</p> : (
@@ -364,7 +370,7 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
               )}
               <Line status={statusAt("post")} />
             </section>
-          </>
+          </div>
         )}
 
       {withdrawing && (

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { Grace } from "@arkade/keeper";
 import { UNCHECKED, auditFixed, liveCheck, type Live } from "../world/audit.ts";
@@ -178,6 +178,7 @@ export function App() {
   const path = at < 0 ? route : route.slice(0, at);
   const query = new URLSearchParams(at < 0 ? "" : route.slice(at + 1));
   const tab = path === "/wallet" ? "/wallet" : PLAYING.test(path) ? "/play" : "/";
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [path]);
 
   const retry = () => setAttempt((n) => n + 1);
   // Reloaded, not re-audited: the session this page holds was opened for a world that failed its audit, and keeps that world's refusals.
@@ -195,7 +196,7 @@ export function App() {
   else if (unaudited) page = <>{unaudited}<Offers /><WalletPage /></>;
   else {
     const hero = /^\/hero\/(\d+)$/.exec(path), grave = /^\/grave\/(\d+)$/.exec(path);
-    page = hero ? <HeroPage serial={BigInt(hero[1]!)} closeListing={query.get("panel") === "close-listing"} />
+    page = hero ? <HeroPage key={hero[1]} serial={BigInt(hero[1]!)} panel={query.get("panel")} />
       : grave ? <Grave serial={BigInt(grave[1]!)} />
       : path === "/play" ? <Play />
       : path === "/summon" ? <Summon />
@@ -212,7 +213,7 @@ export function App() {
   return (
     <>
       <header className="topbar">
-        <a className="brand" href="#/">ARKADE<b>·</b>HEROES</a>
+        <a className="brand" href="#/"><span aria-hidden="true" />Arkade Heroes</a>
         {game instanceof Game && !unaudited && (
           <nav className="nav" aria-label="Main">
             {NAV.map(([to, label]) => (
@@ -232,7 +233,6 @@ export function App() {
         {/* Always rendered, so a page shown before the wallet opens keeps its state when the game arrives. */}
         <GameContext.Provider value={game instanceof Game ? game : null}>{page}</GameContext.Provider>
       </main>
-      <footer className="footer"><p>Real bitcoin. Permanent losses. Non-custodial — your keys, your risk.</p></footer>
     </>
   );
 }

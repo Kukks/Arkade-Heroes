@@ -23,7 +23,7 @@ export function Gallery() {
   const [replay, setReplay] = useState(0);
   const again = () => setReplay((n) => n + 1);
   return (
-    <main className="content">
+    <div className="hero-gallery">
       <header className="page-head">
         <h2>Hero gallery</h2>
         <span className="hud">renderer · tokens · card</span>
@@ -75,6 +75,6 @@ export function Gallery() {
           <button type="button" className="btn" onClick={again}>Replay reveal</button>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

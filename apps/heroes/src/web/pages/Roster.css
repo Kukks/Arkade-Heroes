@@ -1,0 +1,18 @@
+.roster-head { justify-content: space-between; align-items: center; }
+.roster-head h1 { margin: 0; }
+.roster-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); margin-bottom: 1.25rem; }
+.roster-item .hero-card { height: 100%; }
+.roster-grid .hero-tile { aspect-ratio: 4 / 3; }
+.roster-grid .hero-tile .egg-sprite { width: min(65%, 10rem); }
+.roster-grid .hero-body { box-shadow: inset 0 1px var(--line); }
+.roster-element { color: var(--muted); font-size: .88rem; }
+.roster-sanctuary, .welcome-scene { padding: clamp(1.2rem, 4vw, 3rem); margin-bottom: 1.2rem; }
+.roster-sanctuary { min-height: 19rem; display: grid; align-content: center; justify-items: start; }
+.welcome { max-width: 59rem; }
+.welcome-scene { display: grid; align-content: center; justify-items: start; min-height: 25rem; }
+.welcome .page-disclosure form { max-width: 34rem; margin-top: .9rem; }
+
+@media (max-width: 600px) {
+    .roster-sanctuary, .welcome-scene { align-content: end; min-height: 23rem; }
+    .sanctuary-art, .welcome-art { inset: 0 0 36%; }
+}

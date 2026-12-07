@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
 import { levelOf } from "../../engine/fight.ts";
@@ -11,7 +11,7 @@ import { HUNT_ENERGY, HUNT_LEAD, MAX_DEPTH, enterHunt, huntTerms, stockCoins } f
 import { isEgg, nowSeconds } from "../game.ts";
 import { nextAction } from "../modules.ts";
 import { HuntSession } from "../panels/HuntSession.tsx";
-import { BUSY, LENGTH, VALID_FOR, afterSubmit, followed, huntOdds, huntOf, lootOf, nonceOf, refusal, type Entry } from "../panels/hunt.ts";
+import { BUSY, LENGTH, VALID_FOR, afterSubmit, follow, followed, huntOdds, huntOf, lootOf, nonceOf, refusal, type Entry } from "../panels/hunt.ts";
 import { anyClaimed } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
@@ -26,6 +26,7 @@ const heroIn = (route: string) => {
   return v && /^\d+$/.test(v) ? BigInt(v) : undefined;
 };
 const clock = (unix: bigint) => new Date(Number(unix) * 1000).toLocaleTimeString("en-GB");
+const ZONE_LIGHT = ["#f58968", "#80e6bc", "#d9b070", "#6db9f5", "#edd77a", "#a9e3ff", "#ffe4a8", "#c5a5ff"] as const;
 
 export function Hunt({ route }: { route: string }) {
   const serial = heroIn(route);
@@ -33,7 +34,6 @@ export function Hunt({ route }: { route: string }) {
     <>
       <header className="page-head">
         <h1>Hunt</h1>
-        {serial !== undefined && <span className="chip">hero {serialLabel(serial)}</span>}
       </header>
       {serial === undefined ? <Pick /> : <HuntWith key={serial.toString()} serial={serial} />}
     </>
@@ -52,9 +52,7 @@ function Pick() {
   const hatched = snap.heroes.filter((h) => !isEgg(h));
   return (
     <>
-      <p className="muted hunt-lead">
-        A hunt sends a hero into the Wilds to fight a creature. It takes {HUNT_ENERGY.toString()} energy, and the hero cannot die. Pick a hero.
-      </p>
+      <p className="muted hunt-lead">Pick a hero to send into the Wilds. A hunt costs {HUNT_ENERGY.toString()} energy and your hero returns alive.</p>
       {hatched.length === 0 ? (
         <section className="card narrow">
           <h2>No hero can hunt yet</h2>
@@ -95,6 +93,7 @@ function HuntWith({ serial }: { serial: bigint }) {
   const [terms, setTerms] = useState<Terms | null>(null);
   const [entry, setEntry] = useState<Entry>();
   const [from, setFrom] = useState<bigint>();
+  const [planAfter, setPlanAfter] = useState<bigint>();
   const hero = snap.heroes.find((h) => h.serial === serial);
   const genome = hero && genomeOf(hero);
   const odds = useMemo(() => (hero && genome ? huntOdds(hero, element, depth) : null), [genome && hex.encode(genome), hero?.state.xp, element, depth]);
@@ -138,6 +137,7 @@ function HuntWith({ serial }: { serial: bigint }) {
   const start = async (sign: Signer) => {
     if (!terms) return;
     followed.delete(serial);
+    setPlanAfter(undefined);
     setFrom(nonceOf(terms.hero));
     setEntry({ kind: "signing" });
     let built = false;
@@ -158,25 +158,32 @@ function HuntWith({ serial }: { serial: bigint }) {
   const label = serialLabel(serial);
   const sent = entry?.kind === "sent" && nonceOf(hero) === from;
   const problem = snap.problems.get(serial);
+  const canPlan = hero.state.mode === Mode.IDLE && !sent;
+  const planning = canPlan && planAfter === nonceOf(hero);
+  const watching = follow(game.world, followed.get(serial), hero);
   return (
     <>
-      <div className="hero-detail hunt-grid">
-        <section className="card hunt-hero" aria-label={`Hero ${label}`}>
-          {genome && <Creature genome={genome} label={`Hero ${label}`} />}
-          <div className="kv">
-            <div><span>Energy</span><b className="mono" data-testid="energy">{energyAt(hero.state, now).toString()} of {ENERGY_CAP.toString()}</b></div>
-            <div><span>Level</span><b className="mono">{levelOf(hero.state.xp as bigint)}</b></div>
-          </div>
-          {problem && <Problem text={problem} />}
+      <div className="hunt-camp">
+        <div className="hunt-hero">
           <a href={`#/hero/${serial}`}>Open hero {label}</a>
-        </section>
-        <div className="hunt-side">
-          <HuntSession hero={hero} entry={entry} />
+          <span>Level <b>{levelOf(hero.state.xp as bigint)}</b></span>
+          <span>Energy <b data-testid="energy">{energyAt(hero.state, now).toString()} of {ENERGY_CAP.toString()}</b></span>
+        </div>
+        {problem && <Problem text={problem} />}
+        <div className="hunt-body">
+          {!planning && <HuntSession hero={hero} entry={entry} onNext={canPlan ? () => setPlanAfter(nonceOf(hero)) : undefined} />}
           {!genome ? <section className="card"><p className="muted">This hero has not hatched yet.</p></section>
-            : hero.state.mode !== Mode.IDLE || sent ? !sent && !huntOf(game.world, hero) && <section className="card"><p className="status-line"><span className="dot wait" />{BUSY}</p></section>
-            : (
-              <section className="card" aria-labelledby="hunt-form-title">
-                <h2 id="hunt-form-title">Where to hunt</h2>
+            : !canPlan ? !sent && !huntOf(game.world, hero) && <section className="card"><p className="status-line"><span className="dot wait" />{BUSY}</p></section>
+            : (!watching || planning) && (
+              <section className="hunt-planner" aria-labelledby="hunt-form-title" style={{ "--wild-zone": ZONE_LIGHT[element] } as CSSProperties}>
+                <div className="scouting-field">
+                  <div className="scouting-portrait"><Creature genome={genome} label={`Hero ${label}`} transparent /></div>
+                  <div className="scouting-zone">
+                    <h2 id="hunt-form-title">{ELEMENTS[element]} Wilds</h2>
+                    <p>Depth {depth} · Wild creature undiscovered</p>
+                    <progress value={depth + 1} max={MAX_DEPTH + 1} aria-label="Hunt depth" />
+                  </div>
+                </div>
                 <form onSubmit={(e) => void check(e)}>
                   <div className="hunt-choice">
                     <div className="form">
@@ -191,11 +198,13 @@ function HuntWith({ serial }: { serial: bigint }) {
                     </div>
                     <div>
                       <div className="kv">
-                        <div><span>Win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b></div>
+                        <div className="hunt-chance">
+                          <span>Estimated win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b>
+                          <meter className="hunt-odds" min={0} max={1} value={odds ?? 0} aria-label="Estimated win chance" title="Based on 256 practice fights" />
+                        </div>
                         <div><span>A win pays</span><b data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
                         <div><span>It costs</span><b>{HUNT_ENERGY.toString()} energy; the hero cannot die</b></div>
                       </div>
-                      <p className="muted">The chance is the share of 256 fights your browser ran against this zone and depth.</p>
                     </div>
                   </div>
                   {refused && <p className="status-line" role="alert"><span className="dot bad" />{refused}</p>}

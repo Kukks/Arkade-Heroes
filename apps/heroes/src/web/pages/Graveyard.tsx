@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { fateOf, type Fate } from "../../world/graves.ts";
 import { listGraves, type Listed } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
+import { isEgg } from "../game.ts";
 import { plain } from "../plain.ts";
+import { Creature } from "../render/Creature.tsx";
 import { useGame } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { APART, GoneMark, MOVED, isDead, leftTheWorld, timeOf } from "./Grave.tsx";
@@ -25,12 +27,16 @@ function Entry({ serial, check, retry }: { serial: string; check: Check; retry: 
     : "The server listed this hero, but the ledger shows it is not dead.";
   return (
     <li className={gone ? "gone" : undefined} data-testid={`grave-${serial}`} data-state={check.state}>
-      <span className="mark">{gone ? <GoneMark /> : <span className={`dot ${check.state === "checking" ? "wait" : check.state === "failed" ? "bad" : "info"}`} />}</span>
+      <span className="grave-thumb">
+        {fate && !isEgg(fate.last) && <Creature genome={fate.last.sheet.genome as Uint8Array} />}
+        <span className="mark">{gone ? <GoneMark /> : <span className={`dot ${check.state === "checking" ? "wait" : check.state === "failed" ? "bad" : "info"}`} />}</span>
+      </span>
       {valid
         ? <a className="who mono" href={check.state === "checked" && !fate ? `#/hero/${serial}` : `#/grave/${serial}`}>{gone ? <s>{n}</s> : n}</a>
         : <span className="who mono">{n}</span>}
       <span className="what">{what}</span>
-      {(gone || fate?.kind === "moved") && fate.at !== undefined && <span className="when mono">{timeOf(fate.at)}</span>}
+      {(gone || fate?.kind === "moved") && fate.at !== undefined
+        && <time className="when mono" dateTime={new Date(fate.at * 1000).toISOString()}>{timeOf(fate.at)}</time>}
       {check.state === "failed" && <button type="button" className="btn sm" onClick={retry}>Try again</button>}
     </li>
   );
@@ -70,7 +76,7 @@ export function Graveyard(_: { route: string }) {
     for (const s of items) if (!started.current.has(s)) check(s);
   });
 
-  const intro = <p className="muted">Heroes the world's server saw leave the world, newest first. Your browser checks each one against the ledger.</p>;
+  const intro = <p className="muted grave-intro">Heroes reported to have left this world, newest first. Your browser checks each record against the ledger.</p>;
   let body;
   if (!list) body = <p className="status-line"><span className="dot wait" />Reading the graveyard…</p>;
   else if (list === "no server") {
@@ -87,7 +93,7 @@ export function Graveyard(_: { route: string }) {
         <div className="btn-row"><button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
       </>
     );
-  } else if (!all.length) body = <>{intro}<p className="muted">No hero has died or retired yet.</p></>;
+  } else if (!all.length) body = <div className="grave-empty"><p>No hero has died, retired or moved to another world yet.</p></div>;
   else {
     const checked = (s: string) => checks.get(s) ?? { state: "checking" } as const;
     const apart = items.filter((s) => { const c = checked(s); return c.state === "checked" && !leftTheWorld(c.fate); });
@@ -95,7 +101,7 @@ export function Graveyard(_: { route: string }) {
     body = (
       <>
         {intro}
-        <ol className="graves">{items.filter((s) => !apart.includes(s)).map(entry)}</ol>
+        <ol className="graves" aria-label="Departed heroes">{items.filter((s) => !apart.includes(s)).map(entry)}</ol>
         {all.length > shown && (
           <div className="btn-row"><button type="button" className="btn" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, all.length - shown)} more</button></div>
         )}
@@ -108,5 +114,5 @@ export function Graveyard(_: { route: string }) {
       </>
     );
   }
-  return <section className="card graveyard"><h1>Graveyard</h1>{body}</section>;
+  return <section className="graveyard"><h1>Graveyard</h1>{body}</section>;
 }

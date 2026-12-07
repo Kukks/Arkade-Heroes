@@ -52,8 +52,8 @@ body {
     background-image:
         radial-gradient(1100px 600px at 78% -10%, rgba(53,240,208,.08), transparent 60%),
         radial-gradient(900px 500px at 5% 0%, rgba(255,77,157,.06), transparent 55%),
-        linear-gradient(var(--line-soft) 1px, transparent 1px),
-        linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+        linear-gradient(#1a253470 1px, transparent 1px),
+        linear-gradient(90deg, #1a253470 1px, transparent 1px);
     background-size: auto, auto, 46px 46px, 46px 46px;
     background-attachment: fixed;
 }
@@ -61,7 +61,7 @@ body::after {
     content: "";
     position: fixed; inset: 0; z-index: 9999; pointer-events: none;
     background: repeating-linear-gradient(180deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px);
-    mix-blend-mode: multiply; opacity: .35;
+    mix-blend-mode: multiply; opacity: .15;
 }
 
 h1, h2, h3 { font-weight: 600; letter-spacing: -.01em; margin: 0 0 .4em; }
@@ -76,8 +76,8 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -.01em; margin: 0 0 .4em; }
 .grid.cols { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 
 .btn {
-    font-family: var(--font-hud); font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-    font-size: .74rem; cursor: pointer;
+    font-family: var(--font-body); font-weight: 700;
+    font-size: .86rem; cursor: pointer;
     padding: .7rem 1.15rem; border-radius: var(--radius-sm);
     border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
     transition: transform .05s ease, box-shadow .15s ease, background .15s ease, border-color .15s ease;

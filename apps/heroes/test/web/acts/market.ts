@@ -21,6 +21,7 @@ const go = (p: Player, path: string) => p.page.goto(`${p.base}#${path}`);
 const dialog = (p: Player, name: string) => p.page.getByRole("dialog", { name, exact: true });
 const listing = (p: Player, serial: bigint) => p.page.getByTestId("market-listing").filter({ hasText: label(serial) });
 const bidRow = (p: Player, serial: bigint) => p.page.getByTestId("market-bid").filter({ hasText: label(serial) });
+const marketView = (p: Player, name: string | RegExp) => p.page.getByRole("navigation", { name: /trading$/ }).getByRole("link", { name }).click(LONG);
 
 async function post(p: Player, path: string, send: () => Promise<void>) {
   const [response] = await Promise.all([
@@ -47,6 +48,7 @@ async function coordinatorSees(kit: Kit, serial: bigint) {
 
 async function listHero(kit: Kit, p: Player, serial: bigint, price: number) {
   await coordinatorSees(kit, serial);
+  await marketView(p, "Sell a hero");
   const form = p.page.locator("form").filter({ has: p.page.getByRole("button", { name: "List hero", exact: true }) });
   await form.getByRole("combobox", { name: /^Hero\b/ }).selectOption(String(serial), LONG);
   await form.getByLabel("Price in sats").fill(String(price));
@@ -95,6 +97,7 @@ async function itemWallet(kit: Kit, address: string, assetId: string, quantity: 
 }
 
 async function askForSats(p: Player, item: string, price: number) {
+  await marketView(p, "Make an offer");
   const form = p.page.locator("form").filter({ has: p.page.getByRole("button", { name: "Make offer", exact: true }) });
   await form.getByLabel("You give").selectOption({ label: item }, LONG);
   await form.getByLabel("Give amount").fill("1");
@@ -129,6 +132,7 @@ const act: Act = async (kit) => {
   const sellerBeforeSale = await balance(seller.page), buyerBeforeSale = await balance(buyer.page);
   const oldEpoch = (await heroBySerial(kit.world, serial))!.state.epoch as bigint;
   await listHero(kit, seller, serial, SALE);
+  await marketView(seller, "Browse");
   await listing(seller, serial).filter({ hasText: sats(SALE) }).waitFor(LONG);
   assert.equal(await listing(seller, serial).getByRole("button", { name: "Bid", exact: true }).count(), 0);
   await kit.shot(seller.page, "listing");
@@ -140,10 +144,14 @@ const act: Act = async (kit) => {
     return hero && hex.encode(hero.sheet.ownerKey as Uint8Array) === hex.encode(buyer.key) ? hero : undefined;
   });
   assert.equal(sold.state.epoch, oldEpoch + 1n);
+  await marketView(buyer, /^Your trades/);
+  await marketView(seller, /^Your trades/);
   await bidRow(buyer, serial).getByText("Filled", { exact: true }).waitFor(LONG);
   await seller.page.getByTestId("market-sale").filter({ hasText: `Sold hero ${label(serial)}. You received ${sats(SALE)}.` }).waitFor(LONG);
   await balanceIs(seller, sellerBeforeSale + SALE);
   await balanceIs(buyer, buyerBeforeSale - SALE);
+  await marketView(seller, "Browse");
+  await seller.page.getByText("No heroes are for sale right now.").waitFor(LONG);
   await listing(seller, serial).waitFor({ ...LONG, state: "detached" });
   await kit.shot(seller.page, "sold");
   await go(buyer, "/");
@@ -175,6 +183,7 @@ const act: Act = async (kit) => {
   });
   await balanceIs(buyer, beforeCancel - BID - Number(CARRIER));
   await buyer.page.reload();
+  await marketView(buyer, /^Your trades/);
   const waiting = bidRow(buyer, second);
   await waiting.getByText("Waiting", { exact: true }).waitFor(LONG);
   await waiting.getByRole("button", { name: "Cancel", exact: true }).click(LONG);
@@ -206,6 +215,7 @@ const act: Act = async (kit) => {
   const filling = dialog(buyer, "Fill offer");
   await filling.waitFor(LONG);
   await buyer.page.reload();
+  await marketView(buyer, /^Your trades/);
   const savedTake = buyer.page.getByTestId("market-offer").filter({ hasText: "Your take" });
   await savedTake.getByText("Waiting", { exact: true }).waitFor(LONG);
   await itemWallet(kit, buyerAddress, id, 0n, buyerBeforeAsk - ASK);
@@ -213,11 +223,14 @@ const act: Act = async (kit) => {
   await filling.locator(".allows").filter({ hasText: item }).waitFor(LONG);
   await kit.shot(buyer.page, "take-fill", false);
   await confirm(buyer, "Fill offer");
+  await marketView(buyer, "Browse");
+  await buyer.page.getByText("No item offers are open right now.").waitFor(LONG);
   await ask.waitFor({ ...LONG, state: "detached" });
   await itemWallet(kit, buyerAddress, id, 1n, buyerBeforeAsk - ASK + Number(CARRIER));
   await itemWallet(kit, sellerAddress, id, 0n, sellerBeforeAsk + ASK - Number(CARRIER));
   await balanceIs(seller, sellerBeforeAsk + ASK - Number(CARRIER));
   await balanceIs(buyer, buyerBeforeAsk - ASK);
+  await marketView(seller, /^Your trades/);
   await seller.page.getByTestId("market-offer").filter({ hasText: sats(ASK) }).getByText("Filled", { exact: true }).waitFor(LONG);
   await kit.shot(seller.page, "item-filled");
   log(`market: resumed the saved take; the buyer received one ${item} and the seller received ${sats(ASK)}`);
@@ -231,6 +244,7 @@ const act: Act = async (kit) => {
   await balanceIs(buyer, 0);
   await go(buyer, "/market?tab=items");
   await askForSats(buyer, item, ASK + 200);
+  await marketView(buyer, /^Your trades/);
   const offer = buyer.page.getByTestId("market-offer").filter({ hasText: sats(ASK + 200) });
   await itemWallet(kit, buyerAddress, id, 0n, 0);
   await offer.getByRole("button", { name: "Cancel", exact: true }).click(LONG);

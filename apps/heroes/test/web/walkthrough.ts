@@ -132,7 +132,7 @@ async function pageChecks() {
       const [held, entered] = [newPhrase(), newPhrase()];
       for (const p of [first, second]) await p.goto(base);
       for (const [p, phrase] of [[second, held], [first, entered]] as const) {
-        await text(p, "Restore a wallet");
+        await p.getByText("Restore a wallet", { exact: true }).click();
         await p.getByLabel("Recovery phrase").fill(phrase);
         await p.getByRole("button", { name: "Restore" }).click();
       }
@@ -155,6 +155,7 @@ async function pageChecks() {
 
 async function restoreIn(page: Page, phrase: string) {
   await page.goto(base);
+  await page.getByText("Restore a wallet", { exact: true }).click();
   await page.getByLabel("Recovery phrase").fill(phrase);
   await page.getByRole("button", { name: "Restore" }).click();
   await page.locator('nav[aria-label="Main"]').waitFor(LONG);
@@ -279,6 +280,7 @@ async function restore(name: string, origin: string, phrase: string) {
   const page = await ctx.newPage();
   watches.push(watch(page, name, origin));
   await page.goto(origin);
+  await page.getByText("Restore a wallet", { exact: true }).click();
   await page.getByLabel("Recovery phrase").fill(phrase);
   await page.getByRole("button", { name: "Restore" }).click();
   return { ctx, page };
@@ -394,8 +396,10 @@ try {
   await shot(a, "A-reveal");
 
   await a.getByRole("button", { name: "Open this hero" }).click();
-  await text(a, "Sixteen loci");
   await shot(a, "A-hero");
+  await a.getByRole("link", { name: "Record", exact: true }).click();
+  await text(a, "Sixteen loci");
+  await a.getByText("Birth proof", { exact: true }).click();
   await verify(a, "A");
   const [mineA] = await heroesOf(world, decodeDestination(world, await (async () => {
     await a.goto(`${base}#/wallet`);
@@ -413,7 +417,7 @@ try {
   await shot(b, "B-wallet");
   const destB = decodeDestination(world, codeB);
 
-  await a.goto(`${base}#/hero/${mineA.serial}`);
+  await a.goto(`${base}#/hero/${mineA.serial}?panel=manage`);
   const codeBox = a.getByLabel("Receiver's hero code");
   await codeBox.fill(codeB.slice(0, -1) + (codeB.endsWith("q") ? "p" : "q"));
   await a.getByRole("button", { name: "Check code" }).click();
@@ -434,7 +438,8 @@ try {
   await b.goto(`${base}#/`);
   await b.getByTestId("roster").waitFor(LONG);
   await shot(b, "B-roster");
-  await b.goto(`${base}#/hero/${mineA.serial}`);
+  await b.goto(`${base}#/hero/${mineA.serial}?panel=record`);
+  await b.getByText("Birth proof", { exact: true }).click();
   await text(b, `Birth round`);
   assert.equal(await b.locator(".proof .kv b").first().textContent(), String(mineA.state.modeRound));
   await verify(b, "B");
@@ -457,7 +462,7 @@ try {
     await b.goto(`${base}#/`);
     await text(b, renewRefused);
     await shot(b, "B-renewal-refused");
-    await b.goto(`${base}#/hero/${mineA.serial}`);
+    await b.goto(`${base}#/hero/${mineA.serial}?panel=manage`);
     await b.getByTestId("renew-by").waitFor(LONG);
     await text(b, renewRefused);
     await offPage(b);

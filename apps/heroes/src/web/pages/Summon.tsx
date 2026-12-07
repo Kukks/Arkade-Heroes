@@ -1,9 +1,12 @@
 import { Fragment, useEffect, useState } from "react";
+import { ELEMENTS, elementOf } from "../../engine/genome.ts";
+import { CARRIER } from "../../world/kernel.ts";
 import type { Coin, Hero } from "../../world/ledger.ts";
-import { dueAt, isEgg, roundOf } from "../game.ts";
+import { NO_LANE, dueAt, isEgg, roundOf } from "../game.ts";
 import { plain } from "../plain.ts";
 import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
-import { HeroCard, Problem } from "../ui/HeroCard.tsx";
+import { Problem, serialLabel } from "../ui/HeroCard.tsx";
+import { EggSprite, HatchPortrait } from "../ui/Incubation.tsx";
 
 export function genomeOf(h: Hero): Uint8Array | null {
   return isEgg(h) ? null : (h.sheet.genome as Uint8Array);
@@ -17,6 +20,44 @@ export function EggClock({ hero }: { hero: Hero }) {
       <p className="hud egg-clock">{left > 0 ? `Hatches in ${left}s` : "Hatching…"}</p>
       {problem && <Problem text={problem} />}
     </>
+  );
+}
+
+export function Incubating({ hero, parents }: { hero: Hero; parents?: boolean }) {
+  const round = roundOf(hero);
+  const phase = dueAt(round) > useNow() ? "waiting" : "hatching";
+  return (
+    <section className="incubation" data-testid={parents ? "bred-egg" : undefined}>
+      <div className="incubation-field"><EggSprite phase={phase} /></div>
+      <div className="incubation-copy">
+        <h2>Egg {serialLabel(hero.serial)}</h2>
+        <EggClock hero={hero} />
+        <p className="muted">
+          {parents && <>From {serialLabel(hero.sheet.dam as bigint)} and {serialLabel(hero.sheet.sire as bigint)}. </>}
+          Your egg waits for drand round {round}.
+        </p>
+        <a href={`#/hero/${hero.serial}`}>Open this egg</a>
+      </div>
+    </section>
+  );
+}
+
+export function HatchResult({ hero, bred, onAgain }: { hero: Hero; bred?: boolean; onAgain?: (() => void) | undefined }) {
+  const genome = hero.sheet.genome as Uint8Array;
+  const label = `Hero ${serialLabel(hero.serial)}`;
+  return (
+    <section className="incubation" data-testid={bred ? "bred-hatched" : undefined}>
+      <div className="incubation-field"><HatchPortrait genome={genome} label={label} reveal /></div>
+      <div className="incubation-copy">
+        <h2>{label}</h2>
+        <p className="status-line" role="status"><span className="dot ok" />Hatched.</p>
+        <p className="muted">Generation {String(hero.sheet.generation)} · {ELEMENTS[elementOf(genome)]}</p>
+        <div className="btn-row">
+          <button type="button" className="btn primary" onClick={() => go(`/hero/${hero.serial}`)}>Open this hero</button>
+          {onAgain && <button type="button" className="btn ghost" onClick={onAgain}>Summon another hero</button>}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -77,6 +118,8 @@ export function Summon() {
   const inFlight = paying || game.inFlight(snap);
   const { lane, cost } = game;
   const canPay = snap.balance !== null && snap.balance >= Number(cost);
+  const showOffers = snap.offers.length > 0 || snap.unlisted.length > 0;
+  const reviewing = hatched.length > 0 && !inFlight && lane !== undefined;
 
   useEffect(() => {
     if (eggs.some((h) => !seen.has(h.serial))) setSeen(new Set([...seen, ...eggs.map((h) => h.serial)]));
@@ -97,52 +140,41 @@ export function Summon() {
   return (
     <>
       <header className="page-head"><h1>Summon</h1></header>
-      {paying && snap.unlisted.length === 0 && <p className="status-line" role="status"><span className="dot wait" />Paying…</p>}
-      <Offers />
-      {eggs.length > 0 && (
-        <div className="grid cols">
-          {eggs.map((h) => (
-            <div key={h.serial.toString()} className="roster-item">
-              <p className="status-line" role="status"><span className="dot wait" />Your egg waits for drand round {roundOf(h)}.</p>
-              <HeroCard serial={h.serial} generation={0} genome={null} round={roundOf(h)} />
-              <EggClock hero={h} />
-            </div>
-          ))}
-        </div>
+      {eggs.map((h) => <Incubating key={String(h.serial)} hero={h} />)}
+      {hatched.map((h, i) => <HatchResult key={String(h.serial)} hero={h} onAgain={reviewing && i === hatched.length - 1 ? () => setSeen(new Set()) : undefined} />)}
+      {!reviewing && (!inFlight || (eggs.length === 0 && (paying || showOffers))) && (
+        <section className="incubation">
+          <div className="incubation-field"><EggSprite phase={inFlight ? "waiting" : "preview"} /></div>
+          <div className="incubation-copy">
+            <h2>{inFlight ? "Summoning your egg" : "Summon a hero"}</h2>
+            {paying && snap.unlisted.length === 0 && <p className="status-line" role="status"><span className="dot wait" />Paying…</p>}
+            <Offers />
+            {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
+            {!inFlight && lane && cost !== undefined && (
+              <>
+                <p className="muted">A generation 0 egg. Its traits are drawn at a public drand round.</p>
+                <div className="kv">
+                  <div><span>Price</span><b className="mono">{sats(lane.price)}</b></div>
+                  <div><span>Kept in the hero</span><b className="mono">{sats(CARRIER)}</b></div>
+                  <div><span>Total</span><b className="mono incubation-cost" data-testid="total">{sats(cost)}</b></div>
+                </div>
+                <div className="btn-row">
+                  {canPay
+                    ? <button type="button" className="btn primary" onClick={() => void pay()}>Pay {sats(cost)}</button>
+                    : <><p className="muted">{snap.balance === null ? "Reading your balance…" : "Your balance does not cover it."}</p><button type="button" className="btn" onClick={() => go("/wallet")}>Go to your wallet</button></>}
+                </div>
+              </>
+            )}
+            {!inFlight && !lane && <p className="muted">{snap.halted ?? game.noLane(NO_LANE)}</p>}
+          </div>
+        </section>
       )}
-      {hatched.length > 0 && (
-        <div className="grid cols reveal-row">
-          {hatched.map((h) => (
-            <div key={h.serial.toString()} className="roster-item">
-              <p className="status-line" role="status"><span className="dot ok" />Hatched.</p>
-              <HeroCard serial={h.serial} generation={Number(h.sheet.generation)} genome={genomeOf(h)} reveal />
-              <div className="btn-row"><button type="button" className="btn primary" onClick={() => go(`/hero/${h.serial}`)}>Open this hero</button></div>
-            </div>
-          ))}
-        </div>
-      )}
+      {(eggs.length > 0 || reviewing) && showOffers && <Offers />}
       {game.world.manifest.lanes.filter((l) => game.closed.has(l.id)).map((l) => (
         <p key={l.id.toString()} className="status-line" role="status">
           <span className="dot bad" />The {sats(l.price)} lane is closed: it summons no more heroes.
         </p>
       ))}
-      {!inFlight && lane && cost !== undefined && (
-        <section className="card narrow">
-          <h2>Summon a hero</h2>
-          <div className="kv">
-            <div><span>Price</span><b className="mono">{sats(lane.price)}</b></div>
-            <div><span>Kept in the hero</span><b className="mono">{sats(330)}</b></div>
-            <div><span>Total</span><b className="mono" data-testid="total">{sats(cost)}</b></div>
-          </div>
-          <p className="muted">You get an egg. It hatches from a public drand round about half a minute later.</p>
-          {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
-          <div className="btn-row">
-            {canPay
-              ? <button type="button" className="btn primary" onClick={() => void pay()}>Pay {sats(cost)}</button>
-              : <><p className="muted">Your balance does not cover it.</p><button type="button" className="btn" onClick={() => go("/wallet")}>Go to your wallet</button></>}
-          </div>
-        </section>
-      )}
     </>
   );
 }

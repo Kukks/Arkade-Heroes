@@ -1,6 +1,8 @@
-/* The Play hub's danger rule: every card on which a hero can die carries it. */
-.death-board .challenge { box-shadow: inset 3px 0 0 var(--danger); padding-left: 1rem; }
+.death-board .challenge-fighter { background: radial-gradient(ellipse at 50% 40%, #4c3047 0%, #231927 70%); border-color: var(--danger); }
+.death-board .arena-tabs [aria-current] { color: #ff9a94; border-color: var(--danger); }
+.death-warning { border-left: 2px solid var(--danger); padding-left: .65rem; color: var(--muted); }
+.death-warning strong { color: #ff9a94; }
 .card.death { box-shadow: inset 3px 0 0 var(--danger), var(--shadow); }
-.challenge-body > .chip { display: inline-block; margin-bottom: .6rem; }
+.challenge-fighter .permanent { color: #ff9a94; border-color: #9c545d; padding: .08rem .24rem; max-width: 100%; font-size: .66rem; }
 .death .dies { color: var(--danger); }
 .death .took { font-size: 1.02rem; max-width: 62ch; }

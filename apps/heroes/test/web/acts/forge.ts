@@ -33,8 +33,8 @@ const act: Act = async (kit) => {
   await go("/play");
   const card = page.getByRole("link", { name: /^Forge/ });
   await card.waitFor();
-  assert.deepEqual([await card.locator(".chip").textContent(), await card.locator(".mode-what").textContent()],
-    ["costs TROPHY", "Trade TROPHY from your hunts for an item, then stash it in a hero's bag."]);
+  await card.getByText("Trade TROPHY from your hunts for an item, then stash it in a hero's bag.", { exact: true }).waitFor();
+  assert.equal(await card.getAttribute("href"), "#/forge");
   await kit.shot(page, "play");
   await card.click();
   const row = (kind: number) => page.getByTestId(`kind-${kind}`);
@@ -56,6 +56,7 @@ const act: Act = async (kit) => {
   let won = 0n, hunts = 0;
   while (won < boots.price) {
     await go(`/hunt?hero=${serial}`);
+    if (hunts > 0) await page.getByRole("button", { name: "Plan another hunt" }).click();
     const start = page.getByRole("button", { name: "Start the hunt" });
     await start.waitFor();
     await page.getByRole("slider", { name: /^Depth/ }).fill("1");

@@ -115,7 +115,7 @@ function blit(b: Buf, x0: number, y0: number, rows: readonly string[], mat: numb
   }
 }
 
-export function paint(tr: Traits): Uint8ClampedArray {
+export function paint(tr: Traits, transparent = false): Uint8ClampedArray {
   const seed = tr.seed, el = EPAL[tr.element]!;
   const twist = tr.hueTwist * 6;
   const pal = {
@@ -577,14 +577,18 @@ export function paint(tr: Traits): Uint8ClampedArray {
   const img = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, o = i * 4, m = b.m[i]!, ol = oline[i]!;
+    if (transparent && m < 0 && ol < 0) continue;
     const c: RGB = m >= 0 ? MATS[m]![b.s[i]!]! : ol >= 0 ? [(ol >> 16) & 255, (ol >> 8) & 255, ol & 255] : getbg(x, y);
     img[o] = c[0]; img[o + 1] = c[1]; img[o + 2] = c[2]; img[o + 3] = 255;
   }
   for (const p of fx) {
     if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue; const o = (p.y * W + p.x) * 4;
-    img[o] = img[o]! + (p.c[0] - img[o]!) * p.a;
-    img[o + 1] = img[o + 1]! + (p.c[1] - img[o + 1]!) * p.a;
-    img[o + 2] = img[o + 2]! + (p.c[2] - img[o + 2]!) * p.a;
+    const alpha = p.a + (img[o + 3]! / 255) * (1 - p.a);
+    const blend = p.a / alpha;
+    img[o] = img[o]! + (p.c[0] - img[o]!) * blend;
+    img[o + 1] = img[o + 1]! + (p.c[1] - img[o + 1]!) * blend;
+    img[o + 2] = img[o + 2]! + (p.c[2] - img[o + 2]!) * blend;
+    img[o + 3] = 255 * alpha;
   }
   return img;
 }

@@ -72,7 +72,7 @@ const panel = (p: Player) => p.page.getByTestId("duel");
 
 async function deposit(kit: Kit, p: Player, serial: bigint, sats: number) {
   const n = label(serial), shown = sats.toLocaleString("en-US");
-  await p.page.goto(`${kit.base}#/hero/${serial}`);
+  await p.page.goto(`${kit.base}#/hero/${serial}?panel=kit`);
   await p.page.getByTestId("purse").filter({ hasText: /^0 sat$/ }).waitFor(LONG);
   await p.page.getByLabel("Amount in sats").fill(String(sats));
   await p.page.getByRole("button", { name: `Deposit ${shown} sat` }).click();
@@ -227,8 +227,9 @@ const act: Act = async (kit) => {
   await panel(loser).getByText(/^Lost\.$/).waitFor({ timeout: DUEL });
   await panel(loser).getByText(`${label(l)} conceded.`).waitFor(SHORT);
   await panel(loser).getByText(`−330 sat from ${label(l)}'s purse`).waitFor(SHORT);
-  await loser.page.getByTestId("purse").filter({ hasText: /^0 sat$/ }).waitFor(LONG);
   await kit.shot(loser.page, "duel-lost");
+  await loser.page.getByRole("link", { name: "Kit", exact: true }).click();
+  await loser.page.getByTestId("purse").filter({ hasText: /^0 sat$/ }).waitFor(LONG);
   await panel(winner).getByText(/^Won\.$/).waitFor({ timeout: DUEL });
   await panel(winner).getByText(`${label(l)} conceded.`).waitFor(SHORT);
   await panel(winner).getByText("+330 sat to your wallet").waitFor(SHORT);
@@ -352,6 +353,7 @@ const act: Act = async (kit) => {
   await panel(a).getByRole("button", { name: "Verify the fight" }).click();
   await panel(a).getByText(/^Verified: drand round \d+ decides this duel as the ledger settled it\.$/).waitFor(LONG);
   await kit.shot(a.page, "duel-item-settled");
+  await a.page.getByRole("link", { name: "Record", exact: true }).click();
   const told = await waitFor("the history's replay of duel 3", async () => {
     const href = await a.page.getByTestId("history").getByRole("link", { name: "Replay this fight" }).first().getAttribute("href", { timeout: 1_000 }).catch(() => null);
     const link = href ? parseFightLink(href.slice(1)) : undefined;

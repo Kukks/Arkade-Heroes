@@ -29,10 +29,10 @@ interface ReceiveProps {
 export function WalletReceive({ state, arkadeAddress, onRetry, preferred }: ReceiveProps) {
   const lightningAddress = state?.kind === "ready" ? preferred?.address ?? state.address : undefined;
   return (
-    <>
+    <div className="wallet-addresses">
       {lightningAddress && (
-        <>
-          <h2 className="hud">Your address</h2>
+        <div className="wallet-address">
+          <h3>Your address</h3>
           <div className="addr-box">
             <span className="addr mono" data-testid="receive-address">
               {preferred ? <span data-testid="handle">{lightningAddress}</span> : lightningAddress}
@@ -43,20 +43,22 @@ export function WalletReceive({ state, arkadeAddress, onRetry, preferred }: Rece
           {preferred && <p className="muted">
             Your key ends <b className="mono" data-testid="key-tail">{preferred.keyTail}</b>. Someone sending to your handle for the first time is asked to check this with you.
           </p>}
-        </>
+        </div>
       )}
       {state?.kind === "loading" && <p className="status-line" role="status"><span className="dot wait" />Getting your Lightning address…</p>}
       {state?.kind === "failed" && (
-        <div className="addr-box">
+        <div className="addr-box wallet-address-error">
           <p className="status-line" role="alert"><span className="dot bad" />{state.error}</p>
           <button type="button" className="btn sm" onClick={onRetry}>Retry</button>
         </div>
       )}
-      <h2 className="hud">Your Arkade address</h2>
-      <div className="addr-box">
-        <span className="addr mono" data-testid="address">{arkadeAddress || "…"}</span>
-        {arkadeAddress && <Copy text={arkadeAddress} label="Copy address" />}
+      <div className="wallet-address">
+        <h3>Your Arkade address</h3>
+        <div className="addr-box">
+          <span className="addr mono" data-testid="address">{arkadeAddress || "…"}</span>
+          {arkadeAddress && <Copy text={arkadeAddress} label="Copy address" />}
+        </div>
       </div>
-    </>
+    </div>
   );
 }

@@ -122,7 +122,7 @@ const act: Act = async (kit) => {
 
   const serial = await kit.summon(b);
   await kit.hatched(serial);
-  await b.page.goto(`${kit.base}#/hero/${serial}`);
+  await b.page.goto(`${kit.base}#/hero/${serial}?panel=manage`);
   await b.page.getByLabel("Receiver's hero code or handle").fill(handle);
   await b.page.getByRole("button", { name: "Check code or handle" }).click();
   const give = b.page.getByRole("dialog", { name: `Give hero ${label(serial)}` });
@@ -133,7 +133,7 @@ const act: Act = async (kit) => {
     const h = await heroBySerial(kit.world, serial);
     return h && hex.encode(h.sheet.ownerKey as Uint8Array) === hex.encode(a.key) ? true : undefined;
   });
-  await page.goto(`${kit.base}#/hero/${serial}`);
+  await page.goto(`${kit.base}#/hero/${serial}?panel=manage`);
   await text(page, "Give this hero away");
 };
 export default act;

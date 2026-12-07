@@ -17,6 +17,7 @@ import {
 import { nowSeconds } from "../game.ts";
 import { sessionOf } from "../modules.ts";
 import { plain } from "../plain.ts";
+import { Creature } from "../render/Creature.tsx";
 import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import "../pages/Arena.css";
@@ -54,6 +55,21 @@ export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) 
 
 const Panel = ({ title, children }: { title: string; children: ReactNode }) =>
   <section className="card duel" data-testid="duel" aria-label={title}><h2>{title}</h2>{children}</section>;
+
+export function Matchup({ pair, waiting }: { pair: Pair; waiting?: { left: number; total: number } | undefined }) {
+  return (
+    <div className="duel-matchup" aria-hidden="true">
+      {pair.map((h) => (
+        <div key={h.serial.toString()} className="duel-contender">
+          <Creature genome={h.sheet.genome as Uint8Array} transparent />
+          <b>{serialLabel(h.serial)}</b>
+        </div>
+      ))}
+      <span className="duel-versus">VS</span>
+      {waiting && <div className="duel-wait-track"><span style={{ width: `${100 * Math.max(0, Math.min(1, 1 - waiting.left / Math.max(1, waiting.total)))}%` }} /></div>}
+    </div>
+  );
+}
 
 /** A row for each side of `pair` that declared an item: held, or no longer held and fighting with none. */
 export function Items({ pair }: { pair: Pair }) {
@@ -106,6 +122,8 @@ function InDuel({ hero, entry }: { hero: Hero; entry: Derived }) {
   const outcome = sig && decided(game.world, ready, sig);
   return (
     <Panel title={`In a duel: ${n} against ${k}`}>
+      <Matchup pair={ready} waiting={state.kind === "waiting" ? { left: state.at - now, total: state.at - Number(hero.state.sessionStart) } : undefined} />
+      {state.kind === "waiting" && <Status tone="wait">Waiting for drand round {state.round}, due in {state.at - now} s.</Status>}
       <div className="kv">
         <div><span>Version</span><b className="mono">{entry.id} · {duelCap(entry)} rounds</b></div>
         <div><span>Stake</span><b className="mono">{stake > 0n ? `${sats(stake)} each` : "Nothing staked"}</b></div>
@@ -113,7 +131,6 @@ function InDuel({ hero, entry }: { hero: Hero; entry: Derived }) {
         <div><span>Auto-concede</span><b>{auto ? "On" : "Off"}</b></div>
         <Items pair={ready} />
       </div>
-      {state.kind === "waiting" && <Status tone="wait">Waiting for drand round {state.round}, due in {state.at - now} s.</Status>}
       {state.kind === "deadline" && <Status tone="info">The duel reached its deadline without a result. Both heroes are being freed, and nothing changes hands.</Status>}
       {state.kind === "forfeit" && (
         <Status tone="info">{serialLabel(ready[1 - c]!.serial)} rates {state.rating}, outside the rating range {rangeText(state)}, so it forfeits.</Status>

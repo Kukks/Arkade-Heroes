@@ -42,12 +42,14 @@ export function Arena({ route }: { route: string }) {
   return (
     <>
       <header className="page-head"><h1>Arena</h1></header>
-      <ArenaTabs kind="duel" />
-      <p className="muted arena-intro">Both heroes in a duel stake the same sats from their purses. The winner's wallet takes the loser's stake, and neither hero can die.</p>
-      <label className="check accept-auto">
-        <input type="checkbox" checked={acceptAuto} onChange={(e) => setAcceptAuto(e.target.checked)} />
-        Auto-concede in duels I accept
-      </label>
+      <div className="arena-mode">
+        <ArenaTabs kind="duel" />
+        <label className="check accept-auto">
+          <input type="checkbox" checked={acceptAuto} onChange={(e) => setAcceptAuto(e.target.checked)} />
+          Auto-concede in duels I accept
+        </label>
+      </div>
+      <p className="muted arena-intro">Heroes survive duels. If both stake sats, the winner takes the opponent’s stake.</p>
 
       <ArenaBoard arena={arena} post={postRefusal}
         extra={(

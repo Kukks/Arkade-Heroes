@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Mode } from "@arkade/packet-state";
 import { train } from "../../world/actions.ts";
 import { ENERGY_CAP, ENERGY_RATE, XP_PER_ENERGY, energyAt, trainDigest } from "../../world/kernel.ts";
@@ -22,6 +22,8 @@ export function Train({ hero }: { hero: Hero }) {
   const label = serialLabel(hero.serial);
   const amount = amountOf(typed);
   const shown = trainPreview(hero.state, amount ?? 0n);
+  const available = energyAt(hero.state, trainedAt(nowSeconds()));
+  const remaining = amount !== undefined && amount > 0n && amount <= available ? available - amount : undefined;
   const signing = sheet && trainPreview(sheet.hero.state, sheet.energy);
 
   const onTrain = () => {
@@ -53,12 +55,19 @@ export function Train({ hero }: { hero: Hero }) {
         <div><span>Energy</span><b className="mono" data-testid="energy">{String(energyAt(hero.state, nowSeconds()))} of {String(ENERGY_CAP)}</b></div>
       </div>
       <p className="muted">Each energy spent gives {String(XP_PER_ENERGY)} XP. Energy comes back at 1 every {String(ENERGY_RATE / 60n)} minutes, up to {String(ENERGY_CAP)}.</p>
+      <div className="training-meter" aria-hidden="true" style={{
+        "--available": `${100n * available / ENERGY_CAP}%`, "--remaining": `${100n * (remaining ?? available) / ENERGY_CAP}%`,
+      } as CSSProperties}><span /></div>
       {hero.state.mode === Mode.IDLE ? (
         <form className="form" onSubmit={(e) => e.preventDefault()}>
           <label className="field"><span>Energy to spend</span>
             <input className="wallet-input" inputMode="numeric" autoComplete="off" value={typed} onChange={(e) => { setTyped(e.target.value); setStatus(null); }} />
           </label>
-          {amount !== undefined && amount > 0n && <p className="muted">Level {shown.level} → {shown.nextLevel}, XP {count(shown.xp)} → {count(shown.nextXp)}.</p>}
+          {remaining !== undefined && <div className="training-change">
+            <p>Level {shown.level} → {shown.nextLevel}, XP {count(shown.xp)} → {count(shown.nextXp)}.</p>
+            <span>{remaining.toString()} energy left</span>
+          </div>}
+          {amount !== undefined && amount > available && <p className="muted">This hero has {available.toString()} energy to spend.</p>}
           <div className="btn-row">
             <button type="button" className="btn primary" disabled={busy} onClick={onTrain}>{amount === undefined ? "Train" : `Train with ${amount} energy`}</button>
           </div>

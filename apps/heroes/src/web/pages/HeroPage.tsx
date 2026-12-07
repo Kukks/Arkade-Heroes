@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { hex } from "@scure/base";
 import { EVMNET, fetchRound, verifyBeacon } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
-import { ELEMENTS, LOCI, elementOf, expressed, gen0Genome, hatchSeed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
+import { ELEMENTS, elementOf, gen0Genome, hatchSeed } from "../../engine/genome.ts";
+import { block, levelOf } from "../../engine/fight.ts";
 import { rarity } from "../../engine/traits.ts";
+import { dueForRenewal } from "../../world/actions.ts";
 import { heroBySerial } from "../../world/heroes.ts";
+import { ENERGY_CAP, energyAt } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { dueAt, isEgg, roundOf } from "../game.ts";
 import type { HeroRenewal } from "../hero-renewal.ts";
-import { sessionOf } from "../modules.ts";
+import { nextAction, sessionOf } from "../modules.ts";
 import { Bag } from "../panels/Bag.tsx";
 import { DeathSession } from "../panels/DeathSession.tsx";
 import { DuelSession } from "../panels/DuelSession.tsx";
@@ -20,12 +23,14 @@ import { Retire } from "../panels/Retire.tsx";
 import { Revoke } from "../panels/Revoke.tsx";
 import { Train } from "../panels/Train.tsx";
 import { plain } from "../plain.ts";
-import { Creature } from "../render/Creature.tsx";
-import { go, useGame, useSnapshot } from "../state.ts";
-import { HeroCard, LOCI_LABELS, Problem, serialLabel, tierName } from "../ui/HeroCard.tsx";
+import { go, useGame, useNow, useSnapshot } from "../state.ts";
+import { EggSprite, HatchPortrait } from "../ui/Incubation.tsx";
+import { Problem, serialLabel, tierName } from "../ui/HeroCard.tsx";
+import { HeroRecord } from "../ui/HeroRecord.tsx";
 import { PracticeCard } from "../ui/PracticeCard.tsx";
 import { Grave } from "./Grave.tsx";
 import { EggClock } from "./Summon.tsx";
+import "./HeroPage.css";
 
 interface Check { readonly label: string; readonly value: string; readonly ok: boolean | null }
 
@@ -153,82 +158,125 @@ export function HeroRenewalLine({ renewal, onEnable }: { renewal: HeroRenewal; o
   );
 }
 
-export function HeroPage({ serial, closeListing }: { serial: bigint; closeListing?: boolean }) {
+const PANELS = [["field", "Field"], ["training", "Training"], ["kit", "Kit"], ["record", "Record"], ["manage", "Manage"]] as const;
+
+export function HeroPage({ serial, panel }: { serial: bigint; panel: string | null }) {
   const game = useGame();
   const snap = useSnapshot(game);
+  const now = useNow();
+  const [sawEgg, setSawEgg] = useState(false);
   const hero = snap.heroes.find((h) => h.serial === serial);
-  const ready = hero !== undefined && !isEgg(hero);
+  const found = hero !== undefined;
+  const egg = found && isEgg(hero);
+  const tab = panel === "close-listing" ? "manage" : PANELS.find(([id]) => id === panel)?.[0] ?? "field";
+
   useEffect(() => {
-    if (closeListing && ready) document.getElementById("revoke-title")?.scrollIntoView();
-  }, [closeListing, ready, serial]);
+    if (egg) setSawEgg(true);
+  }, [egg]);
+  useEffect(() => {
+    if (panel === "close-listing" && found && !egg) document.getElementById("revoke-title")?.scrollIntoView({ block: "center" });
+  }, [panel, egg, found]);
   if (!hero) {
     if (snap.loaded) return <NotInRoster serial={serial} />;
     return <section className="card"><h1>Hero {serialLabel(serial)}</h1><p className="status-line"><span className="dot wait" />Reading the ledger…</p></section>;
   }
-  if (isEgg(hero)) {
+  if (egg) {
+    const round = roundOf(hero);
     return (
-      <section className="card narrow">
-        <h1>Egg {serialLabel(serial)}</h1>
-        <HeroCard serial={serial} generation={0} genome={null} round={roundOf(hero)} />
-        <EggClock hero={hero} />
-      </section>
+      <div className="hero-page">
+        <a className="hero-back" href="#/">‹ Roster</a>
+        <section className="hero-stage egg-stage">
+          <div className="hero-portrait"><EggSprite phase={dueAt(round) > now ? "waiting" : "hatching"} /></div>
+          <div className="hero-readout">
+            <h1>Egg {serialLabel(serial)}</h1>
+            <EggClock hero={hero} />
+            <p className="muted">Its genome is drawn from drand round <b>{round}</b>.</p>
+          </div>
+        </section>
+      </div>
     );
   }
   const genome = hero.sheet.genome as Uint8Array;
   const generation = Number(hero.sheet.generation);
   const r = rarity(genome);
-  const allele = (a: number) => `${tierName(tierOf(a))} · ${variantOf(a)}`;
   const problem = snap.problems.get(serial);
   const session = sessionOf(game.world, hero);
   const renewal = game.heroRenewal(hero);
+  const status = nextAction(game.world, hero, now);
+  const xp = hero.state.xp as bigint;
+  const level = levelOf(xp);
+  const energy = Number(energyAt(hero.state, now));
+  const fighter = block(genome, level);
+  const { hp, atk, mag, def, init, grace, fortune, arts } = fighter;
+  const stats = { HP: hp, Attack: atk, Magic: mag, Defence: def, Initiative: init, Grace: grace, Fortune: fortune };
+  const href = (id: string) => `#/hero/${serial}${id === "field" ? "" : `?panel=${id}`}`;
+  const renewalDue = dueForRenewal(game.world, hero.coin, now);
   return (
-    <>
-      <p><a href="#/">← Roster</a></p>
-      <div className="hero-detail">
-        <section className="card portrait">
-          <Creature genome={genome} label={`Hero ${serialLabel(serial)}`} />
-        </section>
-        <section className="card">
-          <h1>Hero {serialLabel(serial)}</h1>
-          <div className="kv">
-            <div><span>Generation</span><b className="mono">{generation}</b></div>
-            <div><span>Tier</span><b className={`tag-${tierName(r.tier).toLowerCase()}`}>{tierName(r.tier)}</b></div>
-            <div><span>Element</span><b>{ELEMENTS[elementOf(genome)]}</b></div>
-            <div><span>Rarity score</span><b className="mono">{r.score}</b></div>
-            {hero.coin.expiresAt !== undefined && (
-              <div><span>Renew by</span><b className="mono" data-testid="renew-by">{new Date(hero.coin.expiresAt * 1000).toLocaleString("en-GB")}</b></div>
-            )}
+    <div className="hero-page" data-panel={tab}>
+      <a className="hero-back" href="#/">‹ Roster</a>
+      <section className="hero-stage" style={{ "--hero-color": `var(--r-${tierName(r.tier).toLowerCase()})` } as CSSProperties}>
+        <div className="hero-portrait">
+          <HatchPortrait genome={genome} label={`Hero ${serialLabel(serial)}`} reveal={sawEgg} />
+        </div>
+        <div className="hero-readout">
+          <div className="hero-heading">
+            <h1>Hero {serialLabel(serial)}</h1>
+            <span className={`tier tag-${tierName(r.tier).toLowerCase()}`}>{tierName(r.tier)}</span>
           </div>
-          {renewal && <HeroRenewalLine renewal={renewal} onEnable={hero.state.mode === Mode.IDLE ? () => { void game.enableHeroRenewal(serial); } : undefined} />}
+          <p className="hero-identity">{ELEMENTS[elementOf(genome)]} <span>Generation {generation}</span></p>
+          <div className="hero-meters">
+            <div><span>Level</span><b>{level}</b><small>{xp.toLocaleString("en-US")} XP</small></div>
+            <div className="energy-gauge">
+              <span>Energy</span><b>{energy} <small>/ {String(ENERGY_CAP)}</small></b>
+              <progress max={Number(ENERGY_CAP)} value={energy} aria-label="Energy" />
+            </div>
+          </div>
+          <p className="status-line"><span className={`dot ${status.tone}`} />{status.text}</p>
           {problem && <Problem text={problem} />}
-        </section>
-      </div>
-      <section className="card">
-        <h2>Sixteen loci</h2>
-        <div className="table-wrap">
-          <table className="loci">
-            <thead><tr><th scope="col">Locus</th><th scope="col">Expressed</th><th scope="col">Carried</th></tr></thead>
-            <tbody>
-              {Array.from({ length: LOCI }, (_, i) => (
-                <tr key={i}><th scope="row">{LOCI_LABELS[i]![0]}</th><td className="mono">{allele(expressed(genome, i))}</td><td className="mono muted">{allele(hidden(genome, i))}</td></tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </section>
-      {session && !session.module && <p className="status-line" role="status">In a session. This page does not know its rules.</p>}
-      {(!session || session.module === "hunt") && <HuntSession hero={hero} />}
-      {(!session || session.module === "duel") && <DuelSession hero={hero} />}
-      {(!session || session.module === "deathMatch") && <DeathSession hero={hero} />}
-      <Purse hero={hero} />
-      <Train hero={hero} />
-      <History hero={hero} />
-      <Bag hero={hero} />
-      <Revoke hero={hero} />
-      <Retire hero={hero} />
-      <Give hero={hero} />
-      <PracticeCard genome={genome} xp={hero.state.xp as bigint} />
-      {generation === 0 && <Proof hero={hero} />}
-    </>
+      <nav className="hero-nav" aria-label="Hero sections">
+        {PANELS.map(([id, label]) => <a key={id} href={href(id)} aria-current={tab === id ? "page" : undefined}>{label}</a>)}
+      </nav>
+      {tab === "field" && <div className="hero-section">
+        {session && !session.module && <p className="status-line" role="status">In a session. This page does not know its rules.</p>}
+        {!session && <div className="hero-field">
+          {renewalDue && <a className="btn primary" href={href("manage")}>Check renewal</a>}
+          <a className={`btn ${renewalDue ? "ghost" : "primary"}`} href={`#/hunt?hero=${serial}`}>Choose a hunt</a>
+          <a className="btn ghost" href="#/arena">Arena</a>
+          <a className="btn ghost" href={href("practice")}>Practice fight</a>
+        </div>}
+        {panel === "practice" && <PracticeCard genome={genome} xp={xp} />}
+        {(!session || session.module === "hunt") && <HuntSession hero={hero} />}
+        {(!session || session.module === "duel") && <DuelSession hero={hero} />}
+        {(!session || session.module === "deathMatch") && <DeathSession hero={hero} />}
+      </div>}
+      {tab === "training" && <div className="hero-section">
+        <section className="hero-stats" aria-label="Base combat stats">
+          {Object.entries(stats).map(([name, value]) => <div key={name}><span>{name}</span><b>{value}</b></div>)}
+        </section>
+        <p className="hero-arts"><b>Combat arts</b> {arts.map(({ name }) => name).join(" / ")}</p>
+        <Train hero={hero} />
+      </div>}
+      {tab === "kit" && <div className="hero-section">
+        <Purse hero={hero} />
+        <Bag hero={hero} />
+      </div>}
+      {tab === "record" && <div className="hero-section hero-record">
+        <HeroRecord genome={genome} fighter={fighter} level={level} rarity={r.score} />
+        <History hero={hero} />
+        {generation === 0 && <details className="page-disclosure"><summary>Birth proof</summary><Proof hero={hero} /></details>}
+      </div>}
+      {tab === "manage" && <div className="hero-section">
+        {(renewal || hero.coin.expiresAt !== undefined) && <section className="card">
+          <h2>Renewal</h2>
+          {hero.coin.expiresAt !== undefined && <p>Renew by <b data-testid="renew-by">{new Date(hero.coin.expiresAt * 1000).toLocaleString("en-GB")}</b></p>}
+          {renewal && <HeroRenewalLine renewal={renewal} onEnable={hero.state.mode === Mode.IDLE ? () => { void game.enableHeroRenewal(serial); } : undefined} />}
+        </section>}
+        <Give hero={hero} />
+        <Revoke hero={hero} />
+        <Retire hero={hero} />
+      </div>}
+    </div>
   );
 }

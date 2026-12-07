@@ -36,7 +36,7 @@ const act: Act = async (kit) => {
   const before = await heroBySerial(kit.world, serial);
   assert.ok(before);
 
-  await page.goto(`${kit.base}#/hero/${serial}`);
+  await page.goto(`${kit.base}#/hero/${serial}?panel=manage`);
   const renewal = page.getByTestId("hero-renewal");
   await renewal.filter({ hasText: "Renewal while you are away: off." }).waitFor(LONG);
   const turnOn = page.getByRole("button", { name: "Turn on renewal while away", exact: true });

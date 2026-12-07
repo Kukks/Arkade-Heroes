@@ -2,6 +2,8 @@
 
 `apps/heroes` is the game: the Arkade Script contracts that hold heroes and settle their fights, a TypeScript layer that turns each game action into an Arkade transaction, a coordination server that takes the steps a player need not stay online for, and the React page a player plays in. Set up the toolchain as the [root README](../../README.md) describes. Commands below run from the repository root unless they say otherwise.
 
+See the [UI design guide](DESIGN.md) for the visual system, activity patterns, and interactive review.
+
 ## Layers
 
 | Layer | What lives there | Imports |

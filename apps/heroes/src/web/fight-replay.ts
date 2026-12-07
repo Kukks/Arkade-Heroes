@@ -28,6 +28,8 @@ interface Beat {
   readonly art?: string | undefined;
   readonly dmg?: number | undefined;
   readonly heal?: number | undefined;
+  readonly shield?: boolean | undefined;
+  readonly shielded?: boolean | undefined;
 }
 
 export interface Line extends Beat { readonly text: string; readonly hp: readonly [number, number] }
@@ -93,7 +95,9 @@ function lines(entry: FightRound, names: readonly [string, string], hp: [number,
     if (e.shield) words.push(`${me} raises a shield.`);
     if (e.burn) words.push(`${names[foe]} is set burning for ${K.BURN_ROUNDS} rounds.`);
     if (e.stun) words.push(`${names[foe]} is stunned and will lose its next turn.`);
-    say(words.join(" "), { kind: e.crit ? "crit" : "hit", who: e.who, art: e.art, dmg: e.dmg, heal: e.heal });
+    say(words.join(" "), {
+      kind: e.crit ? "crit" : "hit", who: e.who, art: e.art, dmg: e.dmg, heal: e.heal, shield: e.shield, shielded: e.shielded,
+    });
   }
   for (const side of [0, 1] as const) {
     const lost = entry.burned[side];

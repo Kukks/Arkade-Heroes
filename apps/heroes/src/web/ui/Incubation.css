@@ -1,0 +1,94 @@
+.egg-sprite {
+    --egg-outline: polygon(35% 0,65% 0,65% 7%,77% 7%,77% 19%,87% 19%,87% 35%,95% 35%,95% 70%,88% 70%,88% 87%,73% 87%,73% 95%,27% 95%,27% 87%,12% 87%,12% 70%,5% 70%,5% 35%,13% 35%,13% 19%,23% 19%,23% 7%,35% 7%);
+    position: relative; display: grid; align-items: center; justify-items: center;
+    isolation: isolate; width: min(100%, 12rem); aspect-ratio: 1;
+}
+.egg-shell, .opening-shell > i {
+    display: block; width: 52%; aspect-ratio: .77;
+    clip-path: var(--egg-outline);
+    background:
+        radial-gradient(ellipse at 36% 32%, #fff5bd 0 7%, transparent 8%),
+        radial-gradient(ellipse at 63% 65%, #94764c 0 8%, transparent 9%),
+        radial-gradient(ellipse at 27% 57%, #827156 0 7%, transparent 8%),
+        linear-gradient(135deg, #f8deb4 12%, #ddc179 38%, #9a7361 71%, #47415e 98%);
+}
+.egg-sprite[data-phase="preview"] .egg-shell { opacity: .78; }
+.egg-pedestal {
+    position: absolute; z-index: -1; width: 82%; height: 23%; bottom: 12%;
+    border: 1px solid #6c704f; border-radius: 50%;
+    box-shadow: 0 0 0 6px #b0ab6d1c, 0 0 2.5rem #ffce4550;
+    background: radial-gradient(ellipse, #504729 0, #272424 50%, transparent 74%);
+}
+.egg-sprite[data-phase="waiting"] .egg-pedestal { animation: egg-signal 2.6s ease-in-out infinite alternate; }
+.egg-sprite[data-phase="hatching"] .egg-shell { animation: egg-stir 1.6s ease-in-out infinite; }
+@keyframes egg-signal { from { opacity: .58; } to { opacity: 1; } }
+@keyframes egg-stir { 0%, 62%, 100% { transform: rotate(0); } 70% { transform: rotate(-6deg); } 81% { transform: rotate(7deg); } 91% { transform: rotate(-4deg); } }
+
+.hatch-portrait {
+    position: relative; display: grid; place-items: center; isolation: isolate;
+    width: min(100%, 15rem); aspect-ratio: 1;
+}
+.hatch-portrait .creature { width: 84%; }
+.hatch-portrait[data-reveal="true"] .creature { animation: hatch-enter .76s ease-out both; }
+.opening-shell { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.opening-shell::before {
+    content: ""; position: absolute; inset: 10%; border-radius: 50%;
+    background: radial-gradient(circle, #ffdb8566 0, transparent 63%);
+    animation: hatch-light .8s ease-out both;
+}
+.opening-shell i { position: absolute; width: 43%; }
+.opening-shell i:first-child {
+    --egg-outline: polygon(35% 0,65% 0,65% 7%,77% 7%,77% 19%,87% 19%,87% 35%,95% 35%,95% 48%,73% 43%,60% 55%,43% 46%,31% 57%,5% 48%,5% 35%,13% 35%,13% 19%,23% 19%,23% 7%,35% 7%);
+    animation: shell-up .8s ease-out both;
+}
+.opening-shell i:last-child {
+    --egg-outline: polygon(5% 48%,31% 57%,43% 46%,60% 55%,73% 43%,95% 48%,95% 70%,88% 70%,88% 87%,73% 87%,73% 95%,27% 95%,27% 87%,12% 87%,12% 70%,5% 70%);
+    animation: shell-down .8s ease-out both;
+}
+@keyframes hatch-enter { 0%, 22% { opacity: 0; transform: scale(.74); } 75%, 100% { opacity: 1; transform: scale(1); } }
+@keyframes hatch-light { 0%, 100% { opacity: 0; } 27% { opacity: 1; transform: scale(1.2); } }
+@keyframes shell-up { 22% { opacity: 1; } 100% { opacity: 0; transform: translate(-18%, -42%) rotate(-24deg); } }
+@keyframes shell-down { 22% { opacity: 1; } 100% { opacity: 0; transform: translate(22%, 30%) rotate(18deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .egg-sprite[data-phase] :is(.egg-shell, .egg-pedestal),
+    .hatch-portrait[data-reveal="true"] .creature { animation: none; }
+    .opening-shell { display: none; }
+}
+
+.incubation {
+    display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr);
+    align-items: center; gap: clamp(1rem, 4vw, 3rem);
+    margin-bottom: 1.15rem; overflow: hidden;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--bg-2);
+}
+.incubation-field {
+    display: grid; place-items: center; min-height: 15rem; align-self: stretch; position: relative; isolation: isolate;
+    background:
+        radial-gradient(ellipse at 50% 70%, #9d774930, transparent 54%),
+        repeating-linear-gradient(90deg, transparent 0 2.45rem, #afe9d016 2.45rem 2.5rem),
+        linear-gradient(180deg, #1a2a3b, #0d1421 72%);
+}
+.incubation-field::before {
+    position: absolute; inset: 18% 14%; content: ""; z-index: -1;
+    border: 1px solid #9bbbab20; border-radius: 50%;
+}
+.incubation-copy { padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 3rem) clamp(1rem, 3vw, 2rem) 0; min-width: 0; }
+.incubation-copy h2 { font-size: clamp(1.35rem, 3.5vw, 2.2rem); line-height: 1.08; margin: 0 0 .45rem; }
+.incubation-copy p { margin: 0 0 .65rem; }
+.incubation-copy .egg-clock { text-align: left; font-size: 1rem; letter-spacing: 0; text-transform: none; }
+.incubation-copy .kv { margin: .9rem 0 0; }
+.incubation-copy .incubation-cost { color: var(--gold); }
+.incubation-copy .btn-row > p { margin: 0; }
+.incubation-copy .offers { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.incubation-copy .offers > :last-child { margin-bottom: 0; }
+.incubation-copy .offers .status-line { align-items: flex-start; }
+.incubation-copy .offers .status-line .dot { margin-top: .3em; }
+
+@media (max-width: 580px) {
+    .incubation { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .incubation-field { min-height: 10.5rem; }
+    .incubation-field :is(.egg-sprite, .hatch-portrait) { max-width: 10.5rem; }
+    .incubation-copy { padding: 1rem; }
+}

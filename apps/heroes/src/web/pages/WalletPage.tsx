@@ -9,6 +9,7 @@ import { sats, useGame, useSnapshot } from "../state.ts";
 import { addressOf, arkadeExplorer, assetLabel, isHandle, keyTail, lightningEnabled, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
 import "../ui/SignSheet.css";
 import { Copy, WalletReceive, type ReceiveState } from "./WalletReceive.tsx";
+import "./WalletPage.css";
 
 export { Copy } from "./WalletReceive.tsx";
 
@@ -127,9 +128,9 @@ function Assets() {
   }, [game, balance]);
 
   return (
-    <section className="card">
-      <h2 className="hud">Assets</h2>
-      {assets === null ? <p className="muted">…</p>
+    <section className="wallet-assets">
+      <h2>Assets</h2>
+      {assets === null ? <p className="muted" role="status">Reading assets…</p>
         : typeof assets === "string" ? <Outcome error={assets} />
         : assets.size === 0 ? <p className="muted">No assets yet.</p>
         : (
@@ -164,8 +165,7 @@ function Handle({ directory, ready, handle, onClaimed }: {
   return (
     <>
       {!handle && (
-        <form className="form" onSubmit={onClaim}>
-          <p className="muted">Choose a name for your address.</p>
+        <form className="form wallet-handle" onSubmit={onClaim}>
           <label className="field"><span>Name</span>
             <input className="wallet-input" autoComplete="off" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
@@ -265,12 +265,16 @@ export function WalletPage() {
   };
 
   return (
-    <>
-      <header className="page-head"><h1>Wallet</h1></header>
-      <div className="grid two">
-        <section className="card">
-          <h2 className="hud">Available</h2>
-          <p className="big mono" data-testid="balance">{snap.balance === null ? "…" : sats(snap.balance)}</p>
+    <div className="wallet-page">
+      <header className="wallet-head">
+        <h1>Wallet</h1>
+      </header>
+      <div className="wallet-balance">
+        <div>
+          <p className="muted">Available</p>
+          <p className="wallet-amount mono" data-testid="balance">{snap.balance === null ? "…" : sats(snap.balance)}</p>
+        </div>
+        <div className="wallet-renewal">
           {snap.recoverable > 0 && (
             <div className="addr-box">
               <span className="mono" data-testid="recoverable">{sats(snap.recoverable)} recoverable</span>
@@ -281,39 +285,24 @@ export function WalletPage() {
             </div>
           )}
           <Outcome ok={recover.ok} error={recover.error} />
+          <p className="muted" data-testid="renewal">{renewalLine(renewal)}</p>
+          {EXPLORER && <a href={EXPLORER} target="_blank" rel="noopener">Open Arkade Explorer</a>}
+        </div>
+      </div>
+
+      <div className="wallet-transfers">
+        <section className="wallet-receive" aria-labelledby="wallet-receive-title">
+          <h2 id="wallet-receive-title">Receive</h2>
           <WalletReceive state={receive} arkadeAddress={address} onRetry={() => retryReceive((n) => n + 1)}
             preferred={handle ? { address: handle, keyTail: keyTail(game.player.key) } : undefined} />
-          <p className="muted" data-testid="renewal">{renewalLine(renewal)}</p>
-          {EXPLORER && <a className="btn sm ghost" href={EXPLORER} target="_blank" rel="noopener">Open Arkade Explorer</a>}
           {DIRECTORY && <Handle directory={DIRECTORY} ready={receive?.kind === "ready"} handle={handle} onClaimed={(address) => {
             setHandle(address);
             localStorage.setItem(handleKey, address);
           }} />}
         </section>
 
-        <section className="card">
-          <h2 className="hud">Your hero code</h2>
-          <p className="muted">Give this code to someone who wants to send you a hero.</p>
-          <div className="addr-box"><span className="addr mono" data-testid="hero-code">{code}</span><Copy text={code} label="Copy hero code" /></div>
-        </section>
-
-        <Assets />
-
-        {!mainnet && (
-          <section className="card">
-            <h2 className="hud">Redeem a note</h2>
-            <form className="form" onSubmit={onRedeem}>
-              <label className="field"><span>Note</span>
-                <input className="wallet-input" autoComplete="off" spellCheck={false} value={note} onChange={(e) => setNote(e.target.value)} />
-              </label>
-              <div className="btn-row"><button type="submit" className="btn primary" disabled={redeem.busy || !note.trim()}>{redeem.busy ? "Redeeming…" : "Redeem"}</button></div>
-              <Outcome ok={redeem.ok} error={redeem.error} />
-            </form>
-          </section>
-        )}
-
-        <section className="card">
-          <h2 className="hud">Send sats</h2>
+        <section className="wallet-send" aria-labelledby="wallet-send-title">
+          <h2 id="wallet-send-title">Send sats</h2>
           <form className="form" onSubmit={onSend}>
             <label className="field"><span>Arkade address or handle</span>
               <input className="wallet-input" autoComplete="off" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value)} />
@@ -322,19 +311,40 @@ export function WalletPage() {
               <input className="wallet-input" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
             <div className="btn-row">
-              <button type="submit" className="btn" disabled={send.busy || !to.trim() || !amount}>{send.busy ? (isHandle(to) ? "Looking up…" : "Sending…") : "Send"}</button>
+              <button type="submit" className="btn primary" disabled={send.busy || !to.trim() || !amount}>{send.busy ? (isHandle(to) ? "Looking up…" : "Sending…") : "Send"}</button>
             </div>
             <Outcome ok={send.ok} error={send.error} />
           </form>
         </section>
+      </div>
 
-        {lightningEnabled(game.world.manifest.network, SOLVER) && <Suspense fallback={null}><Lightning solver={SOLVER} /></Suspense>}
+      {lightningEnabled(game.world.manifest.network, SOLVER) && <div className="wallet-lightning">
+        <Suspense fallback={null}><Lightning solver={SOLVER} /></Suspense>
+      </div>}
 
-        <section className="card">
-          <h2 className="hud">Recovery phrase</h2>
-          {phraseShown
-            ? <p className="mono phrase">{game.player.phrase}</p>
-            : <p className="muted">Anyone who sees it can take your heroes and sats.</p>}
+      <div className="wallet-tools">
+        <Assets />
+        <section>
+          <h2>Your hero code</h2>
+          <p className="muted">Share this code to receive a hero.</p>
+          <div className="addr-box"><span className="addr mono" data-testid="hero-code">{code}</span><Copy text={code} label="Copy hero code" /></div>
+        </section>
+        {!mainnet && (
+          <section>
+            <h2>Redeem a note</h2>
+            <form className="form wallet-note" onSubmit={onRedeem}>
+              <label className="field"><span>Note</span>
+                <input className="wallet-input" autoComplete="off" spellCheck={false} value={note} onChange={(e) => setNote(e.target.value)} />
+              </label>
+              <button type="submit" className="btn" disabled={redeem.busy || !note.trim()}>{redeem.busy ? "Redeeming…" : "Redeem"}</button>
+              <Outcome ok={redeem.ok} error={redeem.error} />
+            </form>
+          </section>
+        )}
+        <section className="wallet-backup">
+          <h2>Recovery phrase</h2>
+          <p className="muted">Anyone who sees it can take your heroes and sats.</p>
+          {phraseShown && <p className="mono phrase">{game.player.phrase}</p>}
           <div className="btn-row">
             <button type="button" className="btn ghost" onClick={() => setPhraseShown((v) => !v)}>{phraseShown ? "Hide phrase" : "Reveal phrase"}</button>
           </div>
@@ -346,6 +356,6 @@ export function WalletPage() {
           <p className="digest mono" data-testid="sheet-address">To {toHandle.address}</p>
         </PaySheet>
       )}
-    </>
+    </div>
   );
 }
