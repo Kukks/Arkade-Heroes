@@ -296,11 +296,12 @@ A round of renewals takes, soonest to expire first within each group: the lane a
 | Route | Answer |
 | --- | --- |
 | `GET /api/health` | `{"ok":true}`; the page calls it to learn whether a coordination server is there. |
-| `GET /api/ready` | 200 once ready, 503 with `blockers` until then. |
+| `GET /api/ready` | 200 once ready, 503 with `blockers` until then. Either answer may carry `warnings`: without the publisher's key nothing is renewed, and with every lane swept or closed nothing can be summoned. |
 | `GET /world.json` | The manifest. |
 | `GET /api/control` | `{"coins": [...]}`: the coins, as `txid:vout`, where the last passing check found each HERO_CTRL and GEAR_CTRL unit. The page reads them only as places to look. |
 | `GET /api/heroes?owner=<key>` | The heroes whose owner key is `key`, 32 bytes of lowercase hex. |
 | `GET /api/heroes/<serial>` | One hero: its coin and its records. |
+| `POST /api/forge-finishes` | Only on a world with a Forge. Takes a buyer's handoff, `{"arkTxid": ..., "checkpoints": [...]}`, for a Forge purchase the operator lists as pending, and finalizes it when the buyer's page has not; 202 once queued, 400 when the checkpoints do not authorize that purchase, 409 when the operator does not list it, 503 while the world opens, when a read fails, or while 16 purchases wait. |
 | `POST /api/offers` | Registers a paid offer, `{"destination": ..., "lane": ...}`, for the coordination server to summon; 410 when that lane is closed. |
 | `GET /api/orders`, `POST /api/orders` | The board of signed fight orders, one per hero. |
 | `GET /api/studs`, `POST /api/studs` | The board of studs offered for breeding, one per hero. |
@@ -324,7 +325,7 @@ The wallet the page keeps sends in two steps (`oneShotSubmit: false`): it submit
 
 In code, `auditFixed(world)` runs checks 1, 2, 3, 5, 6 and 8, and `liveCheck(world, hints, fallback)` runs checks 4 and 7 and returns a `Live`: the `closed` lanes, the `closedForge` coins, the `busy` lanes, the `busyForge` coins and the coins it found the units in, `seen`; `UNCHECKED` is the `Live` a page or server holds before its first check. `isStray(e)` tells a unit out of place from one the check could not locate, and `coinsOf` reads coins by outpoint. The page's `Game` gives the latest check's `closed`, `busy`, `closedForge`, `lane` and `cost`, and `Snapshot.halted` holds the audit's sentence while summoning, breeding and forging are stopped; `controlHints()` reads `/api/control`.
 
-Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's panels: its session, purse, train, history, bag, withdraw all, retire and give), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches), `#/breed` (your pairs and the stud board), `#/forge` (the catalog, its forge sheet and links to your idle heroes' bags), `#/market` (hero listings) and `#/market?tab=items` (item offers), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
+Its screens are hash routes: the roster at `#/`, `#/play` (one card per mode), `#/summon`, `#/wallet`, `#/hero/<serial>` (the hero's sections: Play with its session, hunt and practice fight; Kit with its purse and bag; Record with its history and the proof of its roll; Manage with give, withdraw all and retire), `#/family/<serial>` (a family tree), `#/compare/<serial>?with=<serial>` (two heroes side by side), `#/hunt`, `#/arena` (the duel board, its challenges and links), `#/arena?mode=death` (death matches), `#/breed` (your pairs and the stud board), `#/forge` (the catalog, its forge sheet and links to your idle heroes' bags), `#/market` (hero listings) and `#/market?tab=items` (item offers), `#/graveyard` and `#/grave/<serial>` (a headstone with its cause and lineage), and `#/fight` (a replay with its proof).
 
 The roster offers [hero moves](#moving-a-hero-between-worlds) whenever the opened world names a source. The page reads those heroes with the same wallet key it uses in the current world.
 
