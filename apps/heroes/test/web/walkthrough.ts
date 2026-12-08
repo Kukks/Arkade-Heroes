@@ -368,7 +368,7 @@ try {
   await pageChecks();
   const { page: a } = await context("A");
   await a.goto(base);
-  await text(a, "Welcome");
+  await a.getByRole("heading", { name: "Breed heroes. Challenge players.", exact: true }).waitFor(LONG);
   await shot(a, "welcome");
   await createWallet(a, "A");
   await shot(a, "A-roster-empty");
@@ -543,7 +543,7 @@ try {
   assert.deepEqual((await liveCheck(world, [], true)).busy, new Set([manifest.lanes[0]!.id]));
   const { page: v } = await context("visitor");
   await v.goto(base);
-  await text(v, "Welcome");
+  await v.getByRole("heading", { name: "Breed heroes. Challenge players.", exact: true }).waitFor(LONG);
   assert.deepEqual(await pending(manifest.operator, ctrl), []);
   await audit(world);
   await a.context().unroute("**/v1/tx/finalize");

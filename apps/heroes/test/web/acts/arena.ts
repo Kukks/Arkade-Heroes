@@ -96,7 +96,10 @@ const declares = (n: string, item: string) => `${n} declares ${item}, which coun
 async function post(kit: Kit, p: Player, serial: bigint, o: { stake: number; auto: boolean; item?: string; version?: "duel.1" | "duel.2" }) {
   const n = label(serial);
   await served(kit, serial);
-  await p.page.goto(`${kit.base}#/arena`);
+  await p.page.goto(`${kit.base}#/arena?hero=${serial}`);
+  const heroChoice = p.page.getByRole("combobox", { name: "Hero", exact: true });
+  assert.equal(await heroChoice.inputValue(LONG), serial.toString());
+  assert.equal(await p.page.getByRole("link", { name: "Death matches", exact: true }).getAttribute("href"), `#/arena?mode=death&hero=${serial}`);
   if (o.version) await p.page.getByLabel("Module version").selectOption(o.version, LONG);
   await p.page.getByLabel("Stake in sats").fill(String(o.stake));
   await p.page.getByLabel("Auto-concede in this challenge").setChecked(o.auto);

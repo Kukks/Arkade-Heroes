@@ -43,7 +43,7 @@ export function Arena({ route }: { route: string }) {
     <>
       <header className="page-head"><h1>Arena</h1></header>
       <div className="arena-mode">
-        <ArenaTabs kind="duel" />
+        <ArenaTabs kind="duel" preferredHero={arena.preferredHero} />
         <label className="check accept-auto">
           <input type="checkbox" checked={acceptAuto} onChange={(e) => setAcceptAuto(e.target.checked)} />
           Auto-concede in duels I accept

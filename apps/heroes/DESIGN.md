@@ -2,7 +2,7 @@
 
 ## Design philosophy
 
-Start with what the player can do now. The roster shows a hero’s next action, and a hero opens in Play with a route into the Wilds or their active session. Hunts provide progression, and practice lets the player try fights for free. Kit, Record, and Manage keep equipment, history, and ownership actions close to the hero. [Play](src/web/pages/Play.tsx) · [Hero page](src/web/pages/HeroPage.tsx)
+Lead with breeding and player challenges. Welcome shows those goals before asking the player to set up a wallet. Play and each hero’s Play tab put pairing and the Arena first, with an active session ready to resume. Hunts offer solo progression, and practice lets the player try fights for free. Kit, Record, and Manage keep equipment, history, and ownership actions close to the hero. [Welcome](src/web/pages/Welcome.tsx) · [Play](src/web/pages/Play.tsx) · [Hero page](src/web/pages/HeroPage.tsx)
 
 Make the rules visible through play. A hunt shows how zone and depth affect estimated odds and loot. A fight shows each blow, changing HP, and the final outcome. A hatch goes from watching an egg to meeting the hero. Use the same genome-driven pixel creature across those scenes so the player recognizes a hero by sight. [Creature renderer](src/web/render/Creature.tsx) · [Game engine](src/engine)
 

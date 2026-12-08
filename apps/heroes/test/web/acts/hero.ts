@@ -36,8 +36,14 @@ const act: Act = async (kit) => {
   const confirm = (name: string) => sheet(name).getByRole("button", { name, exact: true }).click();
 
   await page.goto(`${kit.base}#/hero/${serial}?panel=training`);
-  const hunt = page.getByRole("link", { name: "Choose a hunt", exact: true });
-  await hunt.waitFor(LONG);
+  const breeding = page.getByRole("region", { name: "Breeding", exact: true });
+  const partner = breeding.getByRole("link", { name: "Choose a partner", exact: true });
+  await partner.waitFor(LONG);
+  assert.equal(await partner.getAttribute("href"), `#/breed?hero=${serial}`);
+  assert.equal(await breeding.getByRole("link", { name: "Offer as stud", exact: true }).getAttribute("href"), `#/breed?hero=${serial}&tab=stud`);
+  const challenge = page.getByRole("region", { name: "Arena", exact: true }).getByRole("link", { name: "Challenge a player", exact: true });
+  assert.equal(await challenge.getAttribute("href"), `#/arena?hero=${serial}`);
+  const hunt = page.getByRole("navigation", { name: "Solo activities" }).getByRole("link", { name: "Choose a hunt", exact: true });
   assert.equal(await hunt.getAttribute("href"), `#/hunt?hero=${serial}`);
   const play = page.getByRole("navigation", { name: "Hero sections" }).getByRole("link", { name: "Play", exact: true });
   assert.equal(await play.getAttribute("aria-current"), "page", "an old training link opens the hero's Play tab");

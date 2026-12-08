@@ -1,0 +1,35 @@
+.welcome .welcome-scene {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(.85rem, 3vw, 2rem);
+    min-height: 22rem;
+}
+.welcome .welcome-scene h1 {
+    font-size: clamp(1.75rem, 4.8vw, 3.75rem);
+    line-height: 1.04;
+}
+.welcome-copy { grid-area: 1 / 1; }
+.welcome-copy h1 span { display: block; }
+.welcome-lineup {
+    grid-area: 1 / 2;
+    justify-self: center;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, .68fr) minmax(0, 1fr);
+    align-items: end;
+    width: 100%;
+}
+.welcome-lineup .creature {
+    width: 100%;
+    filter: drop-shadow(0 .75rem 1rem #041811a0);
+}
+.welcome-lineup .creature:last-child { transform: scaleX(-1); }
+
+@media (max-width: 680px) {
+    .welcome .welcome-scene {
+        grid-template-columns: minmax(0, 1fr);
+        align-content: start;
+        min-height: 0;
+    }
+    .welcome-copy { grid-area: 2 / 1; }
+    .welcome-lineup { grid-area: 1 / 1; width: min(100%, 22rem); }
+}

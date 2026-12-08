@@ -62,10 +62,15 @@ export function ItemChoice({ choices, value, onChange }: { choices: readonly Cho
   );
 }
 
-function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: ReactNode; takers: readonly Taker[] | undefined; status: Status | null; onAccept: (row: Row, h: Hero) => void }) {
+function Challenge({ row, chip, takers, preferredHero, status, onAccept }: {
+  row: Row; chip: ReactNode; takers: readonly Taker[] | undefined; preferredHero: string;
+  status: Status | null; onAccept: (row: Row, h: Hero) => void;
+}) {
   const { world } = useGame();
   const item = heldKind(world, row.orderer, row.posted.item);
   const { roundCap } = orderRules(row.entry);
+  const preferred = takers?.find((taker) => !taker.refusal && taker.hero.serial.toString() === preferredHero);
+  const choices = preferred && takers ? [preferred, ...takers.filter((taker) => taker !== preferred)] : takers;
   return (
     <li className="challenge" aria-label={`Challenge from hero ${serialLabel(row.orderer.serial)}`}>
       <div className="challenge-fighter">
@@ -76,10 +81,10 @@ function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: Re
       <div className="challenge-body">
         <Terms row={row} />
         <h3>Choose your fighter</h3>
-        {!takers ? <p className="status-line"><span className="dot wait" />Checking your heroes…</p>
-          : takers.length === 0 ? <p className="muted">You have no hatched hero to send.</p> : (
+        {!choices ? <p className="status-line"><span className="dot wait" />Checking your heroes…</p>
+          : choices.length === 0 ? <p className="muted">You have no hatched hero to send.</p> : (
             <ul className="takers">
-              {takers.map(({ hero, refusal }) => {
+              {choices.map(({ hero, refusal }) => {
                 const k = serialLabel(hero.serial);
                 const share = refusal ? 0 : chanceOf(row.orderer, hero, roundCap, item);
                 return (
@@ -105,10 +110,10 @@ function Challenge({ row, chip, takers, status, onAccept }: { row: Row; chip: Re
   );
 }
 
-export const ArenaTabs = ({ kind }: { kind: Kind }) => (
+export const ArenaTabs = ({ kind, preferredHero }: { kind: Kind; preferredHero: string }) => (
   <nav className="arena-tabs" aria-label="Arena games">
-    <a href="#/arena" aria-current={kind === "duel" ? "page" : undefined}>Duels</a>
-    <a href="#/arena?mode=death" aria-current={kind === "deathMatch" ? "page" : undefined}>Death matches</a>
+    <a href={preferredHero ? `#/arena?hero=${preferredHero}` : "#/arena"} aria-current={kind === "duel" ? "page" : undefined}>Duels</a>
+    <a href={preferredHero ? `#/arena?mode=death&hero=${preferredHero}` : "#/arena?mode=death"} aria-current={kind === "deathMatch" ? "page" : undefined}>Death matches</a>
   </nav>
 );
 
@@ -123,7 +128,10 @@ export function useArena(kind: Kind, route: string, entry: EntryRefusal) {
   const [takers, setTakers] = useState<ReadonlyMap<string, readonly Taker[]>>(new Map());
   const [status, setStatus] = useState<{ at: string; status: Status } | null>(null);
   const [link, setLink] = useState<Read | null>(null);
-  const linked = /^\/arena\/accept(\?|$)/.test(route) ? new URLSearchParams(route.split("?")[1] ?? "").get("o") ?? "" : null;
+  const query = new URLSearchParams(route.split("?")[1]);
+  const requestedHero = query.get("hero") ?? "";
+  const preferredHero = /^[1-9]\d*$/.test(requestedHero) ? requestedHero : "";
+  const linked = /^\/arena\/accept(\?|$)/.test(route) ? query.get("o") ?? "" : null;
   const reread = () => setReads((n) => n + 1);
   const say = (at: string, tone: Status["tone"], text: string) => setStatus({ at, status: { tone, text } });
   const statusAt = (at: string) => (status?.at === at ? status.status : null);
@@ -158,8 +166,10 @@ export function useArena(kind: Kind, route: string, entry: EntryRefusal) {
   }, [world, kind, linked, reads]);
 
   useEffect(() => {
-    if (link && "elsewhere" in link && linked !== null) location.replace(`#${acceptRoute(link.elsewhere, linked)}`);
-  }, [link, linked]);
+    if (link && "elsewhere" in link && linked !== null) {
+      location.replace(`#${acceptRoute(link.elsewhere, linked)}${preferredHero ? `&hero=${preferredHero}` : ""}`);
+    }
+  }, [link, linked, preferredHero]);
 
   const rows = board && "rows" in board ? board.rows : NONE;
   const theirs = rows.filter((r) => !ownedBy(r.orderer, player.key));
@@ -199,7 +209,7 @@ export function useArena(kind: Kind, route: string, entry: EntryRefusal) {
   const reading = !board ? <p className="status-line"><span className="dot wait" />Reading the board…</p>
     : "error" in board ? <p className="status-line" role="alert"><span className="dot bad" />{board.error}.</p> : null;
 
-  return { kind, game, world, player, served, takers, link, linked, theirs, yours, mine, idle, reading, reread, say, setStatus, statusAt, openAccept, publish };
+  return { kind, game, world, player, served, takers, link, linked, theirs, yours, mine, idle, preferredHero, reading, reread, say, setStatus, statusAt, openAccept, publish };
 }
 export type ArenaState = ReturnType<typeof useArena>;
 
@@ -216,22 +226,24 @@ interface BoardProps {
 
 /** The parts both arena tabs share: a challenge from a link, the open challenges, your own, and the post form. */
 export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: BoardProps) {
-  const { kind, game, world, player, served, takers, link, linked, theirs, yours, mine, idle, reading, reread, say, setStatus, statusAt } = arena;
-  const [form, setForm] = useState({ serial: "", entryId: "", stake: "0", low: "", high: "", length: 0, item: 0 });
+  const { kind, game, world, player, served, takers, link, linked, theirs, yours, mine, idle, preferredHero, reading, reread, say, setStatus, statusAt } = arena;
+  const [form, setForm] = useState({ entryId: "", stake: "0", low: "", high: "", length: 0, item: 0 });
+  const [pickedHero, setPickedHero] = useState<{ routeHero: string; serial: string }>();
   const [withdrawing, setWithdrawing] = useState<Withdraw | null>(null);
   const entries = openOrderEntries(world, kind);
   const entry = entries.find((m) => m.id === form.entryId) ?? entries[0];
   const lengths = entry ? lengthsOf(entry) : [];
   const length = lengths.includes(form.length) ? form.length : lengths[0];
-  const serial = idle.some((h) => h.serial.toString() === form.serial) ? form.serial : idle[0]?.serial.toString() ?? "";
-  const poster = idle.find((h) => h.serial.toString() === serial);
+  const requestedHero = pickedHero?.routeHero === preferredHero ? pickedHero.serial : preferredHero;
+  const poster = idle.find((h) => h.serial.toString() === requestedHero) ?? (preferredHero ? undefined : idle[0]);
+  const serial = poster?.serial.toString() ?? "";
   const choices = poster && choicesOf(world, poster);
   const item = choices?.some((c) => c.kind === form.item) ? form.item : 0;
   const accepting = (r: Row, h: Hero) => void arena.openAccept(r, h, onAccept);
 
   const openPost = async (e: FormEvent) => {
     e.preventDefault();
-    if (!entry || length === undefined) return;
+    if (!poster || !entry || length === undefined) return;
     const refuse = (why: string) => say("post", "bad", `${entry.id}: ${why}`);
     const stake = amountOf(form.stake);
     const rating = (text: string, none: number) => (text.trim() === "" ? none : /^\d+$/.test(text.trim()) ? Number(text.trim()) : NaN);
@@ -240,7 +252,7 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
     if (!Number.isSafeInteger(low) || !Number.isSafeInteger(high) || high > ANY.high) return refuse("Write each rating as a whole number, or leave it empty for any.");
     say("post", "wait", "Reading the ledger…");
     try {
-      const hero = await heroBySerial(world, BigInt(serial));
+      const hero = await heroBySerial(world, poster.serial);
       if (!hero || !ownedBy(hero, player.key)) return refuse("This hero is no longer in your wallet.");
       const now = BigInt(nowSeconds());
       const terms = { stake, length, low, high, expiry: openUntil(world, hero, length, now), item };
@@ -297,7 +309,7 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
           <h2 id="link-title">Challenge from a link</h2>
           {!link || "elsewhere" in link ? <p className="status-line"><span className="dot wait" />Checking the challenge against the ledger…</p>
             : "refused" in link ? <p className="status-line" role="alert"><span className="dot bad" />{link.refused}</p>
-            : <ul className="challenges"><Challenge row={link} chip={chip} takers={takers.get(link.text)} status={statusAt(link.text)} onAccept={accepting} /></ul>}
+            : <ul className="challenges"><Challenge row={link} chip={chip} takers={takers.get(link.text)} preferredHero={preferredHero} status={statusAt(link.text)} onAccept={accepting} /></ul>}
         </section>
       )}
 
@@ -308,7 +320,7 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
             <section className="arena-board-section" aria-labelledby="open-title">
               <h2 id="open-title">Open challenges</h2>
               {reading ?? (theirs.length === 0 ? <p className="muted">No other player has a challenge open. Post one below, or send a link.</p>
-                : <ul className="challenges">{theirs.map((r) => <Challenge key={r.text} row={r} chip={chip} takers={takers.get(r.text)} status={statusAt(r.text)} onAccept={accepting} />)}</ul>)}
+                : <ul className="challenges">{theirs.map((r) => <Challenge key={r.text} row={r} chip={chip} takers={takers.get(r.text)} preferredHero={preferredHero} status={statusAt(r.text)} onAccept={accepting} />)}</ul>)}
             </section>
             {(yours.length > 0 || statusAt("yours")) && <section className="arena-board-section" aria-labelledby="yours-title">
               <h2 id="yours-title">Your open challenges</h2>
@@ -339,7 +351,8 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
                 : idle.length === 0 ? <p className="muted">{mine.length ? "Your heroes are all in sessions. A hero can post once its session ends." : "You have no hatched hero yet."}</p> : (
                 <form className="form post-form" onSubmit={(e) => void openPost(e)}>
                   <label className="field"><span>Hero</span>
-                    <select className="wallet-input" value={serial} onChange={(e) => setForm({ ...form, serial: e.target.value })}>
+                    <select className="wallet-input" value={serial} onChange={(e) => setPickedHero({ routeHero: preferredHero, serial: e.target.value })}>
+                      {!poster && <option value="" disabled>Choose an available hero</option>}
                       {idle.map((h) => <option key={h.serial.toString()} value={h.serial.toString()}>{serialLabel(h.serial)}, rating {ratingOf(h)}, purse {sats(purseOf(h))}</option>)}
                     </select>
                   </label>
@@ -365,7 +378,7 @@ export function ArenaBoard({ arena, post, chip, extra, onAccept, onPost }: Board
                   </label>
                   <ItemChoice choices={choices} value={item} onChange={(k) => setForm({ ...form, item: k })} />
                   {extra}
-                  <div className="btn-row"><button type="submit" className="btn primary">Post challenge</button><span className="muted">It stays open for up to 24 hours, as long as the hero's coin allows.</span></div>
+                  <div className="btn-row"><button type="submit" className="btn primary" disabled={!poster}>Post challenge</button><span className="muted">It stays open for up to 24 hours, as long as the hero's coin allows.</span></div>
                 </form>
               )}
               <Line status={statusAt("post")} />

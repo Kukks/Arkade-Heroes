@@ -34,6 +34,7 @@ import { Hunt } from "../../src/web/pages/Hunt.tsx";
 import { Play } from "../../src/web/pages/Play.tsx";
 import { Roster } from "../../src/web/pages/Roster.tsx";
 import { Summon } from "../../src/web/pages/Summon.tsx";
+import { Welcome } from "../../src/web/pages/Welcome.tsx";
 import { GameContext, sats } from "../../src/web/state.ts";
 import { MockMarket, mockMarketClient, mockMarketDestination, mockMarketFetch, mockMarketState } from "./mock-market.tsx";
 import { MockWallet } from "./mock-wallet.tsx";
@@ -57,6 +58,7 @@ const familyRoute = `/family/${featuredHero}`;
 const compareRoute = `/compare/${featuredHero}?with=${serialOf(0n, 12n)}`;
 const SCREENS = [
   { label: "Play", route: "/play" },
+  { label: "Welcome", route: "/welcome" },
   { label: "Roster", route: "/" },
   { label: "Hero", route: heroRoute },
   { label: "Hero record", route: recordRoute },
@@ -225,7 +227,9 @@ function MockCanvas() {
   const from = params.get("from");
   const origin = from && /^\d+$/.test(from) ? BigInt(from) : familySerial;
   const eggInView = path === "/summon" || (hero && snap.heroes.some((item) => item.serial === BigInt(hero[1]!) && isEgg(item)));
+  const welcome = path === "/welcome";
   const page = path === "/play" ? <Play />
+    : welcome ? <Welcome onEnter={() => { location.hash = "/play"; }} />
     : path === "/" ? <Roster showMoves={false} />
     : path === "/hunt" ? <Hunt route={route} />
     : path === "/arena" ? (new URLSearchParams(search).get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
@@ -245,13 +249,13 @@ function MockCanvas() {
   return (
     <GameContext.Provider value={fixture as unknown as Game}>
       <header className="topbar mock-game-topbar">
-        <a className="brand" href="#/play"><span aria-hidden="true" />Arkade Heroes</a>
-        <nav className="nav" aria-label="Game preview">
+        <a className="brand" href={welcome ? "#/welcome" : "#/play"}><span aria-hidden="true" />Arkade Heroes</a>
+        {!welcome && <nav className="nav" aria-label="Game preview">
           <a className={path === "/" ? "active" : undefined} href="#/">Roster</a>
           <a className={path === "/play" ? "active" : undefined} href="#/play">Play</a>
-        </nav>
+        </nav>}
         <span className="spacer" />
-        <span className="mock-indicator">Mock</span><a className="pill" href="#/wallet">{sats(snap.balance ?? 0)}</a>
+        <span className="mock-indicator">Mock</span>{!welcome && <a className="pill" href="#/wallet">{sats(snap.balance ?? 0)}</a>}
       </header>
       <main className="content">
         {page}

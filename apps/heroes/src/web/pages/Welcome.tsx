@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { gen0Genome } from "../../engine/genome.ts";
 import { Creature } from "../render/Creature.tsx";
+import { EggSprite } from "../ui/Incubation.tsx";
 import { isPhrase, newPhrase, normalPhrase } from "../wallet.ts";
 import "./Roster.css";
+import "./Welcome.css";
 
-const WELCOME_GENOME = gen0Genome(new Uint8Array(32).fill(127));
+const WELCOME_PARENTS = [127, 211].map((seed) => gen0Genome(new Uint8Array(32).fill(seed)));
 
 function pickTwo(n: number): [number, number] {
   const a = crypto.getRandomValues(new Uint32Array(1))[0]! % n;
@@ -72,11 +74,18 @@ export function Welcome({ onEnter }: { onEnter: (phrase: string) => void }) {
 
   return (
     <div className="welcome">
-      <section className="welcome-scene">
-        <div className="welcome-art" aria-hidden="true"><Creature genome={WELCOME_GENOME} transparent /></div>
-        <h1>Welcome</h1>
-        <p>Hatch a hero, explore the Wilds, and breed new bloodlines. Your wallet holds your heroes and your sats.</p>
-        <div className="btn-row"><button type="button" className="btn primary" onClick={() => setPhrase(newPhrase())}>Create a new wallet</button></div>
+      <section className="welcome-scene" aria-labelledby="welcome-title">
+        <div className="welcome-art" aria-hidden="true" />
+        <div className="welcome-lineup" aria-hidden="true">
+          <Creature genome={WELCOME_PARENTS[0]!} transparent />
+          <EggSprite />
+          <Creature genome={WELCOME_PARENTS[1]!} transparent />
+        </div>
+        <div className="welcome-copy">
+          <h1 id="welcome-title"><span>Breed heroes.</span>{" "}<span>Challenge players.</span></h1>
+          <p>Hatch your first hero to start a bloodline and enter the Arena.</p>
+          <div className="btn-row"><button type="button" className="btn primary" onClick={() => setPhrase(newPhrase())}>Create a new wallet</button></div>
+        </div>
       </section>
       <details className="page-disclosure">
         <summary>Restore a wallet</summary>
