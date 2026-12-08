@@ -4,7 +4,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript } from "@arkade-os/sdk";
 import { BREED_PRICE, planManifest } from "./genesis.ts";
-import { MIN_RENEW_WINDOW, WORLD_WIDE, parseManifest, serializeManifest, type GearSection, type Manifest } from "./manifest.ts";
+import { MIN_RENEW_WINDOW, MINT_LANE_V2, WORLD_WIDE, parseManifest, serializeManifest, type GearSection, type Manifest } from "./manifest.ts";
 import { MAX_HUNT } from "./wilds.ts";
 import { functionHash, instantiate, openWorld, type Deps } from "./world.ts";
 
@@ -29,6 +29,19 @@ test("a manifest round-trips through its text form with bigints as decimal strin
   const text = serializeManifest(m);
   assert.match(text, /"seqSupply": "18446744073709551615"/);
   assert.deepEqual(parseManifest(JSON.parse(text)), m);
+});
+
+test("the optional lane artifact round-trips and only accepts a known version", () => {
+  const j = json();
+  j.lanes[1].artifact = MINT_LANE_V2;
+  const manifest = parseManifest(j);
+  assert.equal(manifest.lanes[0]!.artifact, undefined);
+  assert.equal(manifest.lanes[1]!.artifact, MINT_LANE_V2);
+  assert.deepEqual(JSON.parse(serializeManifest(manifest)), j);
+  for (const artifact of ["mint_lane", "mint_lane_v3", null]) {
+    j.lanes[1].artifact = artifact;
+    assert.throws(() => parseManifest(j), /manifest\.lanes\[1\]\.artifact: expected mint_lane_v2/);
+  }
 });
 
 test("an unknown field is refused, at the top and in a lane", () => {

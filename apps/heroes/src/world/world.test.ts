@@ -13,8 +13,8 @@ import wildsArtifact from "../../contracts/artifacts/wilds.json" with { type: "j
 import { POOL_COINS, POOL_SATS } from "./duel.ts";
 import { CATALOG, STOCK, planManifest } from "./genesis.ts";
 import { bidTerms, serialOf } from "./kernel.ts";
-import { parseManifest, serializeManifest, type Manifest, type ModuleEntry } from "./manifest.ts";
-import { bidPieces, covenantOnly, instantiate, moduleAt, openWorld, served, servedKind, type Contract, type Deps, type ModuleKind } from "./world.ts";
+import { MINT_LANE_V2, parseManifest, serializeManifest, type Manifest, type ModuleEntry } from "./manifest.ts";
+import { bidPieces, covenantOnly, instantiate, moduleAt, openWorld, programsOf, served, servedKind, type Contract, type Deps, type ModuleKind } from "./world.ts";
 
 const key = schnorr.getPublicKey(new Uint8Array(32).fill(1));
 const on = (network: string, timelock: { type: "seconds" | "blocks"; value: bigint } = { type: "seconds", value: 1024n }): Deps => ({
@@ -34,6 +34,29 @@ test("a world's addresses are built for its manifest's network, and an operator 
   assert.match((await instantiate({ ...manifest, network: "bitcoin" }, on("bitcoin"))).offer(key, key).address, /^ark1/);
   await assert.rejects(instantiate(manifest, on("bitcoin")), /operator network bitcoin is not the manifest's regtest/);
   await assert.rejects(instantiate({ ...manifest, network: "liquid" }, on("liquid")), /no network liquid/);
+});
+
+test("new worlds use the early renewal lane, and opening an original world keeps its scripts", async () => {
+  const deps = on("regtest");
+  const fresh = await plan(deps);
+  const legacy = await plan({ ...deps, programs: programsOf(deps) });
+  const read = (manifest: Manifest) => openWorld(parseManifest(JSON.parse(serializeManifest(manifest))), deps);
+  const [current, original] = await Promise.all([read(fresh), read(legacy)]);
+  assert.equal(fresh.lanes[0]!.artifact, MINT_LANE_V2);
+  assert.equal(legacy.lanes[0]!.artifact, undefined);
+  assert.notEqual(fresh.lanes[0]!.script, legacy.lanes[0]!.script);
+  const activeRenew = current.lane(0n).vtxoScript.functionByName("renew")?.arkadeScript;
+  const legacyRenew = original.lane(0n).vtxoScript.functionByName("renew")?.arkadeScript;
+  assert.ok(activeRenew && legacyRenew);
+  assert.notDeepEqual(activeRenew, legacyRenew);
+  assert.deepEqual(current.heroScript(serialOf(0n, 0n)), original.heroScript(serialOf(0n, 0n)));
+  assert.deepEqual(current.offer(key, key).pkScript, original.offer(key, key).pkScript);
+  assert.deepEqual(current.vault.pkScript, original.vault.pkScript);
+  for (const fn of ["summon", "spawn", "immigrate"]) {
+    assert.deepEqual(current.lane(0n).vtxoScript.functionByName(fn)?.arkadeScript, original.lane(0n).vtxoScript.functionByName(fn)?.arkadeScript);
+  }
+  const wronglyMarked: Manifest = { ...legacy, lanes: [{ ...legacy.lanes[0]!, artifact: MINT_LANE_V2 }] };
+  await assert.rejects(read(wronglyMarked), /lane 0: recomputed script/);
 });
 
 test("openWorld recomputes the Forge from the world's TROPHY and prices, and takes GEAR_CTRL only as group 0 of the gear genesis", async () => {

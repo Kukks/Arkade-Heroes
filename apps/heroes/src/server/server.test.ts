@@ -70,7 +70,7 @@ async function until(what: string, check: () => boolean | Promise<boolean>, ms =
 let operators = 0;
 
 /** A world with two lanes on a fake operator that answers only what a coordination server asks, and the server for it. */
-async function operator(t: TestContext) {
+async function operator(t: TestContext, legacyLane = false) {
   const url = `http://operator-${++operators}.test`;
   const signer = keyOf(1);
   const info = {
@@ -99,7 +99,8 @@ async function operator(t: TestContext) {
   trophy.addOutput({ script: Uint8Array.of(0x51), amount: 1_000n });
   trophy.addOutput(Extension.create([Packet.create([issue(null, [[0, 100n]])])]).txOut());
   const wilds = { trophy: asset.AssetId.create(trophy.id, 0).toString(), stockWindow: 50_400 };
-  const manifest = await planManifest(deps, url, genesis.id, publisher, plan, 43_200, wilds);
+  const manifest = await planManifest(legacyLane ? { ...deps, programs: programsOf(deps) } : deps,
+    url, genesis.id, publisher, plan, 43_200, wilds);
   const world = await openWorld(manifest, deps);
 
   const txs = new Map<string, string>();
@@ -1084,13 +1085,13 @@ test("a unit not located on three checks running is read from every coin that he
   assert.deepEqual(f.unexpected, []);
 });
 
-test("the renewal round takes a lane coin the listing shows swept, which a spendable listing leaves out", async (t) => {
+test("the server immediately submits a swept v2 lane outside the maintenance window", async (t) => {
   const f = await operator(t);
   const [swept] = f.lanes as [Vtxo, Vtxo];
   await f.start(20, "02".repeat(32));
   await until("ready", async () => (await f.call("/api/ready")).status === 200, Infinity);
-  swept.isSwept = true;
   for (const c of f.lanes) delete c.expiresAt;
+  Object.assign(swept, { isSwept: true, expiresAt: String(nowSeconds() + 2 * LANE_WINDOW) });
   const renewed = () => f.logs.filter((l) => l.step === "renew" && typeof l.coin === "string").map((l) => l.coin);
   await until("a renewal of each lane", () => f.lanes.every((l) => renewed().includes(outpointOf(l))));
   await f.stop();
@@ -1111,9 +1112,9 @@ test("failed module reads leave due controls renewing", async (t) => {
   assert.deepEqual(f.unexpected, []);
 });
 
-test("the server warns while every summon lane is swept or closed and attempts swept lane and stock renewal when each window opens", async (t) => {
+test("the server warns while every summon lane is swept or closed and attempts swept legacy lane and stock renewal when each window opens", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T01:18:25Z") });
-  const f = await operator(t);
+  const f = await operator(t, true);
   const [swept, closed] = f.lanes as [Vtxo, Vtxo];
   const now = nowSeconds();
   const { stockWindow, trophy } = f.manifest.wilds;

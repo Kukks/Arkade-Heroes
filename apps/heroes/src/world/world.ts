@@ -5,6 +5,7 @@ import { arkade, asset, getNetwork, networks, type ArkProvider, type IndexerProv
 import { EVMNET, publicKeyFields } from "@arkade/beacon";
 import heroArtifact from "../../contracts/artifacts/hero.json" with { type: "json" };
 import laneArtifact from "../../contracts/artifacts/mint_lane.json" with { type: "json" };
+import laneV2Artifact from "../../contracts/artifacts/mint_lane_v2.json" with { type: "json" };
 import offerArtifact from "../../contracts/artifacts/offer.json" with { type: "json" };
 import vaultArtifact from "../../contracts/artifacts/genesis_vault.json" with { type: "json" };
 import fundArtifact from "../../contracts/artifacts/fund.json" with { type: "json" };
@@ -15,7 +16,7 @@ import forgeArtifact from "../../contracts/artifacts/forge.json" with { type: "j
 import buyOfferArtifact from "../../contracts/artifacts/buy_offer.json" with { type: "json" };
 import { heroConstants, heroOutput, serialBytes, type LaneConstants } from "./address.ts";
 import { bidTerms, serialOf } from "./kernel.ts";
-import { canonical, parseModuleListing, validateRenewWindow, validateRoundCap, validateStockWindow, type LaneSource, type Manifest, type ModuleEntry, type ModuleListing, type WORLD_WIDE } from "./manifest.ts";
+import { MINT_LANE_V2, canonical, parseModuleListing, validateRenewWindow, validateRoundCap, validateStockWindow, type LaneSource, type Manifest, type ModuleEntry, type ModuleListing, type WORLD_WIDE } from "./manifest.ts";
 
 export type Contract = arkade.ArkadeContract;
 
@@ -129,6 +130,7 @@ export function bidPieces(bidAt: BidAt): BidPieces {
 }
 
 const COMMITTED: Programs = { hero: program(heroArtifact), lane: program(laneArtifact), offer: program(offerArtifact), vault: program(vaultArtifact) };
+const LANE_V2 = program(laneV2Artifact);
 const WILDS = program(wildsArtifact);
 export const programsOf = (deps: Deps): Programs => deps.programs ?? COMMITTED;
 const FUND = program(fundArtifact);
@@ -332,7 +334,7 @@ export async function instantiate(manifest: Manifest, deps: Deps): Promise<World
     return c;
   };
 
-  const lanes = new Map(manifest.lanes.map((l) => [l.id, client.contract(p.lane, {
+  const lanes = new Map(manifest.lanes.map((l) => [l.id, client.contract(l.artifact === MINT_LANE_V2 ? LANE_V2 : p.lane, {
     heroAsset, heroCtrl: assetArg(assets.heroCtrl), seqAsset, gen0Asset: assetArg(assets.gen0),
     worldId, laneId: l.id, seqSupply: l.seqSupply, treasury: hex.decode(l.treasury), price: l.price, publisher,
     beaconGenesis: BigInt(EVMNET.genesis), beaconPeriod: BigInt(EVMNET.period), ...constants,

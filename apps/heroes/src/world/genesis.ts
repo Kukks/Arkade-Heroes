@@ -6,7 +6,7 @@ import { MAX_DUEL, POOL_COINS, POOL_SATS } from "./duel.ts";
 import { FORGE_COINS, FORGE_SATS } from "./forge.ts";
 import { CARRIER } from "./kernel.ts";
 import { coin, coinsAt, held, type Coin } from "./ledger.ts";
-import { GEAR_KINDS, validateBreedPrice, validatePoolWindow, validateRenewWindow, validateStockWindow, type GearKind, type GearSection, type Manifest, type ModuleEntry, type ModuleListing, type ModulePool, type WildsSection } from "./manifest.ts";
+import { GEAR_KINDS, MINT_LANE_V2, validateBreedPrice, validatePoolWindow, validateRenewWindow, validateStockWindow, type GearKind, type GearSection, type Manifest, type ModuleEntry, type ModuleListing, type ModulePool, type WildsSection } from "./manifest.ts";
 import { SIG, spend, type Signer } from "./tx.ts";
 import { MAX_HUNT, stockTrophy } from "./wilds.ts";
 import { connect, deriveListing, derivedModules, forgeContract, instantiate, openWorld, programsOf, sourceOf, type Deps, type Derived, type ModuleKind, type World } from "./world.ts";
@@ -101,6 +101,7 @@ export async function planManifest(deps: Deps, operator: string, genesis: string
     lanes: lanes.map((l, i) => ({
       id: l.id ?? BigInt(i), seqSupply: l.seqSupply, treasury: hex.encode(l.treasury), price: l.price, script: "",
       breedPrice: validateBreedPrice(l.breedPrice ?? BREED_PRICE),
+      ...(deps.programs === undefined && { artifact: MINT_LANE_V2 }),
       ...(l.source && { source: committed.get(l.source.genesis)! }),
     })),
     wilds,

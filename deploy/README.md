@@ -42,7 +42,7 @@ The Mutinynet build starts executor registration in the background for the walle
 
 ## Create the Mutinynet world
 
-Use the Mutinynet operator at `https://mutinynet.arkade.sh`. Its unilateral exit delay is 2,048 seconds, its batch session is 60 seconds, and it accepts up to `maxTxWeight` 40,000 and three `OP_RETURN` outputs. The intent fee is 0.2% when renewing a coin more than 518,656 seconds before it expires.
+Use the Mutinynet operator at `https://mutinynet.arkade.sh`. Its unilateral exit delay is 2,048 seconds, its batch session is 60 seconds, and it accepts up to `maxTxWeight` 40,000 and three `OP_RETURN` outputs. The intent fee is 0.2% for an unswept coin with more than 518,656 seconds left. The operator classifies swept coins as recoverable inputs with a zero fee under this policy.
 
 From the repository root, give the genesis command a file containing a dedicated wallet's 32-byte key in hex. Use a wallet without assets. This example uses a key in the ignored `.world` directory. The command prints the required spendable balance (42,440 sats with the default stock) and its funding address. Fund that address on Mutinynet and wait for confirmation. The command boards the deposit, waits for spendable coins and creates the world. It writes `publisher.key` before submitting world transactions and `manifest.json` after creating the world. Use `--funding-timeout <seconds>` if the funding window needs to exceed the default of 3,600 seconds.
 

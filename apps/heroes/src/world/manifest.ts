@@ -9,6 +9,8 @@ export interface LaneSource {
   readonly ceil: bigint;
 }
 
+export const MINT_LANE_V2 = "mint_lane_v2";
+
 export interface Lane {
   readonly id: bigint;
   readonly seqSupply: bigint;
@@ -16,6 +18,8 @@ export interface Lane {
   readonly price: bigint;
   readonly script: string;
   readonly breedPrice: bigint;
+  /** Omit for the original MintLane covenant. */
+  readonly artifact?: typeof MINT_LANE_V2;
   readonly source?: LaneSource;
 }
 
@@ -251,7 +255,9 @@ export function parseManifest(json: unknown): Manifest {
     renewWindow,
     lanes: m.lanes.map((v: unknown, i: number) => {
       const at = `manifest.lanes[${i}]`;
-      const l = fields(v, ["id", "seqSupply", "treasury", "price", "script", "breedPrice"], at, ["source"]);
+      const l = fields(v, ["id", "seqSupply", "treasury", "price", "script", "breedPrice"], at, ["artifact", "source"]);
+      const { artifact } = l;
+      if (artifact !== undefined && artifact !== MINT_LANE_V2) throw new Error(`${at}.artifact: expected ${MINT_LANE_V2}`);
       return {
         id: int(l.id, `${at}.id`),
         seqSupply: int(l.seqSupply, `${at}.seqSupply`),
@@ -259,6 +265,7 @@ export function parseManifest(json: unknown): Manifest {
         price: int(l.price, `${at}.price`),
         script: hexField(l.script, `${at}.script`),
         breedPrice: validateBreedPrice(int(l.breedPrice, `${at}.breedPrice`), `${at}.breedPrice`),
+        ...(artifact !== undefined && { artifact }),
         ...(l.source !== undefined && { source: parseSource(l.source, `${at}.source`) }),
       };
     }),

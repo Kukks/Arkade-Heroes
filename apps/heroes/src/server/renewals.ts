@@ -6,6 +6,7 @@ import { renewPool } from "../world/duel.ts";
 import { renewForge } from "../world/forge.ts";
 import { LANE_FLOOR } from "../world/kernel.ts";
 import { coinAt, held, virtualTx, type Coin } from "../world/ledger.ts";
+import { MINT_LANE_V2 } from "../world/manifest.ts";
 import type { Signer } from "../world/tx.ts";
 import { renewStock, stockTrophy } from "../world/wilds.ts";
 import { derivedModules, type Derived, type ModuleKind, type World } from "../world/world.ts";
@@ -35,8 +36,10 @@ const RENEWS: Readonly<Record<ModuleKind, readonly [ModuleRenewal, string]>> = {
 /** Due at `now`, in renewal order: lanes and Forge coins with their control unit, stock with TROPHY, the world's `own` coins, then OTHERS_PER_ROUND others, each soonest to expire first; a long-lived coin of a batch in `renewed` waits. */
 export function dueRenewals(world: World, coins: readonly Coin[], now: number, renewed: ReadonlySet<string> = new Set(), own: (c: Coin) => boolean = () => false): Due[] {
   const { lanes, gear } = world.manifest;
-  const windows = new Map<string, { target: Target; window: number }>();
-  for (const l of lanes) windows.set(l.script, { target: { kind: "lane" }, window: LANE_WINDOW });
+  const windows = new Map<string, { target: Target; window: number; recoverSweptImmediately?: boolean }>();
+  for (const l of lanes) windows.set(l.script, {
+    target: { kind: "lane" }, window: LANE_WINDOW, recoverSweptImmediately: l.artifact === MINT_LANE_V2,
+  });
   if (gear) windows.set(gear.script, { target: { kind: "forge" }, window: LANE_WINDOW });
   for (const entry of derivedModules(world)) {
     if (entry.status === "closed") continue;
@@ -57,7 +60,7 @@ export function dueRenewals(world: World, coins: readonly Coin[], now: number, r
     if (coin.isSwept) {
       if (target.kind === "stock" && held(coin, stockTrophy(target.entry)) === 0n) return [];
       if ((target.kind === "pool" || target.kind === "deathMatch") && coin.assets.length !== 0) return [];
-      return coin.expiresAt === undefined || coin.expiresAt - now <= window ? [{ ...target, coin }] : [];
+      return w.recoverSweptImmediately || coin.expiresAt === undefined || coin.expiresAt - now <= window ? [{ ...target, coin }] : [];
     }
     if (!dueForRenewal({ manifest: { renewWindow: window } }, coin, now)) return [];
     const lasts = coin.expiresAt !== undefined && coin.expiresAt - now > RENEWED_SKIP + SKIP_MARGIN;

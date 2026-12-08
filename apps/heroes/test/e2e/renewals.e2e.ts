@@ -9,9 +9,11 @@ import { hex } from "@scure/base";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { ArkAddress } from "@arkade-os/sdk";
 import { dueRenewals } from "../../src/server/renewals.ts";
+import { renewLane } from "../../src/world/actions.ts";
 import { createWorld } from "../../src/world/genesis.ts";
-import { coinsAt, held, type Coin } from "../../src/world/ledger.ts";
-import { serializeManifest } from "../../src/world/manifest.ts";
+import { coinAt, coinsAt, held, laneCoin, type Coin } from "../../src/world/ledger.ts";
+import { MINT_LANE_V2, serializeManifest } from "../../src/world/manifest.ts";
+import { renewInBatch } from "../../src/world/tx.ts";
 import { openWorld, type World } from "../../src/world/world.ts";
 import { keySigner, providers } from "../../tools/regtest.ts";
 import { evidenceDir, fundedWallet, runId, sleep, stack, waitFor } from "./lib/env.ts";
@@ -171,6 +173,22 @@ test("a coin a stranger pays to the lane's address is not renewed, and the lane'
   assert.ok(after.some((c) => outpoint(c) === outpoint(stray) && !c.isSpent), "the stranger's coin is still unspent where it was paid");
   assert.ok(renewedLane && outpoint(renewedLane) !== outpoint(lane) && renewedLane.expiresAt! > lane.expiresAt!, "the lane's coin was renewed to a later expiry");
   assert.deepEqual(due, own.map(outpoint).sort());
+});
+
+test("the publisher renews a v2 lane in a real settlement with every sat and unit preserved", async () => {
+  assert.equal(world.manifest.lanes[0]?.artifact, MINT_LANE_V2);
+  const before = await laneCoin(world, 0n);
+  const batch = await renewInBatch(world, renewLane(world, before, keySigner(secret)).legs);
+  const commitment = batch.commitmentTxid;
+  assert.ok(commitment, batch.error);
+  const after = await waitFor("the replacement lane", async () => {
+    const coin = await laneCoin(world, 0n).catch(() => undefined);
+    return coin?.commitmentTxids.includes(commitment) && coin;
+  }, 60_000);
+  assert.notEqual(outpoint(after), outpoint(before));
+  assert.equal(shape(after), shape(before));
+  await waitFor("the old lane is spent", async () => (await coinAt(url, before.txid, before.vout))?.isSpent);
+  record("v2LaneRenewal", { before: view(before), after: view(after), commitmentTxid: commitment });
 });
 
 test("the publisher's secret key is in no server log, ready body or evidence file", () => {

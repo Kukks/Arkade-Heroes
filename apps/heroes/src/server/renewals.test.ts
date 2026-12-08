@@ -58,7 +58,7 @@ test("a coin of the keeper's own batch waits out the skip only if it outlives th
   assert.deepEqual(dueRenewals(world, coins, now, new Set([batch])).map((d) => d.coin.vout), [2, 0]);
 });
 
-test("in a world whose window is longer than a day, a lane waits for its contract's one-day window", async () => {
+test("the server renews healthy lanes inside the one-day maintenance window", async () => {
   const world = await worldOf(172_800);
   const lane = world.manifest.lanes[0]!.script;
   assert.deepEqual(dueRenewals(world, vouts([control(world, at(lane, LANE_WINDOW - 1)), control(world, at(lane, LANE_WINDOW))]), now).map((d) => d.coin.vout), [0]);
@@ -89,7 +89,7 @@ test("the keeper recovers swept controls, trophy stock and playable pools withou
     { ...at(gear!.script, LANE_WINDOW - 2), assets: [forge] },
   ]);
   assert.deepEqual(dueRenewals(world, coins, now, new Set([batch])).map((d) => [d.kind, d.coin.vout]),
-    [["forge", 4], ["lane", 1], ["lane", 0], ["forge", 13], ["stock", 5], ["deathMatch", 12], ["pool", 8]]);
+    [["forge", 4], ["lane", 1], ["lane", 2], ["lane", 0], ["forge", 13], ["stock", 5], ["deathMatch", 12], ["pool", 8]]);
 });
 
 test("each kind renews through its own contract's renew, whose script checks the publisher's key; the pool's is renewPool", async () => {
