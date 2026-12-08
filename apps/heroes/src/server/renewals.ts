@@ -11,7 +11,7 @@ import type { Signer } from "../world/tx.ts";
 import { renewStock, stockTrophy } from "../world/wilds.ts";
 import { derivedModules, type Derived, type ModuleKind, type World } from "../world/world.ts";
 
-/** MintLane.renew and Forge.renew use the language's default window. */
+/** When the server renews a healthy lane or Forge coin: the language's default window, which the original MintLane.renew and Forge.renew enforce and `mint_lane_v2` does not. */
 export const LANE_WINDOW = 86_400;
 /** How long the server skips a coin of a batch it made, in seconds. */
 export const RENEWED_SKIP = 3_600;

@@ -389,6 +389,51 @@ test("the Forge handoff requires buyer checkpoint signatures and retries from SQ
   assert.deepEqual(await keeper.finish(), []);
 });
 
+test("a queued Forge finish is dropped once two reads in a row show the operator no longer lists it as pending", async (t) => {
+  const w = await ready;
+  const f = forging(w);
+  const honest = answers(w, { cps: [] as string[] });
+  let published = [] as string[];
+  const world = { ...w, operator: {
+    submitTx: async (tx: string, cps: string[]) => {
+      const sent = await honest.submitTx(tx, cps);
+      published = [sent.finalArkTx, ...sent.signedCheckpointTxs];
+      return sent;
+    },
+    finalizeTx: async () => { throw new Error("operator unavailable"); },
+  } } as unknown as World;
+  const signed = await signForge(world, f, SingleKey.fromPrivateKey(buyerPriv));
+  const transactions = new Map(published.map((p) => [Transaction.fromPSBT(base64.decode(p)).id, p]));
+  let listing: "listed" | "gone" | "down" = "listed";
+  t.mock.method(globalThis, "fetch", async (href: string | URL) => {
+    const url = new URL(href);
+    if (url.pathname === "/v1/indexer/vtxos") {
+      if (url.searchParams.get("pendingOnly") !== "true") return Response.json({ vtxos: [] });
+      if (listing === "down") return new Response("unavailable", { status: 503 });
+      return Response.json({ vtxos: listing === "gone" ? [] : [{ outpoint: { txid: f.forge.txid, vout: f.forge.vout }, script: f.forge.script, arkTxid: signed.arkTxid }] });
+    }
+    const p = transactions.get(url.pathname.split("/").at(-1)!);
+    assert.ok(p, url.pathname);
+    return Response.json({ txs: [p] });
+  });
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  let at = 0;
+  const keeper = openForgeFinishes(db, world, () => at);
+  assert.equal(await keeper.enqueue({ arkTxid: signed.arkTxid, checkpoints: signed.checkpoints }), "queued");
+  const attempt = async (now: typeof listing) => {
+    listing = now;
+    at += 30_000;
+    return (await keeper.finish()).length;
+  };
+  assert.equal(await attempt("gone"), 1);
+  assert.equal(await attempt("listed"), 1, "listed again: the miss is forgotten");
+  assert.equal(await attempt("gone"), 1);
+  assert.equal(await attempt("down"), 1, "an unanswered read changes nothing");
+  assert.equal(await attempt("gone"), 1, "the second miss in a row drops it");
+  assert.equal(await attempt("listed"), 0);
+});
+
 test("the digests the sheet shows are the sighashes the SDK's identity signs, and forgeItem through game.signer of them forges", async () => {
   const w = await ready;
   const f = forging(w);

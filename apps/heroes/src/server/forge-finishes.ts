@@ -11,6 +11,7 @@ const RETRY_MS = 30_000;
 const GRACE_MS = 3_000;
 const FINALIZE_MS = 10_000;
 const MAX_QUEUED = 16;
+const MISSES = 2;
 const TXID = /^[0-9a-f]{64}$/;
 
 interface Handoff {
@@ -42,6 +43,12 @@ export function openForgeFinishes(db: DatabaseSync, world: World, now = Date.now
   const ready = db.prepare("SELECT txid, checkpoints, control_txid, control_vout FROM forge_finishes WHERE world = ? AND next <= ? ORDER BY next LIMIT 2");
   const done = db.prepare("DELETE FROM forge_finishes WHERE world = ? AND txid = ?");
   const retry = db.prepare("UPDATE forge_finishes SET next = ? WHERE world = ? AND txid = ? AND next <= ?");
+  // Reads in a row that did not list a purchase as pending; as with offers, a failed read keeps the count and a restart clears it.
+  const misses = new Map<string, number>();
+  const drop = (arkTxid: string) => {
+    done.run(genesis, arkTxid);
+    misses.delete(arkTxid);
+  };
 
   async function enqueue({ arkTxid, checkpoints }: Handoff): Promise<Enqueued> {
     if (!gear) return "invalid";
@@ -85,19 +92,22 @@ export function openForgeFinishes(db: DatabaseSync, world: World, now = Date.now
           world.operator.finalizeTx(arkTxid, JSON.parse(String(row.checkpoints)) as string[]),
           new Promise<never>((_, reject) => deadline.addEventListener("abort", () => reject(deadline.reason), { once: true })),
         ]);
-        done.run(genesis, arkTxid);
+        drop(arkTxid);
         results.push({ arkTxid, ok: true });
       } catch {
-        const [output, control] = await Promise.all([
+        const [output, control, listed] = await Promise.all([
           coinAt(url, arkTxid, 0).catch(() => undefined),
           coinAt(url, String(row.control_txid), Number(row.control_vout)).catch(() => undefined),
+          pending(url, { assetId: gear.ctrl }).then((p) => p.some((c) => c.arkTxid === arkTxid), () => undefined),
         ]);
         if (output && isForgeCoin(gear, output)) {
-          done.run(genesis, arkTxid);
+          drop(arkTxid);
           results.push({ arkTxid, ok: true });
           continue;
         }
-        if (control?.isSpent && control.arkTxId && control.arkTxId !== arkTxid) done.run(genesis, arkTxid);
+        const missed = listed === undefined ? misses.get(arkTxid) ?? 0 : listed ? 0 : (misses.get(arkTxid) ?? 0) + 1;
+        misses.set(arkTxid, missed);
+        if (missed >= MISSES || (control?.isSpent && control.arkTxId && control.arkTxId !== arkTxid)) drop(arkTxid);
         results.push({ arkTxid, ok: false, reason: "the operator did not finalize the signed Forge purchase" });
       }
     }
