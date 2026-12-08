@@ -8,7 +8,7 @@ import "./HeroCard.css";
 
 export const TIERS = ["Common", "Uncommon", "Rare", "Epic", "Legendary"] as const;
 export const LOCI_LABELS = [
-  ["Body", "BOD"], ["Pattern", "PAT"], ["Eyes", "EYE"], ["Crest", "CRE"], ["Aura", "AUR"], ["Palette", "PAL"],
+  ["Frame", "FRM"], ["Mantle", "MNT"], ["Mantle paint", "MPT"], ["Crest", "CRE"], ["Crest finish", "CFN"], ["Body paint", "BPT"],
   ["Might", "MIG"], ["Vigor", "VIG"], ["Grace", "GRA"], ["Wit", "WIT"], ["Fortune", "FOR"], ["Element", "ELE"],
   ["Temper", "TEM"], ["Art I", "AR1"], ["Art II", "AR2"], ["Vitality", "VIT"],
 ] as const;

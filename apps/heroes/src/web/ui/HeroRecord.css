@@ -89,7 +89,7 @@
 .record-select {
     display: grid; place-content: center; min-height: 2.65rem; height: 100%; padding: .2rem .12rem;
     border: 1px solid #263948; border-radius: 4px; background: #0c151f;
-    font-weight: 600; font-size: .73rem; white-space: nowrap; cursor: pointer;
+    font-weight: 600; font-size: .73rem; text-align: center; line-height: 1.15; cursor: pointer;
 }
 .record-pairs input:checked + .record-select { color: var(--accent); border-color: var(--accent); background: #172a33; }
 .record-pairs input:focus-visible + .record-select { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -106,7 +106,7 @@
 .record-allele dd { margin: 0; font-size: .84rem; }
 .record-allele b { color: var(--allele); }
 .record-allele dd span { color: var(--text); }
-.record-allele-name { color: var(--muted); }
+.record-allele-name { color: var(--text); font-weight: 600; }
 .record-scale { margin: .5rem 0 0; color: var(--muted); font-size: .78rem; }
 
 .record-bars { list-style: none; display: grid; gap: .55rem; padding: 0; margin: 0; }

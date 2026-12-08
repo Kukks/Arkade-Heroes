@@ -17,7 +17,10 @@ export function Roster({ showMoves }: { showMoves: boolean }) {
     <>
       <header className="page-head roster-head">
         <h1>Your heroes</h1>
-        {snap.heroes.length > 0 && <a className="btn ghost" href="#/summon">Summon a hero</a>}
+        <div className="btn-row roster-actions">
+          <a className="btn ghost" href="#/gallery">Hero gallery</a>
+          {snap.heroes.length > 0 && <a className="btn ghost" href="#/summon">Summon a hero</a>}
+        </div>
       </header>
       <Offers />
       {!snap.loaded ? <p className="status-line"><span className="dot wait" />Reading the ledger…</p>

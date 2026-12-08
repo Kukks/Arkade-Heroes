@@ -1,6 +1,7 @@
 import { useId, useState, type CSSProperties } from "react";
 import { ARTS, block, type FighterBlock } from "../../engine/fight.ts";
 import { ELEMENTS, GENOME_BYTES, LOCI, Locus, expressed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
+import { appearanceForAllele } from "../render/foundry/appearance.ts";
 import { LOCI_LABELS, tierName } from "./HeroCard.tsx";
 import "./HeroRecord.css";
 
@@ -16,12 +17,12 @@ export const COMBAT_STATS = [
 ] as const satisfies readonly { key: keyof FighterBlock; name: string; loci: readonly number[] }[];
 
 const EFFECTS = [
-  "Sets head shape, ears, muzzle, and stance.",
-  "Sets the surface pattern and its grade.",
-  "Sets eye shape and grade.",
-  "Sets crest shape and grade.",
-  "Sets the aura's grade.",
-  "Sets the creature's color variation and secondary tint.",
+  "Sets the hero's body and stance.",
+  "Sets the back piece worn by the hero.",
+  "Colors the back piece.",
+  "Sets the headpiece worn by the hero.",
+  "Colors the headpiece.",
+  "Colors the hero's body.",
   "Sets physical attack.",
   "Sets hit points and contributes to defence.",
   "Affects dodge odds and initiative.",
@@ -42,6 +43,7 @@ function alleleName(locus: number, allele: number) {
   const variant = variantOf(allele);
   if (locus === Locus.ELEMENT) return ELEMENTS[variant % ELEMENTS.length];
   if (locus === Locus.ART_1 || locus === Locus.ART_2) return ARTS[variant % ARTS.length]?.[0];
+  return appearanceForAllele(locus, allele);
 }
 
 function Allele({ label, allele, locus }: { label: string; allele: number; locus: number }) {

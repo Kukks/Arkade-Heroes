@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { hex } from "@scure/base";
 import { K as BREED_RULES } from "../../engine/breed.ts";
 import { ELEMENTS, LOCI, elementOf, expressed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
@@ -18,6 +18,7 @@ import { amountOf, anyClaimed, purseOf } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { Creature } from "../render/Creature.tsx";
+import { CRESTS, FRAMES, MANTLES, appearanceForAllele } from "../render/foundry/appearance.ts";
 import { LOCI_LABELS, serialLabel as label, tierName } from "../ui/HeroCard.tsx";
 import { EggSprite } from "../ui/Incubation.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
@@ -26,6 +27,7 @@ import {
   type Pair, type Preview,
 } from "./breed.ts";
 import { HatchResult, Incubating, genomeOf } from "./Summon.tsx";
+import { sampleOffspringLooks } from "./breedLooks.ts";
 import "./Breed.css";
 
 interface Row { readonly stud: SignedStud; readonly sire: Hero | undefined; readonly unread?: string }
@@ -123,7 +125,31 @@ function HeroChoices({ choices, selected, onPick }: {
   );
 }
 
-const geneName = (a: number) => `${tierName(tierOf(a))} ${variantOf(a)}`;
+const geneName = (locus: number, a: number) => `${tierName(tierOf(a))} ${appearanceForAllele(locus, a) ?? variantOf(a)}`;
+
+function OffspringLooks({ pair, generation, kin }: { pair: Pair; generation: number; kin: boolean }) {
+  const sire = genomeOf(pair.sire);
+  const dam = genomeOf(pair.dam);
+  const examples = useMemo(() => sire && dam ? sampleOffspringLooks(sire, dam, generation, kin) : [], [sire, dam, generation, kin]);
+  if (!examples.length) return null;
+  return (
+    <section className="breed-looks" aria-labelledby="breed-looks-title">
+      <div className="breed-looks-heading">
+        <h2 id="breed-looks-title">Possible offspring</h2>
+        <p>These are sample looks. The hatch determines the result.</p>
+      </div>
+      <ul className="breed-looks-grid">
+        {examples.map(({ genome, look }) => (
+          <li key={Object.values(look).join("-")}>
+            <Creature genome={genome} transparent />
+            <strong>{FRAMES[look.frame]!.name}</strong>
+            <small>{MANTLES[look.mantle]!.name} · {CRESTS[look.crest]!.name}</small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function Inheritance({ pair }: { pair: Pair }) {
   const dam = pair.dam.sheet.genome as Uint8Array;
@@ -138,8 +164,8 @@ function Inheritance({ pair }: { pair: Pair }) {
           <tbody>{LOCI_LABELS.map(([name], i) => (
             <tr key={name}>
               <th scope="row">{name}</th>
-              <td>{geneName(expressed(dam, i))} / {geneName(hidden(dam, i))}</td>
-              <td>{geneName(expressed(sire, i))} / {geneName(hidden(sire, i))}</td>
+              <td>{geneName(i, expressed(dam, i))} / {geneName(i, hidden(dam, i))}</td>
+              <td>{geneName(i, expressed(sire, i))} / {geneName(i, hidden(sire, i))}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -426,6 +452,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
               <span>{preview ? "Vitality and breeding uses revealed at hatch" : "Choose two parents"}</span>
             </div>
           </div>
+          {pair && preview && <OffspringLooks pair={pair} generation={preview.generation} kin={preview.kin} />}
           <div className="breed-picker" id="breed-parent-picker" role="group" aria-label={activePicker === "dam" ? "Dam choices" : "Sire choices"}>
             <h2 tabIndex={-1} ref={pickerTitle}>{activePicker === "dam" ? "Choose a dam" : "Choose a sire"}</h2>
             {activePicker === "sire" && <h3>Your heroes</h3>}

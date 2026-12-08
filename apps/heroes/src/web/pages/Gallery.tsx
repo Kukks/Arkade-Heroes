@@ -1,78 +1,135 @@
-import { useState } from "react";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { COMMON, Locus, gen0Genome } from "../../engine/genome.ts";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { GENOME_BYTES } from "../../engine/genome.ts";
 import { Creature } from "../render/Creature.tsx";
-import { HeroCard, LOCI_LABELS, TIERS } from "../ui/HeroCard.tsx";
+import {
+  BODY_PAINTS, CRESTS, CREST_FINISHES, FRAMES, MANTLE_PAINTS, MANTLES, PORTRAIT_COMBINATIONS,
+  type HeroLook,
+} from "../render/foundry/appearance.ts";
+import crestAtlas from "../render/foundry/crests.png";
+import frameAtlas from "../render/foundry/frames.png";
+import mantleAtlas from "../render/foundry/mantles.png";
 import "./Gallery.css";
 
-const gen0 = (i: number) => gen0Genome(sha256(Uint8Array.of(i)));
-// b % 48 keeps the variant, and so the family, the same at every tier.
-const atTier = (g: Uint8Array, t: number, locus?: number) =>
-  g.map((b, i) => (i % 2 === 0 && (locus === undefined || i === 2 * locus) ? t * COMMON + (b % 48) : b));
-const serial = (lane: bigint, n: number) => ((lane + 1n) << 32n) | BigInt(n);
+const LAYERS = [
+  { part: "frame", paint: "bodyPaint", label: "Body", parts: FRAMES, finishes: BODY_PAINTS, atlas: frameAtlas },
+  { part: "mantle", paint: "mantlePaint", label: "Mantle", parts: MANTLES, finishes: MANTLE_PAINTS, atlas: mantleAtlas },
+  { part: "crest", paint: "crestFinish", label: "Crest", parts: CRESTS, finishes: CREST_FINISHES, atlas: crestAtlas },
+] as const;
+const PREVIEW_GENOME = new Uint8Array(GENOME_BYTES);
+const STARTERS = FRAMES.map((_, index): HeroLook => ({
+  frame: index, mantle: index, crest: index, bodyPaint: 0, mantlePaint: 0, crestFinish: 0,
+}));
 
-const FIRST = Array.from({ length: 24 }, (_, i) => gen0(i));
-const LADDER = [24, 25, 26].map((i) => TIERS.map((_, t) => atTier(gen0(i), t)));
-// Orb eyes and spots: the forms whose tiers change the picture most.
-const TRAIT_BASE = gen0(1);
-const ONE_TRAIT = [Locus.BODY, Locus.PATTERN, Locus.EYES, Locus.CREST, Locus.AURA, Locus.PALETTE, Locus.TEMPER, Locus.ART_1]
-  .map((locus) => ({ locus, row: TIERS.map((_, t) => atTier(TRAIT_BASE, t, locus)) }));
-const HATCHED = atTier(gen0(30), 3);
+const randomIndex = (size: number) => Math.floor(Math.random() * size);
+
+function pieceStyle(layer: typeof LAYERS[number], index: number): CSSProperties {
+  const rows = Math.ceil(layer.parts.length / 3);
+  return {
+    backgroundImage: `url("${layer.atlas}")`,
+    backgroundSize: `300% ${rows * 100}%`,
+    backgroundPosition: `${(index % 3) * 50}% ${Math.floor(index / 3) / (rows - 1) * 100}%`,
+  };
+}
 
 export function Gallery() {
-  const [replay, setReplay] = useState(0);
-  const again = () => setReplay((n) => n + 1);
+  const [look, setLook] = useState<HeroLook>(STARTERS[0]!);
+  const [active, setActive] = useState<number>(0);
+  const preview = useRef<HTMLElement>(null);
+  const pieces = useRef<HTMLDivElement>(null);
+  const layer = LAYERS[active]!;
+  const partIndex = look[layer.part];
+  const partName = layer.parts[partIndex]!.name;
+  const paintName = layer.finishes[look[layer.paint]]!.name;
+  const appearance = FRAMES[look.frame]!;
+
+  useLayoutEffect(() => {
+    const list = pieces.current;
+    const tile = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!list || !tile || list.scrollWidth <= list.clientWidth) return;
+    if (tile.offsetLeft < list.scrollLeft) list.scrollLeft = tile.offsetLeft;
+    const right = tile.offsetLeft + tile.offsetWidth;
+    if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
+  }, [active, partIndex]);
+
+  function shuffle() {
+    const next = { ...look };
+    for (const { part, paint, parts, finishes } of LAYERS) {
+      next[part] = randomIndex(parts.length);
+      next[paint] = randomIndex(finishes.length);
+    }
+    setLook(next);
+  }
+
+  function exploreStarter(index: number) {
+    setLook(STARTERS[index]!);
+    preview.current?.focus({ preventScroll: true });
+    preview.current?.scrollIntoView({ block: "start" });
+  }
+
   return (
     <div className="hero-gallery">
-      <header className="page-head">
-        <h2>Hero gallery</h2>
-        <span className="hud">renderer · tokens · card</span>
+      <header className="page-head gallery-head">
+        <h1>Hero gallery</h1>
+        <p>{PORTRAIT_COMBINATIONS.toLocaleString("en-US")} portrait combinations</p>
       </header>
 
-      <section>
-        <h3 className="hud gallery-title">First generation</h3>
-        <div className="grid cols">
-          {FIRST.map((g, i) => <HeroCard key={i} serial={serial(0n, i + 1)} generation={0} genome={g} />)}
-        </div>
-      </section>
-
-      <section>
-        <h3 className="hud gallery-title">Tier ladder</h3>
-        {LADDER.map((row, j) => (
-          <div key={j} className="grid cols ladder">
-            {row.map((g, t) => <HeroCard key={t} serial={serial(3n, 100 * j + t)} generation={1} genome={g} />)}
+      <section className="gallery-workbench" ref={preview} tabIndex={-1} aria-labelledby="gallery-preview-heading">
+        <figure className="gallery-preview">
+          <div className="gallery-stage">
+            <Creature genome={PREVIEW_GENOME} look={look} label={appearance.name} transparent />
           </div>
-        ))}
-      </section>
+          <figcaption className="gallery-caption">
+            <strong>{appearance.name}</strong>
+            <span>{appearance.role}</span>
+          </figcaption>
+        </figure>
 
-      <section>
-        <h3 className="hud gallery-title">One trait at a time</h3>
-        {ONE_TRAIT.map(({ locus, row }) => {
-          const name = LOCI_LABELS[locus][0];
-          return (
-            <div key={locus} className="trait-row">
-              <h4 className="hud">{name}</h4>
-              <div className="trait-strip">
-                {row.map((g, t) => (
-                  <figure key={t}>
-                    <Creature genome={g} label={`${name} at ${TIERS[t]}`} />
-                    <figcaption className={`hud tag-${TIERS[t]?.toLowerCase()}`}>{TIERS[t]}</figcaption>
-                  </figure>
-                ))}
-              </div>
+        <div className="gallery-controls">
+          <div className="gallery-explore-head">
+            <h2 id="gallery-preview-heading">Explore looks</h2>
+            <button type="button" className="btn primary" onClick={shuffle}>Shuffle look</button>
+          </div>
+          <div className="gallery-layers" role="group" aria-label="Portrait layer">
+            {LAYERS.map(({ label, part }, index) => (
+              <button key={part} type="button" className="btn" aria-pressed={active === index} onClick={() => setActive(index)}>{label}</button>
+            ))}
+          </div>
+          <fieldset className="gallery-options">
+            <legend>Shape <span>{partName}</span></legend>
+            <div className="gallery-pieces" ref={pieces} key={layer.part}>
+              {layer.parts.map(({ name }, index) => (
+                <button key={name} type="button" className="gallery-piece" aria-pressed={look[layer.part] === index}
+                  onClick={() => setLook((current) => ({ ...current, [layer.part]: index }))}>
+                  <span className="gallery-piece-art" aria-hidden="true" style={pieceStyle(layer, index)} />
+                  <span>{name}</span>
+                </button>
+              ))}
             </div>
-          );
-        })}
+          </fieldset>
+          <fieldset className="gallery-options">
+            <legend>Finish <span>{paintName}</span></legend>
+            <div className="gallery-paints">
+              {layer.finishes.map(({ name, color }, index) => (
+                <button key={name} type="button" className="gallery-paint" aria-label={name} title={name}
+                  aria-pressed={look[layer.paint] === index} onClick={() => setLook((current) => ({ ...current, [layer.paint]: index }))}>
+                  <span aria-hidden="true" style={{ backgroundColor: color }} />
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </div>
       </section>
 
-      <section id="card-states">
-        <h3 className="hud gallery-title">Egg and reveal</h3>
-        <div className="grid cols">
-          <HeroCard serial={serial(0n, 812)} generation={1} genome={null} round={4821337} />
-          <HeroCard key={replay} serial={serial(2n, 77)} generation={1} genome={HATCHED} reveal onOpen={again} />
-        </div>
-        <div className="btn-row">
-          <button type="button" className="btn" onClick={again}>Replay reveal</button>
+      <section className="gallery-roster" aria-labelledby="gallery-roster-heading">
+        <h2 id="gallery-roster-heading">Hero forms</h2>
+        <div className="gallery-archetypes">
+          {FRAMES.map(({ name, role }, index) => (
+            <button key={name} type="button" className="gallery-archetype" onClick={() => exploreStarter(index)}>
+              <Creature genome={PREVIEW_GENOME} look={STARTERS[index]!} transparent />
+              <strong>{name}</strong>
+              <span>{role}</span>
+            </button>
+          ))}
         </div>
       </section>
     </div>

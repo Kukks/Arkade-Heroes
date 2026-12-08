@@ -30,7 +30,10 @@ export function Welcome({ onEnter }: { onEnter: (phrase: string) => void }) {
         <div className="welcome-copy">
           <h1 id="welcome-title"><span>Breed heroes.</span>{" "}<span>Challenge players.</span></h1>
           <p>Hatch your first hero to start a bloodline and enter the Arena.</p>
-          <div className="btn-row"><button type="button" className="btn primary" onClick={() => onEnter(newPhrase())}>Start playing</button></div>
+          <div className="btn-row">
+            <button type="button" className="btn primary" onClick={() => onEnter(newPhrase())}>Start playing</button>
+            <a className="btn ghost" href="#/gallery">Hero gallery</a>
+          </div>
         </div>
       </section>
       <details className="page-disclosure">

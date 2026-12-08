@@ -216,7 +216,7 @@ function Frame({ c, side, beat, at, fallen, won }: { c: Corner; side: Side; beat
   const fx = [acts && "act", struck && "hit", struck && kind === "crit" && "crit", !mine && kind === "dodge" && "dodge", mine && kind === "stunned" && "stun", fallen && "ko", won && "win"];
   return (
     <div className={["frame", sideClass(side), ...fx].filter(Boolean).join(" ")}>
-      <Creature genome={c.genome} label={c.title} transparent />
+      <Creature genome={c.genome} label={c.title} transparent wild={Boolean(c.wild)} />
       {struck && <i key={`impact-${at}`} className={`fight-impact ${kind}`} aria-hidden="true" />}
       {shield && <i key={`shield-${at}`} className="fight-shield" aria-hidden="true" />}
       {struck && beat?.dmg ? <span key={at} className={`dmg ${kind}`} aria-hidden="true">−{beat.dmg}</span> : null}
