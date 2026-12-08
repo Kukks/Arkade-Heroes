@@ -76,12 +76,6 @@ p { margin: 0 0 .7rem; }
 .muted { color: var(--muted); }
 .big { font-size: 1.6rem; color: var(--accent); margin: .2rem 0 1rem; }
 
-.seed-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55rem; list-style: none; padding: 0; margin: 1rem 0 0; }
-.seed-word {
-    display: flex; align-items: baseline; gap: .5rem; font-family: var(--font-hud); font-size: .86rem;
-    padding: .5rem .65rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--bg-2);
-}
-.seed-word .idx { color: var(--faint); font-size: .68rem; min-width: 1.1rem; text-align: right; }
 .phrase { word-break: break-word; }
 
 .addr-box { display: flex; align-items: center; gap: .6rem; margin-top: .3rem; }
@@ -133,7 +127,6 @@ p { margin: 0 0 .7rem; }
     .session-strip { padding-left: 1rem; padding-right: 1rem; }
     .content { padding: 1.2rem 1rem 3rem; }
     .hero-detail { grid-template-columns: minmax(0, 1fr); }
-    .seed-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
     .dot.wait { animation: none; }

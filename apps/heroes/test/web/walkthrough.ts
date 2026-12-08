@@ -235,17 +235,9 @@ async function shot(page: Page, name: string, mustShow?: string) {
 
 const text = (page: Page, s: string | RegExp) => page.getByText(s).first().waitFor(LONG);
 
-async function createWallet(page: Page, who: string) {
+async function createWallet(page: Page) {
   await page.goto(base);
-  await page.getByRole("button", { name: "Create a new wallet" }).click();
-  const words = await page.locator(".seed-word .w").allTextContents();
-  assert.equal(words.length, 12);
-  await shot(page, `${who}-phrase`);
-  await page.getByRole("button", { name: "I wrote it down" }).click();
-  const labels = await page.locator(".field > span").allTextContents();
-  for (const label of labels) await page.getByLabel(label, { exact: true }).fill(words[Number(label.split(" ")[1]) - 1]!);
-  await shot(page, `${who}-confirm`);
-  await page.getByRole("button", { name: "Enter the game" }).click();
+  await page.getByRole("button", { name: "Start playing" }).click();
   await text(page, "No heroes yet");
 }
 
@@ -370,7 +362,7 @@ try {
   await a.goto(base);
   await a.getByRole("heading", { name: "Breed heroes. Challenge players.", exact: true }).waitFor(LONG);
   await shot(a, "welcome");
-  await createWallet(a, "A");
+  await createWallet(a);
   await shot(a, "A-roster-empty");
 
   await a.goto(`${base}#/wallet`);
@@ -408,7 +400,7 @@ try {
   facts.heroA = { serial: mineA.serial, genome: hex.encode(mineA.sheet.genome as Uint8Array), round: mineA.state.modeRound };
 
   const { page: b, seen: seenB } = await context("B");
-  await createWallet(b, "B");
+  await createWallet(b);
   await b.goto(`${base}#/wallet`);
   await b.getByRole("button", { name: "Copy hero code" }).click();
   const codeB = await b.evaluate(() => navigator.clipboard.readText());
@@ -555,7 +547,7 @@ try {
   await c.goto(base);
   await text(c, "The operator does not run this world.");
   await text(c, "recomputed script");
-  assert.equal(await c.getByRole("button", { name: /Pay|Create a new wallet/ }).count(), 0);
+  assert.equal(await c.getByRole("button", { name: /Pay|Start playing/ }).count(), 0);
   await shot(c, "refused-altered-lane");
 
   const lane = manifest.lanes[0]!;
@@ -565,7 +557,7 @@ try {
   await d.goto(base);
   await text(d, "This world failed its audit.");
   await text(d, /audit failed: 2 every genesis HERO_CTRL output sits at GenesisVault/);
-  assert.equal(await d.getByRole("button", { name: /Pay|Create a new wallet/ }).count(), 0);
+  assert.equal(await d.getByRole("button", { name: /Pay|Start playing/ }).count(), 0);
   await shot(d, "refused-audit");
   // The browser already holds a wallet: its sats stay reachable in a world that failed its audit, with no screen of the game.
   await d.evaluate((p) => localStorage.setItem("heroes.phrase", p), newPhrase());
