@@ -363,6 +363,7 @@ const act: Act = async (kit) => {
     return link && !("error" in link) && hex.encode(link.seed) === hex.encode(fought.seed) ? link : undefined;
   });
   assert.ok("genome" in told.a && told.a.item === BOOTS && "genome" in told.b && told.b.item === CHARM, "the history's replay arms both sides");
+  await a.page.getByRole("navigation", { name: "Hero sections" }).getByRole("link", { name: "Play", exact: true }).click();
   await panel(a).getByRole("link", { name: "Watch the fight" }).click();
   await a.page.getByRole("heading", { name: /^Hero, level \d+, with an item of \+2 initiative$/ }).waitFor(LONG);
   await a.page.getByRole("heading", { name: /^Hero, level \d+, with an item of \+2 fortune$/ }).waitFor(SHORT);

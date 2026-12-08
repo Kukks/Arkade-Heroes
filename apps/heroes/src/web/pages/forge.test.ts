@@ -213,6 +213,7 @@ test("a forge the buyer has signed is kept, finished from a later refresh and th
   let listing: unknown[] = [];
   const handoffs: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/health") return Response.json({ ok: true });
     if (url === "/api/forge-finishes") {
       assert.equal(init?.method, "POST");
       handoffs.push(JSON.parse(String(init?.body)).arkTxid);
@@ -245,6 +246,24 @@ test("a forge the buyer has signed is kept, finished from a later refresh and th
   assert.deepEqual(startedForges(world), [], "a forge the ledger already lists the outputs of is dropped");
   assert.deepEqual(handoffs, [held, held, listed_], "the page hands off its local copy while older servers still use direct finalization");
   assert.equal(startedForges({ manifest: { ...w.manifest, genesis: "cc".repeat(32) } }).length, 0, "each world keeps its own");
+});
+
+test("with no coordination server, a kept forge is finished without posting it anywhere", async (t) => {
+  const kept = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+  t.after(() => { delete (globalThis as { localStorage?: unknown }).localStorage; });
+  const posted: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    posted.push(url);
+    return new Response(null, { status: 404 });
+  });
+  const finals: string[] = [];
+  const world = { ...(await ready), operator: { finalizeTx: async (id: string) => void finals.push(id) } } as unknown as World;
+  keepForge(world, { arkTxid: "dd".repeat(32), checkpoints: ["cp0"] });
+  await finishForges(world, Promise.resolve(false));
+  assert.deepEqual(finals, ["dd".repeat(32)]);
+  assert.deepEqual(posted, []);
+  assert.deepEqual(startedForges(world), []);
 });
 
 const N = secp256k1.Point.CURVE().n;

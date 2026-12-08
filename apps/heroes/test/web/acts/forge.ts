@@ -14,8 +14,9 @@ import { evidence, log } from "../lib.ts";
 
 const BOOTS = 3;
 const EFFECTS = ["attack +4%", "defence +8%", "initiative +2", "fortune +2"];
-const WON = /^Won\. 330 sat and (\d+) TROPHY went to your wallet\.$/;
+const WON = /^Won\. 330 sat and (\d+) TROPHY went to your wallet\. You earned 100 XP on entry\.$/;
 const DIGESTS = /^Signs [0-9a-f]{8}…[0-9a-f]{6}, [0-9a-f]{8}…[0-9a-f]{6}$/;
+export const server = true;
 
 const act: Act = async (kit) => {
   const a = await kit.player("A");
@@ -69,7 +70,9 @@ const act: Act = async (kit) => {
     const result = (await page.getByTestId("hunt-result").textContent()) ?? "";
     hunts++;
     log(`forge: hunt ${hunts}: ${result}`);
-    won += BigInt(WON.exec(result)?.[1] ?? 0);
+    const win = WON.exec(result);
+    assert.ok(win || result === "Lost. Loot requires a win. You earned 100 XP on entry.", `hunt ${hunts} ends with a result line: ${result}`);
+    won += BigInt(win?.[1] ?? 0);
   }
 
   await go("/forge");

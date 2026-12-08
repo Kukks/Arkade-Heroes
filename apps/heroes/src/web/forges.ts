@@ -1,5 +1,6 @@
 import { coinAt } from "../world/ledger.ts";
 import type { World } from "../world/world.ts";
+import { worldServer } from "./coordination.ts";
 
 /** A forge whose checkpoints the buyer has signed: finalizing it with them is all that is left. */
 export interface Started {
@@ -47,9 +48,10 @@ async function handoff(forge: Started): Promise<void> {
   }
 }
 
-async function run(world: World): Promise<void> {
+async function run(world: World, server: Promise<boolean>): Promise<void> {
+  const coordinated = await server;
   for (const f of startedForges(world)) {
-    await handoff(f);
+    if (coordinated) await handoff(f);
     try {
       await world.operator.finalizeTx(f.arkTxid, [...f.checkpoints]);
     } catch {
@@ -63,7 +65,7 @@ async function run(world: World): Promise<void> {
 let queue: Promise<void> = Promise.resolve();
 
 /** Finalizes each kept forge, dropping it once that goes through or the ledger already lists its outputs. */
-export function finishForges(world: World): Promise<void> {
-  queue = queue.then(() => run(world), () => run(world));
+export function finishForges(world: World, server = worldServer()): Promise<void> {
+  queue = queue.then(() => run(world, server), () => run(world, server));
   return queue;
 }
