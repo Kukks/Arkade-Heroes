@@ -70,7 +70,7 @@ export async function deathEntryRefusal(world: World, entry: OrderEntry, order: 
     return undefined;
   } catch (e) {
     const m = said(e);
-    if (e instanceof RenewFirst) return renewalRefusal(world, e, acceptor, Number(now)) ?? "The challenger's hero must be renewed before it can enter a death match.";
+    if (e instanceof RenewFirst) return renewalRefusal(world, e, acceptor, Number(now)) ?? "The challenger's hero is temporarily unavailable. Try another challenge.";
     if (m.startsWith(`${entry.id}: hero ${acceptor.serial} holds more than`)) return tooManyKinds(kindsIn(world, acceptor));
     if (/bag kinds/.test(m)) return "The challenger's bag holds more kinds than a death match takes.";
     if (/outside the challenger/.test(m)) return `This hero rates ${ratingOf(acceptor)}, outside the rating range ${rangeText(rangeOf(order.terms.terms))}.`;

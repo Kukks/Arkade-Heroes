@@ -24,7 +24,7 @@ const BEACON_DELAY = 2;
 /** How long the world's server holds a step before taking it; a winning page waits as long, so the loser's page concedes first. */
 export const GRACE = 5;
 export const ANY = { low: 0, high: 0xffff_ffff } as const;
-export const RENEW_FIRST = "Renew this hero first.";
+export const RENEW_FIRST = "This hero is getting ready.";
 export const REFUSED = "This challenge changed before it started. Nothing was spent.";
 export const ITEM_GONE = "This hero no longer holds that item. Choose another, or none.";
 

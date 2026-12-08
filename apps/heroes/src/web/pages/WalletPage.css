@@ -7,7 +7,7 @@
 }
 .wallet-balance p { margin: 0; }
 .wallet-amount { color: var(--text); font-weight: 700; font-size: clamp(1.65rem, 5vw, 2.7rem); overflow-wrap: anywhere; }
-.wallet-renewal { font-size: .82rem; display: grid; gap: .3rem; }
+.wallet-balance-tools { font-size: .82rem; display: grid; gap: .3rem; }
 .wallet-transfers {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1.4rem; margin-top: 1.25rem;
 }

@@ -58,7 +58,7 @@ export function PublicHero({ world, serial, program }: { world: World; serial: b
   const tier = genome && tierName(rarity(genome).tier);
   const xp = hero.state.xp as bigint;
   const status = fate?.kind === "lapsed" || fate?.kind === "frozen" ? APART[fate.kind]
-    : hero.coin.isSwept ? "Awaiting renewal" : undefined;
+    : hero.coin.isSwept ? "Unavailable for play" : undefined;
   return (
     <div className="hero-page" data-panel="record" data-testid="public-hero">
       {program && <a className="hero-back" href="#/">‹ Roster</a>}

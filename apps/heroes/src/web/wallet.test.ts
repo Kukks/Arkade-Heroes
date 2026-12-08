@@ -10,7 +10,7 @@ import { handleMethod, resolveHandle } from "../world/handles.ts";
 import type { Manifest } from "../world/manifest.ts";
 import {
   addressOf, assetLabel, assetTotals, awayWindow, isHandle, keyTail, lightningEnabled, newPhrase, normalPhrase, openPlayer, pinCheck, pinKey, pinnedExecutor, pinnedSolver, pinnedWorld, pins,
-  renewalLine, renewWhileAway, storePhrase, storedPhrase, walletAssets, worldRefusal,
+  renewWhileAway, storePhrase, storedPhrase, walletAssets, worldRefusal,
 } from "./wallet.ts";
 
 const store = new Map<string, string>();
@@ -89,12 +89,13 @@ test("the wallet gets an executor only when the build pins one, and registers it
   assert.deepEqual(asked, [{ renewalWindow: 43_200, maxFee: 0 }]);
 });
 
-test("a registration that fails leaves the wallet open, and its line says renewal while away is unavailable and why", async (t) => {
+test("a registration that fails leaves the wallet open and records the reason", async (t) => {
   captureCreate(t, { registerRenewal: async () => { throw Object.assign(new Error("register delegation failed"), { status: 503 }); } });
   const player = await openPlayer(A, { ...net, executor: { url: "http://executor.test" } });
   assert.equal(hex.encode(player.program), "04".repeat(32));
-  assert.equal(renewalLine(await player.renewal),
-    "Renewal while you are away: unavailable. The executor at executor.test did not take this wallet (HTTP 503). Your sats are renewed only while this page is open.");
+  assert.deepEqual(await player.renewal, {
+    state: "unavailable", reason: "The executor at executor.test did not take this wallet (HTTP 503)",
+  });
   const bare = { getExecutorManager: async () => undefined, getOperatorInfo: async () => ({}) } as unknown as Wallet;
   assert.deepEqual(await renewWhileAway(bare, "http://executor.test", 43_200), { state: "unavailable", reason: "The executor at executor.test did not take this wallet" });
 });
@@ -104,12 +105,6 @@ test("the executor's window is the world's renewal window, cut below a lifetime 
   assert.equal(awayWindow(43_200, 86_016n), 43_200);
   assert.equal(awayWindow(172_800, 86_016n), 86_015);
   assert.equal(awayWindow(172_800, 144n), 172_800);
-});
-
-test("the renewal line names who renews while the page is closed, and what they cannot do", () => {
-  assert.equal(renewalLine({ state: "on", host: "127.0.0.1:7280" }), "Renewal while you are away: on, by 127.0.0.1:7280. It can delay a renewal, not spend, and your exit stays yours.");
-  assert.equal(renewalLine({ state: "off" }), "Renewal while you are away: off. Your sats are renewed only while this page is open.");
-  assert.equal(renewalLine(undefined), "Renewal while you are away: …");
 });
 
 test("addressOf pays the program on the manifest's signer, with the network's prefix", () => {

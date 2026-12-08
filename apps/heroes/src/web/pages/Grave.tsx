@@ -16,7 +16,7 @@ export const isDead = (f: Fate | undefined): f is Extract<Fate, { kind: "buried"
 export const leftTheWorld = (f: Fate | undefined) => isDead(f) || f?.kind === "moved";
 /** The variation selector keeps ✖ a text glyph wherever a platform would draw it as an emoji. */
 export const GoneMark = () => <span className="gone-mark" aria-hidden="true">{"✖︎"}</span>;
-export const APART = { lapsed: "Expired: its coin passed its expiry without a renewal.", frozen: "Its coin can no longer be spent." } as const;
+export const APART = { lapsed: "Its coin expired.", frozen: "Its coin can no longer be spent." } as const;
 export const MOVED = "Moved to another world.";
 
 const heroLink = (serial: bigint) => <a className="mono" href={`#/hero/${serial}`}>{serialLabel(serial)}</a>;

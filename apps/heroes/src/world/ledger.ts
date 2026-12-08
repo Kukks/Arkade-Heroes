@@ -211,8 +211,9 @@ export async function laneCoin(world: World, id: bigint): Promise<Coin> {
   return found;
 }
 
-export async function heroCoins(world: World): Promise<Coin[]> {
-  return (await holders(world.manifest.operator, world.assets.hero)).filter((c) => {
+export async function heroCoins(world: World, only: "spendable" | "renewable" = "spendable"): Promise<Coin[]> {
+  return (await holders(world.manifest.operator, world.assets.hero, only)).filter((c) => {
+    if (c.isSpent || c.isUnrolled || (only === "spendable" && c.isSwept)) return false;
     const n = held(c, world.assets.hero);
     return n >= BASE && c.script === hex.encode(world.heroScript(n));
   });
@@ -254,8 +255,8 @@ export interface Skipped {
 export type Heroes = Hero[] & { readonly skipped: readonly Skipped[] };
 
 // ponytail: reads every hero of the world to find one owner's; an index by owner on the game server replaces it.
-export async function heroesOf(world: World, ownerKey: Uint8Array): Promise<Heroes> {
-  const coins = await heroCoins(world);
+export async function heroesOf(world: World, ownerKey: Uint8Array, only?: "spendable" | "renewable"): Promise<Heroes> {
+  const coins = await heroCoins(world, only);
   const read = await Promise.allSettled(coins.map((c) => readHero(world, c)));
   const key = hex.encode(ownerKey);
   const mine = read.flatMap((r) => (r.status === "fulfilled" && r.value.sheet.ownerKey instanceof Uint8Array && hex.encode(r.value.sheet.ownerKey) === key ? [r.value] : []));

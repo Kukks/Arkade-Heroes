@@ -80,7 +80,7 @@ function useFamily(serial: bigint, readMember: ReadMember, attempt: number): Rea
 
 function MemberNode({ serial, label, reading, href }: { serial: bigint; label: string; reading: Reading | undefined; href?: string }) {
   const member = reading && "member" in reading ? reading.member : undefined;
-  const state = member?.fate ? FATE[member.fate] : member?.awaitingRenewal ? "Awaiting renewal" : member?.genome === null ? "Egg" : undefined;
+  const state = member?.fate ? FATE[member.fate] : member?.awaitingRenewal ? "Unavailable for play" : member?.genome === null ? "Egg" : undefined;
   const body = (
     <>
       <span className="family-portrait" aria-hidden="true">

@@ -454,7 +454,7 @@ try {
   facts.heroB = { owner: hex.encode(destB.key), txid: mineB.coin.txid, expiresAt: mineB.coin.expiresAt };
 
   const heroListing = listing("assetIds");
-  const renewRefused = "Could not renew (HTTP 500). Trying again.";
+  const renewRefused = "Could not get this hero ready (HTTP 500). Trying again.";
   await fault(seenB, [/http 500 POST .*\/v1\/batch\/registerIntent$/, loadFailed(500)], async () => {
     await b.context().route(heroListing, rewrite((h) => { h.expiresAt = String(Math.floor(Date.now() / 1000) + 600); }));
     await b.context().route("**/v1/batch/registerIntent", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: BAIT }) }));

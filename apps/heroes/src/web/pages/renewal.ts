@@ -7,5 +7,5 @@ export function renewalRefusal(world: { manifest: { renewWindow: number } }, e: 
   if (!(e instanceof RenewFirst) || e.serial !== hero.serial) return undefined;
   const expiry = hero.coin.expiresAt;
   if (expiry === undefined || dueForRenewal(world, hero.coin, now)) return RENEW_FIRST;
-  return `${RENEW_FIRST} Its renewal opens at ${when(expiry - world.manifest.renewWindow)}.`;
+  return `${RENEW_FIRST} Try again after ${when(expiry - world.manifest.renewWindow)}.`;
 }

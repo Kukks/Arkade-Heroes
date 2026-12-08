@@ -33,7 +33,7 @@ export async function refusal(world: World, hero: Hero, plan: Plan, stock: reado
     if (m === "enough energy") {
       return `This hero has ${energyAt(hero.state, plan.t)} energy, and a hunt takes ${HUNT_ENERGY}. It gets 1 back every ${ENERGY_RATE / 60n} minutes.`;
     }
-    if (/renew/i.test(m)) return "Renew this hero first: its coin runs out too soon for a hunt.";
+    if (/renew/i.test(m)) return "This hero is getting ready. Try hunting later.";
     throw e;
   }
   const ending = { coin: hero.coin, state: { ...hero.state, sessionExpiry: plan.notAfter + LENGTH } };

@@ -1,4 +1,4 @@
-// Renewal while away: a page built with VITE_EXECUTOR says so beside its address, receives a note at the executor's twin, and its hero code still names its own program.
+// Wallet renewal runs in the background. The receiving address uses the twin and the hero code keeps the wallet's own program.
 import assert from "node:assert/strict";
 import { hex } from "@scure/base";
 import { ArkAddress } from "@arkade-os/sdk";
@@ -15,11 +15,15 @@ const act: Act = async (kit) => {
   const a = await kit.player("A");
   const { page } = a;
   await page.goto(`${kit.base}#/wallet`);
-  const line = `Renewal while you are away: on, by ${new URL(executor).host}. It can delay a renewal, not spend, and your exit stays yours.`;
-  await page.getByTestId("renewal").filter({ hasText: line }).waitFor(LONG);
-  const twin = (await page.getByTestId("address").textContent())!;
-  const own = addressOf(kit.world, decodeDestination(kit.world, (await page.getByTestId("hero-code").textContent())!).program);
-  assert.notEqual(twin, own, "the page receives at the twin, and its hero code names its own program");
+  const arkade = page.getByRole("button", { name: "Arkade", exact: true });
+  if (await arkade.isVisible()) await arkade.click();
+  const code = (await page.getByTestId("hero-code").textContent(LONG))!;
+  const own = addressOf(kit.world, decodeDestination(kit.world, code).program);
+  const twin = await waitFor("the wallet's receiving address to switch", async () => {
+    const address = await page.getByTestId("address").textContent(LONG);
+    return address && address !== "…" && address !== own ? address : undefined;
+  });
+  assert.equal(await page.getByText(/\bexecutor\b|renewal while you are away/i).count(), 0);
   const watched = (await (await fetch(`${executor}/v1/delegation?address=${twin}`)).json()) as { delegation: { status: string } };
   assert.equal(watched.delegation.status, "active");
 

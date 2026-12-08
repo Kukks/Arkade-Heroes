@@ -334,7 +334,7 @@ test("a renewal that fails is shown on the hero and retried after 30 s, doubling
     seen.push(renewals);
   }
   assert.deepEqual(seen, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8]);
-  assert.match(g.snapshot.problems?.get(h.serial) ?? "", /renew/i);
+  assert.equal(g.snapshot.problems?.get(h.serial), "Could not get this hero ready");
 });
 
 test("a renewal that cannot be built is shown and does not stop the tick", async (t) => {
@@ -345,7 +345,7 @@ test("a renewal that cannot be built is shown and does not stop the tick", async
   roster(g, [h]);
   await g.tick();
   await sleep(10);
-  assert.match(g.snapshot.problems?.get(h.serial) ?? "", /renew/i);
+  assert.equal(g.snapshot.problems?.get(h.serial), "Could not get this hero ready");
   assert.ok(!shown(g.snapshot).includes("Re-enter"));
 });
 
@@ -360,7 +360,7 @@ test("a renewal that ends with an error is shown, and the next one that goes thr
   Object.assign(g, { batch: async () => ({ intentId: "i", events: [], ...outcome }) });
   await g.tick();
   await sleep(10);
-  assert.match(g.snapshot.problems?.get(h.serial) ?? "", /renew/i);
+  assert.equal(g.snapshot.problems?.get(h.serial), "Could not get this hero ready");
   assert.ok(!shown(g.snapshot).includes("Re-enter"));
   outcome = { commitmentTxid: "ee".repeat(32) };
   clock += 30_000;
@@ -377,7 +377,7 @@ test("a renewal problem goes once the hero is no longer due, whoever renewed it"
   roster(g, [h]);
   await g.tick();
   await sleep(10);
-  assert.match(g.snapshot.problems?.get(h.serial) ?? "", /renew/i);
+  assert.equal(g.snapshot.problems?.get(h.serial), "Could not get this hero ready");
   roster(g, [{ ...h, coin: { ...h.coin, txid: "ff".repeat(32), expiresAt: START / 1000 + 86_400 } }]);
   await g.tick();
   assert.equal(g.snapshot.problems?.has(h.serial), false);
@@ -413,6 +413,40 @@ test("the page renews only heroes the last read listed, not one it keeps showing
   await sleep(10);
   assert.equal(renewals, 1);
   assert.deepEqual(g.snapshot.heroes.map((x) => x.serial), [h.serial]);
+});
+
+test("swept heroes stay out of the roster and renew only after their window opens", async (t) => {
+  serve(t);
+  let clock = START;
+  t.mock.method(Date, "now", () => clock);
+  const g = game();
+  const hero = egg(serialOf(0n, 9n), roundAt(START / 1000 + 86_400, EVMNET), START / 1000 + world.manifest.renewWindow + 1);
+  roster(g, [hero]);
+  await g.refresh();
+  assert.deepEqual(g.snapshot.heroes.map((h) => h.serial), [hero.serial]);
+
+  const swept = { ...hero, coin: { ...hero.coin, isSwept: true } };
+  const session = {
+    ...swept, serial: serialOf(0n, 10n),
+    coin: { ...swept.coin, vout: 1 }, state: { ...swept.state, mode: Mode.SESSION },
+  };
+  roster(g, [swept, session]);
+  const renewed: number[] = [];
+  Object.assign(g, { batch: async (_world: unknown, legs: readonly { coin: Coin }[]) => { renewed.push(legs[0]!.coin.vout); return {}; } });
+  await g.tick();
+  assert.deepEqual(g.snapshot.heroes, []);
+  assert.deepEqual(renewed, []);
+
+  clock += 2_000;
+  await g.tick();
+  assert.deepEqual(g.snapshot.heroes, []);
+  assert.deepEqual(renewed, [swept.coin.vout]);
+
+  const ready = { ...hero, coin: { ...hero.coin, txid: PAID, expiresAt: 4_000_000_000 } };
+  roster(g, [ready, session]);
+  await g.tick();
+  assert.deepEqual(g.snapshot.heroes, [ready]);
+  assert.deepEqual(renewed, [swept.coin.vout]);
 });
 
 const HERO = asset.AssetId.create("aa".repeat(32), 3).toString();

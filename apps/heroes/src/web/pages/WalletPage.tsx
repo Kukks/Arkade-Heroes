@@ -7,7 +7,7 @@ import type { LightningQuote } from "../../world/lightning.ts";
 import type { Game } from "../game.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useSnapshot } from "../state.ts";
-import { addressOf, arkadeExplorer, assetLabel, keyTail, lightningEnabled, lookupError, pinCheck, pinKey, pinnedSolver, pins, renewalLine, walletAssets, type Renewal } from "../wallet.ts";
+import { addressOf, arkadeExplorer, assetLabel, keyTail, lightningEnabled, lookupError, pinCheck, pinKey, pinnedSolver, pins, walletAssets } from "../wallet.ts";
 import "../ui/SignSheet.css";
 import { Copy, WalletReceive, type ReceiveState } from "./WalletReceive.tsx";
 import { WalletSendForm } from "./WalletSend.tsx";
@@ -193,7 +193,6 @@ export function WalletPage() {
   const [receive, setReceive] = useState<ReceiveState | undefined>(DIRECTORY ? { kind: "loading" } : undefined);
   const [receiveAttempt, retryReceive] = useState(0);
   const [handle, setHandle] = useState<string | null>(null);
-  const [renewal, setRenewal] = useState<Renewal | undefined>(undefined);
   const [note, setNote] = useState("");
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
@@ -228,10 +227,7 @@ export function WalletPage() {
   useEffect(() => {
     void game.player.wallet.getAddress().then(setAddress);
     // A registration moves the address to the executor's twin, so it is read again once the registration settles.
-    void game.player.renewal.then(async (r) => {
-      setAddress(await game.player.wallet.getAddress());
-      setRenewal(r);
-    });
+    void game.player.renewal.then(() => game.player.wallet.getAddress()).then(setAddress);
   }, [game]);
 
   const onRedeem = (e: FormEvent) => {
@@ -309,7 +305,7 @@ export function WalletPage() {
           <p className="muted">Available</p>
           <p className="wallet-amount mono" data-testid="balance">{snap.balance === null ? "…" : sats(snap.balance)}</p>
         </div>
-        <div className="wallet-renewal">
+        <div className="wallet-balance-tools">
           {snap.recoverable > 0 && (
             <div className="addr-box">
               <span className="mono" data-testid="recoverable">{sats(snap.recoverable)} recoverable</span>
@@ -320,7 +316,6 @@ export function WalletPage() {
             </div>
           )}
           <Outcome ok={recover.ok} error={recover.error} />
-          <p className="muted" data-testid="renewal">{renewalLine(renewal)}</p>
           {EXPLORER && <a href={EXPLORER} target="_blank" rel="noopener">Open Arkade Explorer</a>}
         </div>
       </div>

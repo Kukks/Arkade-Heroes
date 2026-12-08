@@ -24,7 +24,7 @@ Attach one persistent volume at `/data`. It holds `heroes.sqlite` and any SQLite
 
 Supply the publisher key at runtime. The server signs renewals of the world's lane, stock, pool and Forge coins with it. Give the funding wallet key to the genesis command only. The funding wallet also holds the lane treasury. Keep both keys out of the repository, build context and build arguments.
 
-The image checks `GET /api/ready` on `127.0.0.1:$PORT` every 10 seconds, with a 3-second timeout and a 30-second startup period. HTTP 200 means the server has opened the world and its readiness checks are passing. Route `/api/ready` to the same server if the host also checks readiness.
+The image checks `GET /api/ready` on `127.0.0.1:$PORT` every 10 seconds, with a 3-second timeout and a 30-second startup period. HTTP 200 means the server has opened the world and its readiness checks are passing. Check `warnings` for conditions that can leave the public world online while a feature is unavailable. Route `/api/ready` to the same server if the host also checks readiness.
 
 ## Build arguments
 
@@ -38,7 +38,7 @@ None are needed on Mutinynet. The build sets `VITE_WORLD` to the SHA-256 of `dep
 | `VITE_SOLVER` | Unset. For a pinned build, provide the solver URL together with `VITE_SOLVER_CARD`. |
 | `VITE_SOLVER_CARD` | Unset. For a pinned build, provide the solver's signed card as JSON together with `VITE_SOLVER`. |
 
-The Mutinynet build gets Lightning solvers from the network registry. The wallet uses `https://mempool.mutinynet.arkade.sh/api` for Bitcoin reads and links to the configured Arkade explorer.
+The Mutinynet build starts executor registration in the background for the wallet's Arkade receive address and eligible owned heroes. The world server renews publisher-controlled coins separately. The Mutinynet build gets Lightning solvers from the network registry. The wallet uses `https://mempool.mutinynet.arkade.sh/api` for Bitcoin reads and links to the configured Arkade explorer.
 
 ## Create the Mutinynet world
 

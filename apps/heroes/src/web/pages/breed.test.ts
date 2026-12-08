@@ -83,6 +83,6 @@ test("a parent resting, out of breeds, unhatched or due for renewal is named in 
   assert.equal(breedRefusal(world, sire({ fertileAt: NOW + 3_600n }), FEE, now, name), `#3 is resting until ${when(NOW + 3_600n)}.`);
   assert.equal(breedRefusal(world, sire({ breedsLeft: 0n }), FEE, now, name), "#3 has no breeds left.");
   assert.equal(breedRefusal(world, { ...own, sire: withState(own.sire, { mode: 1n }) }, FEE, now, name), "#2 has not hatched yet.");
-  assert.equal(breedRefusal(world, { ...own, dam: valued(dam, 6_330, now + 600) }, FEE, now, name), "#1 is due for renewal. Renew this hero first.");
-  assert.equal(breedRefusal(world, { ...stud, sire: valued(kinSire, 330, now + 600) }, FEE, now, name), "#3 is due for renewal. It breeds again once its owner renews it.");
+  assert.equal(breedRefusal(world, { ...own, dam: valued(dam, 6_330, now + 600) }, FEE, now, name), "#1 is temporarily unavailable for breeding.");
+  assert.equal(breedRefusal(world, { ...stud, sire: valued(kinSire, 330, now + 600) }, FEE, now, name), "#3 is temporarily unavailable for breeding.");
 });

@@ -38,6 +38,7 @@ export interface Config {
 }
 
 const NOT_RENEWED = "no publisher key: the world's lane, stock and pool coins are not being renewed";
+const NO_SUMMONS = "summoning unavailable: all lanes are swept or closed";
 const RENEW_RETRY_MS = 60_000;
 const AUDIT_RETRY_MS = 3_000;
 const RELAY_LOG_MS = 10 * 60_000;
@@ -81,7 +82,6 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
 
 async function open(config: Config, web: string | undefined, manifest: Manifest, manifestText: string) {
   const sign = config.publisherKey === undefined ? undefined : publisherSigner(config.publisherKey, manifest.publisher);
-  const warnings = sign ? [] : [NOT_RENEWED];
   const renewRetry = new Grace(0, RENEW_RETRY_MS);
   const renewedAt = new Map<string, number>();
   // Outpoints a session step or a renewal is spending: the keep and renew phases each pass over the other's.
@@ -96,7 +96,9 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   const world = await openWorld(manifest, { operator: new RestArkProvider(url), indexer: new RestIndexerProvider(url) });
   const modules = derivedModules(world).filter((entry) => entry.status !== "closed");
   const controlScripts = [...manifest.lanes.map((l) => l.script), ...(manifest.gear ? [manifest.gear.script] : [])];
-  const pools = new Set(modules.filter((m) => m.kind !== "wilds").map((m) => m.script));
+  const stockScripts = modules.filter((m) => m.kind === "wilds").map((m) => m.script);
+  const poolScripts = modules.filter((m) => m.kind !== "wilds").map((m) => m.script);
+  const pools = new Set(poolScripts);
   const offers = openOffers(config.db);
   const db = new DatabaseSync(config.db, { timeout: 5_000 });
   const boards = openBoards(db, world);
@@ -110,6 +112,10 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
 
   let audited = false, auditError = "not run yet", nextAudit = 0, complete = false, completeAt = 0, ready = false;
   let live: Live = UNCHECKED, strays = 0;
+  const warnings = () => [
+    ...(sign ? [] : [NOT_RENEWED]),
+    ...(manifest.lanes.every((lane) => live.closed.has(lane.id) || live.swept.has(lane.id)) ? [NO_SUMMONS] : []),
+  ];
   const nextCheck = runningCheck(world);
   let byOutpoint = new Map<string, Hero>();
   let bySerial = new Map<bigint, Hero>();
@@ -393,8 +399,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     if (!sign || renewals) return;
     const t = Date.now(), began = performance.now();
     for (const [id, at] of renewedAt) if (t - at >= RENEWED_SKIP * 1000) renewedAt.delete(id);
-    // A swept lane or Forge coin is listed as renewable but not as spendable, and this round still renews it.
-    const coins = [...await coinsAt(url, controlScripts, "renewable"), ...await coinsAt(url, modules.map((m) => m.script), true)];
+    const coins = [...await coinsAt(url, [...controlScripts, ...stockScripts], "renewable"), ...await coinsAt(url, poolScripts, true)];
     // No step is under way here, so what is held is a renewed coin, kept from the keeper until it is no longer listed.
     for (const at of held) if (!coins.some((c) => outpoint(c) === at)) held.delete(at);
     const read = performance.now();
@@ -440,7 +445,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     if (completeAt !== lastComplete) completeAt = Date.now();
   }
 
-  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings: () => warnings, live: () => live, manifestText }, boards, graves, items, bids);
+  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings, live: () => live, manifestText }, boards, graves, items, bids);
   if (web) {
     const files = serveStatic({ root: web });
     const dotSegment = /(?:^|[/\\])\./;

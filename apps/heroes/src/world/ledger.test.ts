@@ -84,12 +84,13 @@ function heroTx(serial: bigint, owner: Uint8Array, o: { script?: Uint8Array; val
 }
 
 /** Rows as an indexer reports each hero: at its serial's script, 330 sats, holding the serial. */
-function serveHeroes(t: TestContext, heroes: readonly { tx: Transaction; serial: bigint }[], missing: readonly string[] = []) {
-  t.mock.method(globalThis, "fetch", async (input: string) => {
+function serveHeroes(t: TestContext, heroes: readonly { tx: Transaction; serial: bigint; flags?: object }[], missing: readonly string[] = []) {
+  return t.mock.method(globalThis, "fetch", async (input: string) => {
     const id = new URL(input).pathname.split("/virtualTx/")[1];
     const h = heroes.find((x) => x.tx.id === id && !missing.includes(id));
     if (id !== undefined) return h ? Response.json({ txs: [base64.encode(h.tx.toPSBT())] }) : new Response("not found", { status: 404 });
-    return Response.json({ vtxos: heroes.map(({ tx, serial }) => row(tx.id, 0, { script: hex.encode(heroScript(serial)), assets: [{ assetId: heroId, amount: String(serial) }] })) });
+    return Response.json({ vtxos: heroes.map(({ tx, serial, flags }) =>
+      row(tx.id, 0, { script: hex.encode(heroScript(serial)), assets: [{ assetId: heroId, amount: String(serial) }], ...flags })) });
   });
 }
 
@@ -117,6 +118,24 @@ test("one hero that cannot be read leaves the others listed, and is reported wit
   assert.deepEqual(heroes.map((h) => h.serial), [mine.serial]);
   assert.deepEqual(heroes.skipped.map((s) => s.coin.txid), [other.tx.id]);
   assert.match(heroes.skipped[0]!.reason, /404/);
+});
+
+test("the renewable hero read includes owned swept coins and excludes spent or unrolled coins", async (t) => {
+  const owner = new Uint8Array(32).fill(7);
+  const active = heroTx(BASE + 12n, owner);
+  const swept = { ...heroTx(BASE + 13n, owner), flags: { isSwept: true } };
+  const others = [
+    { ...heroTx(BASE + 14n, owner), flags: { isSpent: true, isSwept: true } },
+    { ...heroTx(BASE + 15n, owner), flags: { isUnrolled: true, isSwept: true } },
+    { ...heroTx(BASE + 16n, new Uint8Array(32).fill(8)), flags: { isSwept: true } },
+  ];
+  const fetch = serveHeroes(t, [active, swept, ...others]);
+
+  assert.deepEqual((await heroesOf(heroWorld, owner)).map((h) => h.serial), [active.serial]);
+  assert.deepEqual((await heroesOf(heroWorld, owner, "renewable")).map((h) => h.serial), [active.serial, swept.serial]);
+  const queries = fetch.mock.calls.map(({ arguments: [input] }) => new URL(String(input))).filter(({ pathname }) => pathname.endsWith("/vtxos"));
+  assert.equal(queries[0]?.searchParams.get("spendableOnly"), "true");
+  assert.equal(queries[1]?.searchParams.get("renewableOnly"), "true");
 });
 
 test("a row whose txid, arkTxid or script is not lowercase hex is skipped, and its value reaches no request, message or skip", async (t) => {

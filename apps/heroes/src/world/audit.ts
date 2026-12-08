@@ -65,6 +65,7 @@ export interface Live {
   readonly closedForge: ReadonlySet<string>;
   /** Lanes whose control coin cannot be spent for now, because a submitted transaction spends it or the operator swept it: never closed, never a stray. */
   readonly busy: ClosedLanes;
+  readonly swept: ClosedLanes;
   /** Forge coins (`txid:vout`) in that state. */
   readonly busyForge: ReadonlySet<string>;
   readonly emptyModules: ReadonlySet<string>;
@@ -72,7 +73,7 @@ export interface Live {
 }
 
 /** What a page or a coordination server holds before its first live check: no lane or Forge coin closed or busy, and nothing seen. */
-export const UNCHECKED: Live = { closed: new Set(), closedForge: new Set(), busy: new Set(), busyForge: new Set(), emptyModules: new Set(), seen: [] };
+export const UNCHECKED: Live = { closed: new Set(), closedForge: new Set(), busy: new Set(), swept: new Set(), busyForge: new Set(), emptyModules: new Set(), seen: [] };
 
 /** Proves the publisher cannot mint heroes outside the lanes, nor gear outside the Forge: throws naming the first check that fails, else returns the closed lanes. */
 export async function audit(world: World): Promise<ClosedLanes> {
@@ -131,6 +132,7 @@ async function checkControl(world: World, hints: readonly string[], fallback: bo
     closed: new Set(lanes.filter(({ at }) => state(at[0]!) === "closed").map(({ id }) => id)),
     closedForge: new Set(forge.filter((c) => state(c) === "closed").map(outpoint)),
     busy: new Set(lanes.filter(({ at }) => state(at[0]!) === "busy").map(({ id }) => id)),
+    swept: new Set(lanes.filter(({ at }) => at[0]!.isSwept === true).map(({ id }) => id)),
     busyForge: new Set(forge.filter((c) => state(c) === "busy").map(outpoint)),
     emptyModules: new Set(open.filter((entry) => !stocked.has(entry.script)).map((entry) => entry.id)),
     seen: [...ctrl, ...forge].map(outpoint),

@@ -96,13 +96,6 @@ export async function renewWhileAway(wallet: Pick<Wallet, "getExecutorManager" |
   }
 }
 
-export function renewalLine(r: Renewal | undefined): string {
-  const off = "Your sats are renewed only while this page is open.";
-  if (!r) return "Renewal while you are away: …";
-  if (r.state === "on") return `Renewal while you are away: on, by ${r.host}. It can delay a renewal, not spend, and your exit stays yours.`;
-  return r.state === "off" ? `Renewal while you are away: off. ${off}` : `Renewal while you are away: unavailable. ${r.reason}. ${off}`;
-}
-
 export const destinationOf = async (worldId: Uint8Array, p: Player): Promise<Destination> =>
   ({ key: p.key, program: p.program, card: await signCard(worldId, p.program, p.sign) });
 

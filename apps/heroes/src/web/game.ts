@@ -46,7 +46,7 @@ export const POLL_MS = 3_000;
 const STALE_OFFER = "This payment is too close to expiring to summon with. Take your sats back, then pay again.";
 export const NO_LANE = "Every lane of this world is closed, so no hero can be summoned. Your heroes play on.";
 export const NO_BREED = "Every lane of this world is closed, so no egg can be bred. Your heroes play on.";
-export const LANE_BUSY = "No lane of this world can take a payment just now. Try again shortly.";
+export const LANE_BUSY = "New heroes are temporarily unavailable. This page will check again automatically.";
 const MAX_TRIES = 4;
 const BEACON_DELAY = 2;
 const RETRY_MS = 30_000, RETRY_MAX_MS = 600_000;
@@ -73,8 +73,9 @@ export class Game {
   private readonly sessionProblems = new Map<bigint, string>();
   private readonly renewals = new Map<bigint, { problem: string; failures: number; next: number }>();
   private batch = renewInBatch;
-  private readHeroes = () => heroesOf(this.world, this.player.key);
+  private readHeroes = () => heroesOf(this.world, this.player.key, this.unaudited ? "spendable" : "renewable");
   private read: readonly Hero[] = [];
+  private renewable: readonly Hero[] = [];
   private kept = new Set<bigint>();
   private readonly grace = new Grace();
   private readonly registration: OfferRegistration;
@@ -195,19 +196,21 @@ export class Game {
     const url = this.world.manifest.operator;
     const offerScript = hex.encode(this.world.offer(this.player.key, this.player.program).pkScript);
     try {
-      const [heroes, listed, balance] = await Promise.all([
+      const [renewable, listed, balance] = await Promise.all([
         this.readHeroes(),
         coinsAt(url, [offerScript]),
         this.player.wallet.getBalance(),
         this.check(),
       ]);
+      this.renewable = renewable.sort(bySerial);
+      const heroes = this.renewable.filter((h) => !h.coin.isSwept);
+      this.read = heroes;
       // The indexer can list neither a spent hero coin nor the coin it moved to for a moment: a hero one read lacks is shown for that read, and nothing acts on it.
-      this.read = heroes.sort(bySerial);
-      const kept = this.snap.heroes.filter((h) => !this.kept.has(h.serial) && !heroes.some((x) => x.serial === h.serial));
+      const kept = this.snap.heroes.filter((h) => !this.kept.has(h.serial) && !this.renewable.some((x) => x.serial === h.serial));
       this.kept = new Set(kept.map((h) => h.serial));
       for (const s of this.hatchProblems.keys()) if (!heroes.some((h) => h.serial === s && isEgg(h))) this.hatchProblems.delete(s);
       for (const s of this.renewals.keys()) {
-        if (!heroes.some((h) => h.serial === s && dueForRenewal(this.world, h.coin, nowSeconds()))) this.renewals.delete(s);
+        if (!this.renewable.some((h) => h.serial === s && dueForRenewal(this.world, h.coin, nowSeconds()))) this.renewals.delete(s);
       }
       this.set({
         heroes: [...heroes, ...kept].sort(bySerial), offers: listed.filter((c) => !c.isSpent), balance: balance.available, recoverable: balance.recoverable,
@@ -316,7 +319,7 @@ export class Game {
     }
     if (await this.keepSessions(coordinated)) moved = true;
     this.set({ problems: this.problems() });
-    for (const h of this.read) {
+    for (const h of this.renewable) {
       const at = outpoint(h.coin);
       if (h.state.mode === Mode.SESSION || this.renewing.has(at) || Date.now() < (this.renewals.get(h.serial)?.next ?? 0)
         || !dueForRenewal(this.world, h.coin, nowSeconds())) continue;
@@ -335,7 +338,7 @@ export class Game {
     } catch (e) {
       const failures = (this.renewals.get(h.serial)?.failures ?? 0) + 1;
       const next = Date.now() + Math.min(RETRY_MS * 2 ** (failures - 1), RETRY_MAX_MS);
-      this.renewals.set(h.serial, { problem: plain("Could not renew", e), failures, next });
+      this.renewals.set(h.serial, { problem: plain("Could not get this hero ready", e), failures, next });
     }
     this.set({ problems: this.problems() });
   }

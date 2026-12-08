@@ -72,7 +72,7 @@ function HeroPortrait({ serial, reading, side, onRetry }: {
   const genome = hero && !isEgg(hero) ? hero.sheet.genome as Uint8Array : undefined;
   const heading = serial === undefined ? "Second hero" : `${hero && !genome ? "Egg" : "Hero"} ${serialLabel(serial)}`;
   const tier = genome && tierName(rarity(genome).tier);
-  const status = record?.fate ? FATE[record.fate] : hero?.coin.isSwept ? "Awaiting renewal" : undefined;
+  const status = record?.fate ? FATE[record.fate] : hero?.coin.isSwept ? "Unavailable for play" : undefined;
 
   return (
     <article className="compare-hero" data-side={side}>

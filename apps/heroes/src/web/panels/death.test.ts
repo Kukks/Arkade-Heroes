@@ -80,15 +80,15 @@ test("a death match declaring an item its hero no longer holds is refused in a s
   assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, idleHero(1), { ...TERMS, item: 3 }, NOW), ITEM_GONE);
 });
 
-test("a hero that must renew first is told when its renewal opens, as poster, acceptor or challenger; once open, only to renew", async () => {
+test("an unavailable hero gets the earliest retry time when known, and an unavailable challenger points to another challenge", async () => {
   const a = idleHero(1), b = idleHero(2), o = await order(1, a);
   const early = { expiresAt: Number(NOW) + 50_000 }, open = { expiresAt: Number(NOW) + dm.renewWindow - 1 };
-  const opens = `${RENEW_FIRST} Its renewal opens at ${when(NOW + 50_000n - BigInt(dm.renewWindow))}.`;
+  const opens = `${RENEW_FIRST} Try again after ${when(NOW + 50_000n - BigInt(dm.renewWindow))}.`;
   assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, withCoin(a, early), TERMS, NOW), opens);
   assert.equal(await deathPostRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, withCoin(a, open), TERMS, NOW), RENEW_FIRST);
   assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, withCoin(b, early), NOW), opens);
   assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, a, withCoin(b, open), NOW), RENEW_FIRST);
-  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, withCoin(a, early), b, NOW), "The challenger's hero must be renewed before it can enter a death match.");
+  assert.equal(await deathEntryRefusal(world, orderEntry(world, world.deathMatch.pkScript.slice(2))!, o, withCoin(a, early), b, NOW), "The challenger's hero is temporarily unavailable. Try another challenge.");
 });
 
 test("the danger sheet's numbers come from the code: V − S is the floor the kernel keeps, and the share is the absorb chance of engine and contract", async () => {

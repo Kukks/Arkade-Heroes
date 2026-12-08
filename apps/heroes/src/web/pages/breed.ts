@@ -86,7 +86,7 @@ export function breedRefusal(world: World, p: Pair, fee: bigint, now: number, na
     const n = name(h.serial);
     if (h.state.mode === Mode.EGG) return `${n} has not hatched yet.`;
     if (h.state.mode !== Mode.IDLE) return `${n} is in a session.`;
-    if (dueForRenewal(world, h.coin, now)) return `${n} is due for renewal. ${h === p.sire && p.stud ? "It breeds again once its owner renews it." : "Renew this hero first."}`;
+    if (dueForRenewal(world, h.coin, now)) return `${n} is temporarily unavailable for breeding.`;
     if ((h.state.breedsLeft as bigint) < 1n) return `${n} has no breeds left.`;
     if ((h.state.fertileAt as bigint) > BigInt(now)) return `${n} is resting until ${when(h.state.fertileAt as bigint)}.`;
   }
@@ -98,7 +98,7 @@ export function breedRefusal(world: World, p: Pair, fee: bigint, now: number, na
 
 export function laneRefusal(world: World, lane: Coin, now: number): string | null {
   if (held(lane, world.assets.seq) < 1n) return "The lane has minted its last hero, so it takes no more eggs.";
-  return laneNearFloor(lane, now) ? "The lane takes no egg until it is renewed. Try again in a few minutes." : null;
+  return laneNearFloor(lane, now) ? "Breeding is temporarily unavailable. Try again in a few minutes." : null;
 }
 
 /** The builder's own refusal, so a rule the page does not know yet still stops the sheet; `breed` never reads the signature. */
@@ -107,7 +107,7 @@ export function builderRefusal(world: World, p: Pair, lane: Coin, terms: Omit<Br
     breed(world, p.dam, p.sire, lane, { ...terms, sig: new Uint8Array(64) });
     return null;
   } catch (e) {
-    return e instanceof Error && /renew/i.test(e.message) ? "A parent is due for renewal. Renew that hero first." : `${plain("This pair cannot breed now", e)}.`;
+    return e instanceof Error && /renew/i.test(e.message) ? "One of the parents is temporarily unavailable for breeding." : `${plain("This pair cannot breed now", e)}.`;
   }
 }
 

@@ -24,7 +24,7 @@ import { encodeListing } from "../world/listings.ts";
 import { serializeManifest } from "../world/manifest.ts";
 import { connect, openWorld, programsOf, type Deps, type World } from "../world/world.ts";
 import { bindKey, signBind } from "../../test/bind-signature.ts";
-import { READS_PER_ROUND } from "./renewals.ts";
+import { LANE_WINDOW, READS_PER_ROUND } from "./renewals.ts";
 import { start } from "./server.ts";
 
 const realFetch = globalThis.fetch;
@@ -1064,6 +1064,37 @@ test("the renewal round takes a lane coin the listing shows swept, which a spend
   for (const c of f.lanes) delete c.expiresAt;
   const renewed = () => f.logs.filter((l) => l.step === "renew" && typeof l.coin === "string").map((l) => l.coin);
   await until("a renewal of each lane", () => f.lanes.every((l) => renewed().includes(outpointOf(l))));
+  await f.stop();
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("the server warns while every summon lane is swept or closed and attempts swept lane and stock renewal when each window opens", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T01:18:25Z") });
+  const f = await operator(t);
+  const [swept, closed] = f.lanes as [Vtxo, Vtxo];
+  const now = nowSeconds();
+  const { stockWindow, trophy } = f.manifest.wilds;
+  const expiresAt = String(now + LANE_WINDOW + 1);
+  Object.assign(swept, { isSwept: true, expiresAt });
+  closed.isUnrolled = true;
+  const stock = f.add(paying(f.world.wilds.pkScript, 11_220n, 40), {
+    assets: [{ assetId: trophy, amount: "100" }], isSwept: true, expiresAt,
+  });
+  f.add(paying(f.world.duel.pkScript, CARRIER, 41), { isSwept: true, expiresAt: String(now - 1) });
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  await ticks(f, 2);
+  const ready = await f.call("/api/ready");
+  assert.deepEqual([ready.status, ready.body], [200, { ready: true, warnings: ["summoning unavailable: all lanes are swept or closed"] }]);
+  assert.deepEqual(renewed(f), []);
+  t.mock.timers.tick(1_000);
+  await until("swept lane renewal intent", () => f.intents.length === 1);
+  assert.deepEqual(renewed(f), [outpointOf(swept)]);
+  swept.isSwept = false;
+  await until("the summon warning clears when a lane reopens", async () => (await f.call("/api/ready")).body.warnings === undefined);
+  t.mock.timers.tick((LANE_WINDOW - stockWindow) * 1_000);
+  await until("swept stock renewal intent", () => f.intents.length === 2);
+  assert.deepEqual(renewed(f), [outpointOf(swept), outpointOf(stock)]);
   await f.stop();
   assert.deepEqual(f.unexpected, []);
 });
