@@ -3,7 +3,7 @@ import { block, levelOf } from "../../engine/fight.ts";
 import { ELEMENTS, elementOf } from "../../engine/genome.ts";
 import { rarity } from "../../engine/traits.ts";
 import { fateOf, type Fate } from "../../world/graves.ts";
-import { heroBySerial } from "../../world/heroes.ts";
+import { publicHeroBySerial } from "../../world/heroes.ts";
 import { BASE } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import type { World } from "../../world/world.ts";
@@ -72,6 +72,7 @@ function HeroPortrait({ serial, reading, side, onRetry }: {
   const genome = hero && !isEgg(hero) ? hero.sheet.genome as Uint8Array : undefined;
   const heading = serial === undefined ? "Second hero" : `${hero && !genome ? "Egg" : "Hero"} ${serialLabel(serial)}`;
   const tier = genome && tierName(rarity(genome).tier);
+  const status = record?.fate ? FATE[record.fate] : hero?.coin.isSwept ? "Awaiting renewal" : undefined;
 
   return (
     <article className="compare-hero" data-side={side}>
@@ -85,7 +86,7 @@ function HeroPortrait({ serial, reading, side, onRetry }: {
             <p>
               {tier && <span className="compare-tier" style={{ color: `var(--r-${tier.toLowerCase()})` }}>{tier}</span>}
               {genome && <> {ELEMENTS[elementOf(genome)]}</>}
-              {record?.fate && <> · {FATE[record.fate]}</>}
+              {status && <>{genome && " · "}{status}</>}
             </p>
             <dl>
               {genome && <div><dt>Level</dt><dd>{levelOf(hero.state.xp as bigint)}</dd></div>}
@@ -223,7 +224,7 @@ export function CompareHeroes({ world, serial, opponent, heroes }: {
 }) {
   const readHero = useCallback<ReadHero>(async (id) => {
     if (id < BASE || id >= (1n << 63n)) return undefined;
-    const hero = await heroBySerial(world, id);
+    const hero = await publicHeroBySerial(world, id);
     if (hero) return { hero };
     const fate = await fateOf(world, id);
     if (fate) return { hero: fate.last, fate: fate.kind };

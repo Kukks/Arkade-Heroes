@@ -58,7 +58,12 @@ export function GraveView({ world, serial, program }: { world: World; serial: bi
     );
   }
 
-  const { fate } = read, { last } = fate, gone = isDead(fate);
+  return <GraveRecord fate={read.fate} serial={serial} program={program} />;
+}
+
+export function GraveRecord({ fate, serial, program }: { fate: Fate; serial: bigint; program?: Uint8Array | undefined }) {
+  const { last } = fate, gone = isDead(fate);
+  const label = serialLabel(serial);
   const generation = Number(last.sheet.generation);
   return (
     <div className="grave-page" data-testid="grave">

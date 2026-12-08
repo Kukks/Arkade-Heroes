@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fateOf, type Fate } from "../../world/graves.ts";
-import { heroBySerial } from "../../world/heroes.ts";
+import { publicHeroBySerial } from "../../world/heroes.ts";
 import type { Hero } from "../../world/ledger.ts";
 import type { World } from "../../world/world.ts";
 import { isEgg, type Game } from "../game.ts";
@@ -18,6 +18,7 @@ export interface FamilyMember {
   sire: bigint;
   genome: Uint8Array | null;
   fate?: Fate["kind"];
+  awaitingRenewal?: boolean;
 }
 
 type ReadMember = (serial: bigint) => Promise<FamilyMember | undefined>;
@@ -79,7 +80,7 @@ function useFamily(serial: bigint, readMember: ReadMember, attempt: number): Rea
 
 function MemberNode({ serial, label, reading, href }: { serial: bigint; label: string; reading: Reading | undefined; href?: string }) {
   const member = reading && "member" in reading ? reading.member : undefined;
-  const state = member?.fate ? FATE[member.fate] : member?.genome === null ? "Egg" : undefined;
+  const state = member?.fate ? FATE[member.fate] : member?.awaitingRenewal ? "Awaiting renewal" : member?.genome === null ? "Egg" : undefined;
   const body = (
     <>
       <span className="family-portrait" aria-hidden="true">
@@ -191,6 +192,7 @@ function fromHero(hero: Hero, fate?: Fate["kind"]): FamilyMember {
     sire: hero.sheet.sire as bigint,
     genome: isEgg(hero) ? null : hero.sheet.genome as Uint8Array,
     ...(fate && { fate }),
+    ...(hero.coin.isSwept && { awaitingRenewal: true }),
   };
 }
 
@@ -208,8 +210,8 @@ export function PublicFamilyTree({ world, serial, origin, game, heroes = [] }: {
   heroes?: readonly Hero[];
 }) {
   const readMember = useCallback<ReadMember>(async (id) => {
-    const live = game?.snapshot.heroes.find((hero) => hero.serial === id) ?? await heroBySerial(world, id);
-    if (live) return fromHero(live);
+    const hero = game?.snapshot.heroes.find((hero) => hero.serial === id) ?? await publicHeroBySerial(world, id);
+    if (hero) return fromHero(hero);
     const fate = await fateOf(world, id);
     return fate && fromHero(fate.last, fate.kind);
   }, [game, world]);
