@@ -13,6 +13,7 @@ export const server = true;
 
 const heading = (name: string) => (p: Page) => p.getByRole("heading", { name, exact: true });
 const grave = (p: Page) => p.getByTestId("grave").getByText("The ledger shows no death or retirement for this hero, so it has no headstone.");
+const noRecord = (p: Page) => p.getByText("This hero’s record is currently unavailable.");
 
 const act: Act = async (kit) => {
   const a = await kit.player("A");
@@ -86,7 +87,7 @@ const act: Act = async (kit) => {
     ["/forge", "forge", "Play", heading("Forge")],
     [`/grave/${none}`, "grave", "Play", grave],
     [`/hero/${serial}`, "hero-hunting", "Roster", heading(`Hero ${label(serial)}`)],
-    [`/hero/${none}`, "hero-no-coin", "Roster", grave],
+    [`/hero/${none}`, "hero-no-coin", "Roster", noRecord],
     [fight, `fight-${MAX_ROUNDS}-rounds`, "Play", heading("Fight replay")],
     ["/gallery", "gallery", "Roster", heading("Hero gallery")],
   ];
@@ -100,7 +101,7 @@ const act: Act = async (kit) => {
       await text(page, "A hero can be given once its session ends.");
       const heroPlay = page.getByRole("navigation", { name: "Hero sections" }).getByRole("link", { name: "Play", exact: true });
       await heroPlay.click();
-      assert.equal(await heroPlay.getAttribute("aria-current"), "page");
+      await page.getByRole("navigation", { name: "Hero sections" }).locator('a[aria-current="page"]').filter({ hasText: /^Play$/ }).waitFor(SHORT);
     }
     await kit.shot(page, name);
   }
