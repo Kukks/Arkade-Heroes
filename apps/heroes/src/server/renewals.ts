@@ -10,7 +10,7 @@ import type { Signer } from "../world/tx.ts";
 import { renewStock, stockTrophy } from "../world/wilds.ts";
 import { derivedModules, type Derived, type ModuleKind, type World } from "../world/world.ts";
 
-/** MintLane.renew's `requireRenewal()` opens at the language's default window. */
+/** MintLane.renew and Forge.renew use the language's default window. */
 export const LANE_WINDOW = 86_400;
 /** How long the server skips a coin of a batch it made, in seconds. */
 export const RENEWED_SKIP = 3_600;
@@ -34,12 +34,10 @@ const RENEWS: Readonly<Record<ModuleKind, readonly [ModuleRenewal, string]>> = {
 
 /** Due at `now`, in renewal order: lanes and Forge coins with their control unit, stock with TROPHY, the world's `own` coins, then OTHERS_PER_ROUND others, each soonest to expire first; a long-lived coin of a batch in `renewed` waits. */
 export function dueRenewals(world: World, coins: readonly Coin[], now: number, renewed: ReadonlySet<string> = new Set(), own: (c: Coin) => boolean = () => false): Due[] {
-  const { lanes, gear, renewWindow } = world.manifest;
-  // Healthy controls wait for the world's window. Swept controls use the earliest time their covenants allow.
-  const lane = Math.min(LANE_WINDOW, renewWindow);
+  const { lanes, gear } = world.manifest;
   const windows = new Map<string, { target: Target; window: number }>();
-  for (const l of lanes) windows.set(l.script, { target: { kind: "lane" }, window: lane });
-  if (gear) windows.set(gear.script, { target: { kind: "forge" }, window: lane });
+  for (const l of lanes) windows.set(l.script, { target: { kind: "lane" }, window: LANE_WINDOW });
+  if (gear) windows.set(gear.script, { target: { kind: "forge" }, window: LANE_WINDOW });
   for (const entry of derivedModules(world)) {
     if (entry.status === "closed") continue;
     const [kind, field] = RENEWS[entry.kind];
@@ -53,16 +51,15 @@ export function dueRenewals(world: World, coins: readonly Coin[], now: number, r
   const due = coins.flatMap((coin): Due[] => {
     const w = windows.get(coin.script);
     if (!w || coin.isSpent || coin.isUnrolled) return [];
-    if (w.target.kind === "lane" && held(coin, world.assets.heroCtrl) !== 1n) return [];
-    if (w.target.kind === "forge" && held(coin, gear!.ctrl) !== 1n) return [];
+    const { target, window } = w;
+    if (target.kind === "lane" && held(coin, world.assets.heroCtrl) !== 1n) return [];
+    if (target.kind === "forge" && held(coin, gear!.ctrl) !== 1n) return [];
     if (coin.isSwept) {
-      const { target } = w;
-      const control = target.kind === "lane" || target.kind === "forge";
-      if (!control && (target.kind !== "stock" || held(coin, stockTrophy(target.entry)) === 0n)) return [];
-      const window = control ? LANE_WINDOW : w.window;
+      if (target.kind === "stock" && held(coin, stockTrophy(target.entry)) === 0n) return [];
+      if ((target.kind === "pool" || target.kind === "deathMatch") && coin.assets.length !== 0) return [];
       return coin.expiresAt === undefined || coin.expiresAt - now <= window ? [{ ...target, coin }] : [];
     }
-    if (!dueForRenewal({ manifest: { renewWindow: w.window } }, coin, now)) return [];
+    if (!dueForRenewal({ manifest: { renewWindow: window } }, coin, now)) return [];
     const lasts = coin.expiresAt !== undefined && coin.expiresAt - now > RENEWED_SKIP + SKIP_MARGIN;
     return lasts && coin.commitmentTxids.some((id) => renewed.has(id)) ? [] : [{ ...w.target, coin }];
   }).toSorted((a, b) => rank(a) - rank(b) || (a.coin.expiresAt ?? 0) - (b.coin.expiresAt ?? 0));

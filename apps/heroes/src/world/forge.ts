@@ -136,17 +136,20 @@ export function leafKeys(ours: Transaction, i: number): { script: Uint8Array; ke
 }
 
 /** Throws unless input `i` of `ours`, carrying the signatures the answer gives it, is signed by every key its leaf names. */
-function assertSignedOnLeaf(theirs: Transaction, ours: Transaction, i: number, what: string): void {
+export function signedOnLeaf(theirs: Transaction, ours: Transaction, i: number, what: string): Transaction {
   const { script, keys } = leafKeys(ours, i);
-  const sigs = theirs.getInput(i).tapScriptSig;
+  const hash = tapLeafHash(script);
+  const sigs = theirs.getInput(i).tapScriptSig?.filter(([key]) =>
+    hex.encode(key.leafHash) === hex.encode(hash) && keys.includes(hex.encode(key.pubKey)));
   if (!sigs?.length) throw new Error(`${what} carries no signature, and its leaf names ${keys.length}`);
   const carried = ours.clone();
   carried.updateInput(i, { tapScriptSig: sigs }, true);
   try {
-    verifyTapscriptSignatures(carried, i, keys, undefined, undefined, tapLeafHash(script));
+    verifyTapscriptSignatures(carried, i, keys, undefined, undefined, hash);
   } catch (e) {
     throw new Error(`${what} lacks a signature its leaf names: ${e instanceof Error ? e.message : String(e)}`);
   }
+  return carried;
 }
 
 export interface Signed {
@@ -170,11 +173,11 @@ export async function signForge(world: World, f: Forging, identity: Pick<Identit
   assertSubmittedArkTxid(res, signed, "operator");
   if (res.finalArkTx === undefined) throw new Error("the operator's answer carries no final transaction");
   const final = Transaction.fromPSBT(base64.decode(res.finalArkTx));
-  for (let i = 0; i < arkTx.inputsLength; i++) assertSignedOnLeaf(final, arkTx, i, `the operator's final transaction: input ${i}`);
+  for (let i = 0; i < arkTx.inputsLength; i++) signedOnLeaf(final, arkTx, i, `the operator's final transaction: input ${i}`);
   const matched = matchServerCheckpoints([...res.signedCheckpointTxs], [...checkpoints], "the operator's answer");
   const mine = new Set(buyer.map((i) => checkpoints[i]!.id));
   matched.forEach(({ server, local }, i) => {
-    if (!mine.has(local.id)) assertSignedOnLeaf(server, local, 0, `the operator's checkpoint ${i}`);
+    if (!mine.has(local.id)) signedOnLeaf(server, local, 0, `the operator's checkpoint ${i}`);
   });
   const out = await Promise.all(matched.map(async ({ server, local }, i) =>
     (mine.has(local.id) ? b64(await identity.sign(server, [0])) : res.signedCheckpointTxs[i]!)));

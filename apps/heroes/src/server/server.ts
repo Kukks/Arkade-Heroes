@@ -22,6 +22,7 @@ import { renewInBatch, spend } from "../world/tx.ts";
 import { derivedModules, openWorld } from "../world/world.ts";
 import { api } from "./api.ts";
 import { openBoards } from "./boards.ts";
+import { openForgeFinishes } from "./forge-finishes.ts";
 import { openGraves } from "./graves.ts";
 import { openItems } from "./items.ts";
 import { openBids, openOffers } from "./offers.ts";
@@ -101,6 +102,8 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   const pools = new Set(poolScripts);
   const offers = openOffers(config.db);
   const db = new DatabaseSync(config.db, { timeout: 5_000 });
+  const forgeFinishes = openForgeFinishes(db, world);
+  let finishingForges: Promise<void> | undefined;
   const boards = openBoards(db, world);
   const graves = openGraves(db);
   const items = openItems(db);
@@ -170,7 +173,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
         }
         const r = byScript.get(offer.script)!;
         const lane = await laneCoin(world, l.id).catch(() => undefined);
-        if (!lane) break;
+        if (!lane || held.has(outpoint(lane))) break;
         if (laneNearFloor(lane, now)) {
           skip(lane, { lane: l.id, laneCoin: outpoint(lane), skipped: "lane too near expiry" });
           break;
@@ -399,11 +402,18 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     if (!sign || renewals) return;
     const t = Date.now(), began = performance.now();
     for (const [id, at] of renewedAt) if (t - at >= RENEWED_SKIP * 1000) renewedAt.delete(id);
-    const coins = [...await coinsAt(url, [...controlScripts, ...stockScripts], "renewable"), ...await coinsAt(url, poolScripts, true)];
-    // No step is under way here, so what is held is a renewed coin, kept from the keeper until it is no longer listed.
-    for (const at of held) if (!coins.some((c) => outpoint(c) === at)) held.delete(at);
+    const groups = [["controls", controlScripts], ["stock", stockScripts], ["pools", poolScripts]] as const;
+    const lists = await Promise.allSettled(groups.map(([, scripts]) => coinsAt(url, scripts, "renewable")));
+    const coins = lists.flatMap((list, i) => {
+      if (list.status === "fulfilled") return list.value;
+      log({ step: "renew", read: groups[i]![0], error: msg(list.reason) });
+      return [];
+    });
+    const full = lists.every((list) => list.status === "fulfilled");
+    // Missing reads cannot tell us a renewed input has left the index or invalidate cached pool provenance.
+    if (full) for (const at of held) if (!coins.some((c) => outpoint(c) === at)) held.delete(at);
     const read = performance.now();
-    const { reads, unread } = await own.learn(coins, Math.floor(t / 1000));
+    const { reads, unread } = full ? await own.learn(coins, Math.floor(t / 1000)) : { reads: 0, unread: 0 };
     const readsMs = Math.round(performance.now() - read);
     // A coin waiting out a refusal is dropped before the cap, so it holds no place in the round.
     const open = new Set(renewRetry.due(coins.map(outpoint)));
@@ -424,6 +434,11 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
 
   async function tick() {
     const lastComplete = completeAt;
+    if (manifest.gear && !finishingForges && !stopping) {
+      finishingForges = phase("forge finish", async () => {
+        for (const f of await forgeFinishes.finish()) log({ step: "forge finish", ...f });
+      }).finally(() => { finishingForges = undefined; });
+    }
     await phase("finish", async () => {
       const { scripts, checked } = items.pendingRead();
       for (const f of await finishPending(world, grace, scripts, checked)) log({ step: "finish", ...f });
@@ -445,7 +460,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     if (completeAt !== lastComplete) completeAt = Date.now();
   }
 
-  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings, live: () => live, manifestText }, boards, graves, items, bids);
+  const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings, live: () => live, manifestText }, boards, graves, items, bids, forgeFinishes);
   if (web) {
     const files = serveStatic({ root: web });
     const dotSegment = /(?:^|[/\\])\./;
@@ -472,7 +487,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     async stop(close: () => Promise<void>) {
       stopping = true;
       await stopLoop();
-      await renewals;
+      await Promise.all([renewals, finishingForges]);
       await close();
       offers.close();
       db.close();

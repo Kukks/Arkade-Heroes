@@ -107,7 +107,7 @@ async function operator(t: TestContext) {
   const add = (tx: Transaction, extra: Partial<Vtxo> = {}): Vtxo => {
     txs.set(tx.id, base64.encode(tx.toPSBT()));
     const out = tx.getOutput(0);
-    const c: Vtxo = { outpoint: { txid: tx.id, vout: 0 }, amount: String(out.amount), script: hex.encode(out.script!), expiresAt: String(nowSeconds() + 86_400), ...extra };
+    const c: Vtxo = { outpoint: { txid: tx.id, vout: 0 }, amount: String(out.amount), script: hex.encode(out.script!), expiresAt: String(nowSeconds() + 90_000), ...extra };
     coins.push(c);
     return c;
   };
@@ -719,6 +719,35 @@ function gate() {
   return { closed, open: () => open() };
 }
 
+test("a lane renewal defers its funded summon while another lane continues to summon", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const intent = gate();
+  t.after(() => intent.open());
+  const f = await operator(t);
+  const [renewing, other] = f.lanes as [Vtxo, Vtxo];
+  renewing.expiresAt = String(nowSeconds() + LANE_WINDOW - 1);
+  f.before.set("intent", () => intent.closed);
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  await until("the lane renewal in flight", () => f.intents.length === 1);
+  const offer = async (id: number) => {
+    const owner = await f.destination(62 + id);
+    const coin = f.add(paying(owner.script, f.manifest.lanes[id]!.price + CARRIER, 80 + id));
+    assert.equal((await f.call("/api/offers", { destination: owner.text, lane: String(id) })).status, 200);
+    return coin;
+  };
+  const waiting = await offer(0), ready = await offer(1);
+  await ticks(f, 2);
+  t.mock.timers.tick(GRACE_MS);
+  await until("the other lane's summon", () => f.submitted.length > 0);
+  assert.deepEqual(f.submitted.map((s) => s.spent), [[outpointOf(other), outpointOf(ready)]]);
+  intent.open();
+  await until("the deferred summon on the first lane", () => f.submitted.length === 2);
+  assert.deepEqual(f.submitted[1]!.spent, [outpointOf(renewing), outpointOf(waiting)]);
+  await f.stop();
+  assert.deepEqual(f.unexpected, []);
+});
+
 /** A duel's pair due for its reveal, and two pool coins in the pool window that could each lead it: the renewal and the keeper both take the longer-lived, the world's own, first. */
 function revealing(f: Awaited<ReturnType<typeof operator>>) {
   f.relay.body = DRAND;
@@ -849,7 +878,7 @@ test("with 999 strangers' coins listed, a round starts no coin once it has made 
   assert.deepEqual(f.unexpected, []);
 });
 
-test("the renewal round passes over a pool coin within the life of a duel past its reveal and one created since the hero view it read, and renews one living past that life", async (t) => {
+test("the renewal round recovers a swept pool coin past an active duel's life and preserves the reserved and unseen coins", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: AT_ROUND });
   const f = await operator(t);
   const now = nowSeconds();
@@ -862,8 +891,8 @@ test("the renewal round passes over a pool coin within the life of a duel past i
   const heroes = records.map((r, slot) => ({ ...r, serial: [a, b][slot]!, slot })) as unknown as Pair;
   const life = now + 3_600 + f.manifest.renewWindow + 600;
   for (const c of f.session(records, revealed(heroes, new Uint8Array(96)), 41)) c.expiresAt = String(life);
-  const [within, past] = [life, life + 1].map((e, i) => f.add(paying(f.world.duel.pkScript, CARRIER, 42 + i), { expiresAt: String(e) })) as [Vtxo, Vtxo];
-  const fresh = f.add(paying(f.world.duel.pkScript, CARRIER, 44), { expiresAt: String(life + 2), createdAt: String(now) });
+  const [within, past] = [life, life + 1].map((e, i) => f.add(paying(f.world.duel.pkScript, CARRIER, 42 + i), { expiresAt: String(e), isSwept: true })) as [Vtxo, Vtxo];
+  const fresh = f.add(paying(f.world.duel.pkScript, CARRIER, 44), { expiresAt: String(life + 2), createdAt: String(now), isSwept: true });
   const wait = (what: string, check: () => boolean | Promise<boolean>) => until(what, check, Infinity);
   await f.start(20, "02".repeat(32));
   await wait("ready", async () => (await f.call("/api/ready")).status === 200);
@@ -1068,6 +1097,20 @@ test("the renewal round takes a lane coin the listing shows swept, which a spend
   assert.deepEqual(f.unexpected, []);
 });
 
+test("failed module reads leave due controls renewing", async (t) => {
+  const f = await operator(t);
+  await f.start(20, "02".repeat(32));
+  await f.ready();
+  f.fail.add("module pools");
+  const due = f.lanes[0]!;
+  due.expiresAt = String(nowSeconds() + LANE_WINDOW - 100);
+  await until("the lane renewal", () => renewed(f).includes(outpointOf(due)));
+  await f.stop();
+  assert.ok(f.logs.some((l) => l.step === "renew" && l.read === "pools" && l.error));
+  assert.deepEqual(renewed(f), [outpointOf(due)]);
+  assert.deepEqual(f.unexpected, []);
+});
+
 test("the server warns while every summon lane is swept or closed and attempts swept lane and stock renewal when each window opens", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T01:18:25Z") });
   const f = await operator(t);
@@ -1080,7 +1123,6 @@ test("the server warns while every summon lane is swept or closed and attempts s
   const stock = f.add(paying(f.world.wilds.pkScript, 11_220n, 40), {
     assets: [{ assetId: trophy, amount: "100" }], isSwept: true, expiresAt,
   });
-  f.add(paying(f.world.duel.pkScript, CARRIER, 41), { isSwept: true, expiresAt: String(now - 1) });
   await f.start(20, "02".repeat(32));
   await f.ready();
   await ticks(f, 2);
@@ -1090,7 +1132,7 @@ test("the server warns while every summon lane is swept or closed and attempts s
   t.mock.timers.tick(1_000);
   await until("swept lane renewal intent", () => f.intents.length === 1);
   assert.deepEqual(renewed(f), [outpointOf(swept)]);
-  swept.isSwept = false;
+  Object.assign(swept, { isSwept: false, expiresAt: String(now + LANE_WINDOW * 2) });
   await until("the summon warning clears when a lane reopens", async () => (await f.call("/api/ready")).body.warnings === undefined);
   t.mock.timers.tick((LANE_WINDOW - stockWindow) * 1_000);
   await until("swept stock renewal intent", () => f.intents.length === 2);

@@ -68,6 +68,7 @@ export interface Live {
   readonly swept: ClosedLanes;
   /** Forge coins (`txid:vout`) in that state. */
   readonly busyForge: ReadonlySet<string>;
+  /** Open modules whose scripts have no spendable coins. */
   readonly emptyModules: ReadonlySet<string>;
   readonly seen: readonly string[];
 }
@@ -127,7 +128,8 @@ async function checkControl(world: World, hints: readonly string[], fallback: bo
   check(lost === undefined, 4, `lane ${lost?.id}'s unit is in no unspent coin listed`);
   check(!gear || forge.length === FORGE_COINS, 7, `${forge.length} coins hold GEAR_CTRL, not ${FORGE_COINS}`);
   const open = [...world.modules.values()].filter((entry) => entry.status === "open");
-  const stocked = new Set((await coinsAt(url, open.map((entry) => entry.script), "renewable")).filter((c) => !c.isSpent).map((c) => c.script));
+  const stocked = new Set((await coinsAt(url, open.map((entry) => entry.script), "renewable"))
+    .filter((c) => !c.isSpent && !c.isSwept && !c.isUnrolled).map((c) => c.script));
   return {
     closed: new Set(lanes.filter(({ at }) => state(at[0]!) === "closed").map(({ id }) => id)),
     closedForge: new Set(forge.filter((c) => state(c) === "closed").map(outpoint)),

@@ -78,12 +78,15 @@ test("enterHunt refuses a hero whose coin ends before t plus the length, MAX_SES
 test("a stock coin the operator lists but will not spend is never taken for a hunt, however long it lives", () => {
   const world = { manifest: { renewWindow: 43_200 } } as unknown as World;
   const hero = { state: { sessionExpiry: 1_850_003_600n }, coin: { assets: [] } } as unknown as Pick<Hero, "state" | "coin">;
-  const stock = (vout: number, unspendable: boolean): Stock => ({
-    txid: "00".repeat(32), vout, value: 3_000, script: "", isSpent: false, isUnrolled: unspendable, arkTxId: "", expiresAt: 1_900_000_000 + vout, commitmentTxids: [],
+  const stock = (vout: number): Stock => ({
+    txid: "00".repeat(32), vout, value: 3_000, script: "", isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: 1_900_000_000 + vout, commitmentTxids: [],
     trophy: 24n, assets: [{ assetId: "t0", amount: "24" }],
   });
-  assert.equal(usableStock(world, [stock(0, false), stock(1, true)], hero, true, 3n)?.vout, 0);
-  assert.equal(usableStock(world, [stock(1, true)], hero, false, 0n), undefined);
+  const kept = stock(0);
+  const unrolled = { ...stock(1), isUnrolled: true };
+  const swept = { ...stock(2), isSwept: true };
+  assert.equal(usableStock(world, [kept, unrolled, swept], hero, true, 3n), kept);
+  assert.equal(usableStock(world, [unrolled, swept], hero, false, 0n), undefined);
 });
 
 test("a lost hunt takes no stock coin under the 330-sat carrier the stock keeps", () => {

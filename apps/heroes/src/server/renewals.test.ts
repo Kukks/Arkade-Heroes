@@ -41,7 +41,7 @@ test("the keeper finds the lane, stock and pool coins inside their own windows, 
   const lane = lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript);
   const batch = "cc".repeat(32);
   const coins = vouts([
-    control(world, at(lane, 43_199)), control(world, at(lane, 43_200)), at(stock, wilds.stockWindow - 1), at(stock, wilds.stockWindow),
+    control(world, at(lane, LANE_WINDOW - 1)), control(world, at(lane, LANE_WINDOW + 1)), at(stock, wilds.stockWindow - 1), at(stock, wilds.stockWindow),
     at(pool, duel.poolWindow - 1), at(pool, duel.poolWindow), control(world, at(lane, undefined)), control(world, at(lane, 0, true)), at("51", 0),
     { ...at(pool, duel.poolWindow - 2), commitmentTxids: [batch] },
   ]);
@@ -64,10 +64,10 @@ test("in a world whose window is longer than a day, a lane waits for its contrac
   assert.deepEqual(dueRenewals(world, vouts([control(world, at(lane, LANE_WINDOW - 1)), control(world, at(lane, LANE_WINDOW))]), now).map((d) => d.coin.vout), [0]);
 });
 
-test("swept controls take priority at the full contract window, and only swept Wilds stock with TROPHY can renew", async () => {
+test("the keeper recovers swept controls, trophy stock and playable pools without delaying them for its last batch", async () => {
   const world = await worldOf(43_200, undefined, true);
-  const { gear, lanes, wilds } = world.manifest;
-  const lane = lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript);
+  const { gear, lanes, wilds, duel, deathMatch } = world.manifest;
+  const lane = lanes[0]!.script, stock = hex.encode(world.wilds.pkScript), pool = hex.encode(world.duel.pkScript), match = hex.encode(world.deathMatch.pkScript);
   const batch = "cc".repeat(32);
   const swept = (coin: Coin) => ({ ...coin, isSwept: true, commitmentTxids: [batch] });
   const forge = { assetId: gear!.ctrl, amount: "1" };
@@ -81,11 +81,15 @@ test("swept controls take priority at the full contract window, and only swept W
     swept({ ...at(stock, wilds.stockWindow), assets: [trophy] }),
     swept({ ...at(stock, wilds.stockWindow + 1), assets: [trophy] }),
     swept(at(stock, 10)),
-    swept(at(pool, 10)),
+    swept(at(pool, duel.poolWindow)),
     swept(control(world, at(lane, 10, true))),
+    swept({ ...at(pool, 10), assets: [trophy] }),
+    swept(at(match, deathMatch.poolWindow + 1)),
+    swept(at(match, deathMatch.poolWindow - 1)),
+    { ...at(gear!.script, LANE_WINDOW - 2), assets: [forge] },
   ]);
   assert.deepEqual(dueRenewals(world, coins, now, new Set([batch])).map((d) => [d.kind, d.coin.vout]),
-    [["forge", 4], ["lane", 1], ["lane", 0], ["stock", 5]]);
+    [["forge", 4], ["lane", 1], ["lane", 0], ["forge", 13], ["stock", 5], ["deathMatch", 12], ["pool", 8]]);
 });
 
 test("each kind renews through its own contract's renew, whose script checks the publisher's key; the pool's is renewPool", async () => {
@@ -172,7 +176,7 @@ test("Forge coins holding their GEAR_CTRL unit renew in the lanes' first rank an
   const holding = (units: string) => (c: Coin): Coin => ({ ...c, assets: [{ assetId: gear.ctrl, amount: units }] });
   const forge = holding("1");
   const coins = vouts([
-    { ...at(stock, 9_000), assets: [{ assetId: world.manifest.wilds.trophy, amount: "5" }] }, forge(at(gear.script, 43_199)), forge(at(gear.script, 43_200)),
+    { ...at(stock, 9_000), assets: [{ assetId: world.manifest.wilds.trophy, amount: "5" }] }, forge(at(gear.script, LANE_WINDOW - 1)), forge(at(gear.script, LANE_WINDOW + 1)),
     at(gear.script, 0), control(world, at(lane, 20_000)), forge(at(gear.script, 10)), holding("2")(at(gear.script, 5)), at(pool, 100),
   ]);
   assert.deepEqual(dueRenewals(world, coins, now).map((d) => [d.kind, d.coin.vout]), [["forge", 5], ["lane", 4], ["forge", 1], ["stock", 0], ["pool", 7]]);

@@ -32,8 +32,24 @@ export function keepForge(world: Pick<World, "manifest">, s: Started): void {
 export const forgetForge = (world: Pick<World, "manifest">, arkTxid: string): void =>
   write(world, startedForges(world).filter((x) => x.arkTxid !== arkTxid));
 
+async function handoff(forge: Started): Promise<void> {
+  try {
+    const body = JSON.stringify(forge);
+    await fetch("/api/forge-finishes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      keepalive: body.length <= 64 * 1024,
+      signal: AbortSignal.timeout(2_000),
+    });
+  } catch {
+    // The local copy stays available to retry if the coordinator is down.
+  }
+}
+
 async function run(world: World): Promise<void> {
   for (const f of startedForges(world)) {
+    await handoff(f);
     try {
       await world.operator.finalizeTx(f.arkTxid, [...f.checkpoints]);
     } catch {

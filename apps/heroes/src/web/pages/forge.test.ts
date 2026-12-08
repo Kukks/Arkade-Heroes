@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
 import { SigHash } from "@scure/btc-signer";
@@ -8,7 +11,10 @@ import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { CSVMultisigTapscript, DefaultVtxo, Extension, SingleKey, Transaction, arkade, asset, type ExtendedVirtualCoin } from "@arkade-os/sdk";
 import { p2tr } from "../../world/address.ts";
 import type { Destination } from "../../world/card.ts";
-import { FORGE_COINS, MAX_BUYER_COINS, MAX_GROUPS, buildForge, forgeItem, forgeSpec, kindId, type Forging } from "../../world/forge.ts";
+import { FORGE_COINS, MAX_BUYER_COINS, MAX_GROUPS, buildForge, forgeItem, forgeSpec, kindId, signForge, type Forging } from "../../world/forge.ts";
+import { api } from "../../server/api.ts";
+import { openForgeFinishes } from "../../server/forge-finishes.ts";
+import type { Offers } from "../../server/offers.ts";
 import { CATALOG, planManifest } from "../../world/genesis.ts";
 import type { Coin } from "../../world/ledger.ts";
 import { openWorld, type Deps, type World } from "../../world/world.ts";
@@ -205,7 +211,15 @@ test("a forge the buyer has signed is kept, finished from a later refresh and th
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
   t.after(() => { delete (globalThis as { localStorage?: unknown }).localStorage; });
   let listing: unknown[] = [];
-  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ vtxos: listing })));
+  const handoffs: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/forge-finishes") {
+      assert.equal(init?.method, "POST");
+      handoffs.push(JSON.parse(String(init?.body)).arkTxid);
+      return new Response(null, { status: 404 });
+    }
+    return Response.json({ vtxos: listing });
+  });
   const w = await ready;
   const held = "aa".repeat(32), listed_ = "bb".repeat(32);
   const calls: string[] = [];
@@ -229,6 +243,7 @@ test("a forge the buyer has signed is kept, finished from a later refresh and th
   keepForge(world, { arkTxid: listed_, checkpoints: ["cp0"] });
   await finishForges(world);
   assert.deepEqual(startedForges(world), [], "a forge the ledger already lists the outputs of is dropped");
+  assert.deepEqual(handoffs, [held, held, listed_], "the page hands off its local copy while older servers still use direct finalization");
   assert.equal(startedForges({ manifest: { ...w.manifest, genesis: "cc".repeat(32) } }).length, 0, "each world keeps its own");
 });
 
@@ -287,6 +302,73 @@ const asking = (w: World, shown: readonly Uint8Array[]) => {
   const player = { sign: async (d: Uint8Array) => { asked.push(hex.encode(d)); return schnorr.sign(d, buyerPriv); } } as unknown as Player;
   return { asked, game: new Game(w, player, {} as Destination, Promise.resolve(false)), shown };
 };
+
+test("the Forge handoff requires buyer checkpoint signatures and retries from SQLite after a restart", async (t) => {
+  const w = await ready;
+  const f = forging(w);
+  const finals = { cps: [] as string[] };
+  const honest = answers(w, finals);
+  let published = [] as string[];
+  let canFinalize = false;
+  const world = { ...w, operator: {
+    submitTx: async (tx: string, cps: string[]) => {
+      const sent = await honest.submitTx(tx, cps);
+      published = [sent.finalArkTx, ...sent.signedCheckpointTxs];
+      return sent;
+    },
+    finalizeTx: async (id: string, cps: string[]) => {
+      assert.equal(id, signed.arkTxid);
+      if (!canFinalize) throw new Error("operator unavailable");
+      await honest.finalizeTx(id, cps);
+    },
+  } } as unknown as World;
+  const signed = await signForge(world, f, SingleKey.fromPrivateKey(buyerPriv));
+  const transactions = new Map(published.map((p) => [Transaction.fromPSBT(base64.decode(p)).id, p]));
+  t.mock.method(globalThis, "fetch", async (href: string | URL) => {
+    const url = new URL(href);
+    if (url.pathname === "/v1/indexer/vtxos") {
+      if (url.searchParams.get("pendingOnly") !== "true") return Response.json({ vtxos: [] });
+      assert.equal(url.searchParams.get("assetIds"), gearCtrl);
+      return Response.json({ vtxos: [{ outpoint: { txid: f.forge.txid, vout: f.forge.vout }, script: f.forge.script, arkTxid: signed.arkTxid }] });
+    }
+    const p = transactions.get(url.pathname.split("/").at(-1)!);
+    assert.ok(p, url.pathname);
+    return Response.json({ txs: [p] });
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "heroes-forge-finish-"));
+  const file = join(dir, "pending.sqlite");
+  let db = new DatabaseSync(file);
+  t.after(() => { db.close(); rmSync(file); rmdirSync(dir); });
+  let at = 0;
+  let keeper = openForgeFinishes(db, world, () => at);
+  const app = api(world, {} as Offers, { blockers: () => [], heroes: () => new Map(), stale: () => false }, undefined, undefined, undefined, undefined, keeper);
+  const post = (body: { arkTxid: string; checkpoints: readonly string[] }) => app.request("/api/forge-finishes", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  assert.equal((await post({ arkTxid: signed.arkTxid, checkpoints: published.slice(1) })).status, 400, "operator PSBTs alone lack buyer signatures");
+  assert.equal((await post({ ...signed, arkTxid: "65".repeat(32), checkpoints: signed.checkpoints })).status, 400, "unknown fields are rejected");
+  assert.equal((await post({ arkTxid: "65".repeat(32), checkpoints: signed.checkpoints })).status, 409);
+
+  const handoff = { arkTxid: signed.arkTxid, checkpoints: signed.checkpoints };
+  assert.equal((await post(handoff)).status, 202);
+  assert.equal((await post(handoff)).status, 202, "retry is idempotent");
+  assert.deepEqual(await keeper.finish(), [], "the submitting page may finish first");
+  at = 3_000;
+  const failed = await keeper.finish();
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0]?.ok, false);
+
+  db.close();
+  db = new DatabaseSync(file);
+  keeper = openForgeFinishes(db, world, () => at);
+  canFinalize = true;
+  assert.deepEqual(await keeper.finish(), [], "retry backs off across server restart");
+  at += 2 * 86_400_000;
+  assert.deepEqual(await keeper.finish(), [{ arkTxid: signed.arkTxid, ok: true }]);
+  assert.deepEqual(finals.cps, [...signed.checkpoints]);
+  assert.deepEqual(await keeper.finish(), []);
+});
 
 test("the digests the sheet shows are the sighashes the SDK's identity signs, and forgeItem through game.signer of them forges", async () => {
   const w = await ready;

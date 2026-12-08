@@ -239,7 +239,7 @@ export function usableDuelCoin(world: World, coins: readonly Coin[], deadline: b
   const w = BigInt(world.manifest.renewWindow);
   const cap = life !== undefined && at >= life - MAX_SESSION - w ? life : undefined;
   // ponytail: one pool coin leads one step at a time and every client takes the longest-lived usable one, so overlapping duels collide and one is refused; pick at random or retry the next coin.
-  return coins.filter((c) => !c.isUnrolled && c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + w && (cap === undefined || BigInt(c.expiresAt) <= cap))
+  return coins.filter((c) => !c.isUnrolled && !c.isSwept && c.assets.length === 0 && c.expiresAt !== undefined && BigInt(c.expiresAt) >= deadline + w && (cap === undefined || BigInt(c.expiresAt) <= cap))
     .toSorted((a, b) => b.expiresAt! - a.expiresAt!)[0];
 }
 

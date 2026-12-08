@@ -22,7 +22,7 @@ Attach one persistent volume at `/data`. It holds `heroes.sqlite` and any SQLite
 | `HEROES_PUBLISHER_KEY_FILE` | Path to the publisher key supplied by the host as a read-only secret file readable by UID `1000`. | Secret file |
 | `HEROES_PUBLISHER_KEY` | Publisher's hex key supplied through a runtime secret variable instead of the file. If both are set, this value takes precedence. | Yes |
 
-Supply the publisher key at runtime. The server signs renewals of the world's lane, stock, pool and Forge coins with it. Give the funding wallet key to the genesis command only. The funding wallet also holds the lane treasury. Keep both keys out of the repository, build context and build arguments.
+Supply the publisher key at runtime. The server signs renewals of the world's lane, stock, pool and Forge coins with it. It keeps submitted Forge purchases' signed checkpoints in SQLite so finalization can continue after a restart. Give the funding wallet key to the genesis command only. The funding wallet also holds the lane treasury. Keep both keys out of the repository, build context and build arguments.
 
 The image checks `GET /api/ready` on `127.0.0.1:$PORT` every 10 seconds, with a 3-second timeout and a 30-second startup period. HTTP 200 means the server has opened the world and its readiness checks are passing. Check `warnings` for conditions that can leave the public world online while a feature is unavailable. Route `/api/ready` to the same server if the host also checks readiness.
 

@@ -332,7 +332,7 @@ const laneAt = (binds: readonly Bind[], v: number) => `${binds[v]!.tx.id}:0`;
 const forgeAt = (f: Fixture, vout: number) => `${f.gear!.id}:${vout}`;
 const notLocated = (why: RegExp) => (e: unknown) => why.test(String(e)) && !isStray(e);
 
-test("open modules with no live coins are reported by id while a swept coin still counts", async (t) => {
+test("open modules with only swept or spent coins are reported by id", async (t) => {
   const f = await genesis([plan(1000n)]);
   const [wilds, duel, deathMatch] = [...f.world.modules.values()];
   const unknown = { ...duel!, id: "future.1", kind: "future", artifact: "future", script: "5120" + "19".repeat(32), contract: undefined };
@@ -341,7 +341,7 @@ test("open modules with no live coins are reported by id while a swept coin stil
     row("19".repeat(32), 0, wilds!.script, { isSwept: true }),
     row("19".repeat(32), 1, duel!.script, { isSpent: true }),
   ] });
-  assert.deepEqual((await liveCheck(world)).emptyModules, new Set(["duel.1", "future.1"]));
+  assert.deepEqual((await liveCheck(world)).emptyModules, new Set(["wilds.1", "duel.1", "future.1"]));
 });
 
 test("the live check reads the control assets' live and swept coins only, never the 1,000 spent ones each has had, and neither does an audit with every unit live", async (t) => {

@@ -13,6 +13,7 @@ import { coinsAt, type Coin, type Hero } from "../world/ledger.ts";
 import { serializeManifest } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 import { MAX_BODY, boardRoutes, type Boards } from "./boards.ts";
+import { forgeHandoff, MAX_FORGE_BODY, type ForgeFinishes } from "./forge-finishes.ts";
 import type { Graves } from "./graves.ts";
 import type { Items } from "./items.ts";
 import type { Bids, Offers } from "./offers.ts";
@@ -67,7 +68,7 @@ async function coinsAnswered(world: World, script: string): Promise<Coin[] | und
   }
 }
 
-export function api(world: World, offers: Offers, view: View, boards?: Boards, graves?: Graves, items?: Items, bids?: Bids): Hono {
+export function api(world: World, offers: Offers, view: View, boards?: Boards, graves?: Graves, items?: Items, bids?: Bids, forgeFinishes?: ForgeFinishes): Hono {
   const app = new Hono();
   app.use("*", cors({ origin: "*", exposeHeaders: ["X-Heroes-Stale"] }));
 
@@ -103,6 +104,21 @@ export function api(world: World, offers: Offers, view: View, boards?: Boards, g
   });
 
   const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => bad(c, `body: over ${MAX_BODY} bytes`) });
+  if (forgeFinishes && world.manifest.gear) {
+    app.post("/api/forge-finishes", bodyLimit({ maxSize: MAX_FORGE_BODY }), async (c) => {
+      const body = await readBody(c, ["arkTxid", "checkpoints"], "a Forge handoff has arkTxid and checkpoints only");
+      if (body instanceof Response) return body;
+      const handoff = forgeHandoff(body);
+      if (!handoff) return bad(c, "a Forge handoff needs a transaction id and its signed checkpoints");
+      if (view.blockers().length) return c.json({ error: "the world is still opening" }, 503);
+      const result = await forgeFinishes.enqueue(handoff).catch(() => "unavailable");
+      if (result === "queued") return c.json({ queued: true }, 202);
+      if (result === "invalid") return bad(c, "the checkpoints do not authorize this Forge purchase");
+      if (result === "unlisted") return c.json({ error: "the operator does not list this Forge purchase as pending" }, 409);
+      return c.json({ error: "the Forge handoff is temporarily unavailable" }, 503);
+    });
+  }
+
   app.post("/api/offers", limit, async (c) => {
     const o = await readBody(c, ["destination", "lane"], "a registration has destination and lane only");
     if (o instanceof Response) return o;

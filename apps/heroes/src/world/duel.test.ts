@@ -254,9 +254,11 @@ test("a usable pool coin outlives the session by the renewal window and carries 
 
 test("a pool coin the operator lists but will not spend is never taken for a duel or a death match, however long it lives", () => {
   const deadline = 1_850_003_600n;
-  const kept = coin({ vout: 0, expiresAt: Number(deadline) + 43_200 }), gone = coin({ vout: 1, expiresAt: Number(deadline) + 43_260, isUnrolled: true });
-  assert.equal(usableDuelCoin(world, [gone, kept], deadline)?.vout, 0);
-  assert.equal(usableDuelCoin(world, [gone], deadline), undefined);
+  const kept = coin({ vout: 0, expiresAt: Number(deadline) + 43_200 });
+  const unrolled = coin({ vout: 1, expiresAt: Number(deadline) + 43_260, isUnrolled: true });
+  const swept = coin({ vout: 2, expiresAt: Number(deadline) + 43_320, isSwept: true });
+  assert.equal(usableDuelCoin(world, [unrolled, swept, kept], deadline), kept);
+  assert.equal(usableDuelCoin(world, [unrolled, swept], deadline), undefined);
 });
 
 test("once the clock is within MAX_SESSION and the renewal window of the heroes' life, a usable pool coin lives no longer than that life", () => {

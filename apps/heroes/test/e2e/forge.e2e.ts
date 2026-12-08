@@ -3,14 +3,16 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { base64, hex } from "@scure/base";
 import { ArkAddress, Transaction } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
+import { openForgeFinishes } from "../../src/server/forge-finishes.ts";
 import * as A from "../../src/world/actions.ts";
 import { audit } from "../../src/world/audit.ts";
 import { signCard, type Destination } from "../../src/world/card.ts";
-import { FORGE_COINS, forgeCoins, forgeItem, itemsOf, kindId, leafKeys, renewForge } from "../../src/world/forge.ts";
+import { FORGE_COINS, forgeCoins, forgeItem, itemsOf, kindId, leafKeys, renewForge, signForge } from "../../src/world/forge.ts";
 import { CATALOG, createWorld, stockSats } from "../../src/world/genesis.ts";
 import * as K from "../../src/world/kernel.ts";
 import { assetsOf, coinAt, coinsAt, held, holders, laneCoin, readHero, type Coin, type Hero } from "../../src/world/ledger.ts";
@@ -135,7 +137,30 @@ test("a hunt wins TROPHY, its owner forges an item at the test price and stashes
     before = { next: !!(await coinAt(url, arkTxid, 0)), item: !!(await coinAt(url, arkTxid, 1)), lootSpent: (await coinAt(url, won.txid, won.vout))?.isSpent };
     return world.operator.finalizeTx(arkTxid, checkpoints);
   };
-  const forged = await forgeItem({ ...world, operator }, { forge: forges[0]!, kind: 1, coins: [won], to: ownerScript }, owner.identity);
+  const forgingWorld = { ...world, operator };
+  const forged = await signForge(forgingWorld, { forge: forges[0]!, kind: 1, coins: [won], to: ownerScript }, owner.identity);
+  const dbPath = join(evidenceDir, `forge-finishes-${runId}.sqlite`);
+  let time = Date.now();
+  const db = new DatabaseSync(dbPath);
+  try {
+    const finishes = openForgeFinishes(db, forgingWorld, () => time);
+    await until("the operator lists the pending Forge purchase", async () => {
+      const state = await finishes.enqueue(forged);
+      if (state === "unlisted") return false;
+      assert.equal(state, "queued");
+      return true;
+    });
+  } finally {
+    db.close();
+  }
+  time += 5_000;
+  const restarted = new DatabaseSync(dbPath);
+  try {
+    const finishes = openForgeFinishes(restarted, forgingWorld, () => time);
+    assert.deepEqual(await finishes.finish(), [{ arkTxid: forged.arkTxid, ok: true }]);
+  } finally {
+    restarted.close();
+  }
   record("before finalize", before);
   const psbt = (s: string) => Transaction.fromPSBT(base64.decode(s));
   const signs = (tx: Transaction, i: number) => (tx.getInput(i).tapScriptSig ?? []).map(([d]) => hex.encode(d.pubKey));
