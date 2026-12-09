@@ -220,8 +220,7 @@ test("owned idle heroes register in the background and refresh consent on a bump
   t.mock.method(globalThis, "fetch", async (input: string | URL, init?: RequestInit) => {
     const url = new URL(input);
     if (url.pathname === "/v1/info") return json({
-      version: "0.0.7", network: "regtest", batchCosignerPubkey: sealingKey, operatorPubkey: sealingKey,
-      emulatorPubkey: sealingKey, sealingPubkey: sealingKey,
+      version: "0.0.8-rc.0", network: "regtest", batchCosignerPubkey: sealingKey, operatorPubkey: sealingKey, sealingPubkey: sealingKey,
     });
     if (url.pathname === "/v1/delegation") {
       const request = JSON.parse(String(init?.body)) as { expiresAt: number };
