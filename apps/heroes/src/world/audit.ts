@@ -71,6 +71,8 @@ export interface Live {
   /** Open modules whose scripts have no spendable coins. */
   readonly emptyModules: ReadonlySet<string>;
   readonly seen: readonly string[];
+  /** Last finalized control coin at each lane, including pending, swept and closed lanes. */
+  readonly laneCoins?: ReadonlyMap<bigint, Coin>;
 }
 
 /** What a page or a coordination server holds before its first live check: no lane or Forge coin closed or busy, and nothing seen. */
@@ -138,6 +140,7 @@ async function checkControl(world: World, hints: readonly string[], fallback: bo
     busyForge: new Set(forge.filter((c) => state(c) === "busy").map(outpoint)),
     emptyModules: new Set(open.filter((entry) => !stocked.has(entry.script)).map((entry) => entry.id)),
     seen: [...ctrl, ...forge].map(outpoint),
+    laneCoins: new Map(lanes.map(({ id, at }) => [id, at[0]!])),
   };
 }
 
@@ -159,9 +162,9 @@ export function runningCheck(world: World): (hints: readonly string[]) => Promis
   };
 }
 
-/** Checks 1, 2, 3, 5, 6 and 8, throwing with the first check that fails. */
-export async function auditFixed(world: World): Promise<void> {
-  await auditKernel(world);
+/** Checks 1, 2, 3, 5, 6 and 8, then returns each lane's audited starting GEN0 supply. */
+export async function auditFixed(world: World): Promise<ReadonlyMap<bigint, bigint>> {
+  const initialGen0 = await auditKernel(world);
   const { manifest: m } = world;
   const url = m.operator;
   const trophy = asset.AssetId.fromString(m.wilds.trophy);
@@ -171,6 +174,7 @@ export async function auditFixed(world: World): Promise<void> {
   check(group.isIssuance() && group.controlAsset === null, 5, `issuance: ${group.isIssuance()}, control asset: ${group.controlAsset !== null}`);
   if (m.gear) await auditGear(url, m.gear);
   await auditSources(world);
+  return initialGen0;
 }
 
 async function auditSources(world: World): Promise<void> {
@@ -198,7 +202,7 @@ async function auditSources(world: World): Promise<void> {
   }
 }
 
-async function auditKernel(world: World): Promise<void> {
+async function auditKernel(world: World): Promise<ReadonlyMap<bigint, bigint>> {
   const { manifest: m, assets } = world;
   const url = m.operator;
 
@@ -226,6 +230,7 @@ async function auditKernel(world: World): Promise<void> {
     check(l.id <= 1n << 30n, 3, `lane id ${l.id} is above 2^30`);
   }
   const bound = new Set<string>();
+  const initialGen0 = new Map<bigint, bigint>();
   for (const v of vouts) {
     const c = await coinAt(url, m.genesis, v);
     check(c !== undefined && c.isSpent && c.arkTxId !== "", 3, `vault ${m.genesis}:${v} is not spent by an ark transaction`);
@@ -242,8 +247,11 @@ async function auditKernel(world: World): Promise<void> {
     bound.add(script);
     const seq = unitsAt(tx, assets.seq, v);
     check(seq === lane.seqSupply, 1, `vault ${v} holds ${seq} SEQ, lane ${lane.id}'s supply is ${lane.seqSupply}`);
-    check(unitsAt(tx, assets.gen0, v) > 0n, 1, `vault ${v} holds no GEN0`);
+    const gen0 = unitsAt(tx, assets.gen0, v);
+    check(gen0 > 0n, 1, `vault ${v} holds no GEN0`);
+    initialGen0.set(lane.id, gen0);
   }
+  return initialGen0;
 }
 
 async function auditGear(url: string, gear: GearSection): Promise<void> {

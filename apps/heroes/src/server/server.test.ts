@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { CSVMultisigTapscript, Extension, Transaction, asset, type ExtensionPack
 import { EVMNET, EVMNET_RELAYS, roundAt, timeOfRound } from "@arkade/beacon";
 import { Mode, Roll, Sheet, State, decode, encode, type RecordData } from "@arkade/packet-state";
 import { gen0Genome } from "../engine/genome.ts";
+import type { OperatorOverview } from "../operator.ts";
 import { p2tr } from "../world/address.ts";
 import { decodeDestination, encodeDestination, signCard } from "../world/card.ts";
 import { DUEL_LEAD, duelTerms, revealed, type Pair } from "../world/duel.ts";
@@ -25,7 +26,7 @@ import { serializeManifest } from "../world/manifest.ts";
 import { connect, openWorld, programsOf, type Deps, type World } from "../world/world.ts";
 import { bindKey, signBind } from "../../test/bind-signature.ts";
 import { LANE_WINDOW, READS_PER_ROUND } from "./renewals.ts";
-import { start } from "./server.ts";
+import { start, type Config } from "./server.ts";
 
 const realFetch = globalThis.fetch;
 const GRACE_MS = 5_000;
@@ -70,7 +71,7 @@ async function until(what: string, check: () => boolean | Promise<boolean>, ms =
 let operators = 0;
 
 /** A world with two lanes on a fake operator that answers only what a coordination server asks, and the server for it. */
-async function operator(t: TestContext, legacyLane = false) {
+async function operator(t: TestContext, legacyLane = false, prices = [10_000n, 20_000n]) {
   const url = `http://operator-${++operators}.test`;
   const signer = keyOf(1);
   const info = {
@@ -80,7 +81,7 @@ async function operator(t: TestContext, legacyLane = false) {
   const deps: Deps = { operator: { getInfo: async () => ({ ...info, unilateralExitDelay: 10n }) } as unknown as Deps["operator"], indexer: {} as Deps["indexer"] };
   const publisher = keyOf(2);
   const vault = (await connect(deps)).contract(programsOf(deps).vault, { publisherKey: publisher }).pkScript;
-  const plan = [10_000n, 20_000n].map((price, i) => ({ seqSupply: 1_000n, gen0: 1_000n, treasury: keyOf(3 + i), price }));
+  const plan = prices.map((price, i) => ({ seqSupply: 1_000n, gen0: 1_000n, treasury: keyOf(3 + i), price }));
   const { AssetGroup, AssetRef, AssetOutput, Packet } = asset;
   const issue = (ctrl: number | null, outs: [number, bigint][]) =>
     AssetGroup.create(null, ctrl === null ? null : AssetRef.fromGroupIndex(ctrl), [], outs.map(([v, n]) => AssetOutput.create(v, n)), []);
@@ -224,9 +225,19 @@ async function operator(t: TestContext, legacyLane = false) {
   return {
     manifest, manifestFile, world, lanes, coins, fail, before, relay, ctrlPending, itemPending, requests, submitted, intents, unexpected, logs, add, stop, call,
     count: (kind: string) => requests.filter((r) => r.kind === kind).length,
-    async start(tickMs = 20, publisherKey?: string, port = 0) {
-      server = await start({ manifest: manifestFile, db, port, tickMs, publisherKey });
+    async start(tickMs = 20, publisherKey?: string, port = 0, web?: Pick<Config, "adminPort" | "web" | "adminWeb">) {
+      server = await start({ manifest: manifestFile, db, port, tickMs, publisherKey, ...web });
       return server.url;
+    },
+    adminUrl: () => server?.adminUrl,
+    webRoots() {
+      const web = join(dir, "public");
+      const adminWeb = join(dir, "operator");
+      mkdirSync(web);
+      mkdirSync(adminWeb);
+      writeFileSync(join(web, "index.html"), "Public game fixture");
+      writeFileSync(join(adminWeb, "operator.html"), "Operator fixture");
+      return { web, adminWeb };
     },
     ready: () => until("ready", async () => (await call("/api/ready")).status === 200),
     watched: (table: "offers" | "items" = "offers") => {
@@ -361,6 +372,48 @@ test("a coin at a watched address is summoned on the lane its value matches, whi
   const at = (c: Vtxo) => `${c.outpoint.txid}:${c.outpoint.vout}`;
   assert.deepEqual(spent, [at(f.lanes[0]!), at(offer)]);
   assert.equal(tx.getOutput(2).amount, lane.price);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("the private console reads audited lanes and routes a matching payment to the saved preferred lane", async (t) => {
+  const f = await operator(t, false, [10_000n, 10_000n]);
+  const base = await f.start(20, undefined, 0, { adminPort: 0, ...f.webRoots() });
+  const admin = f.adminUrl()!;
+  assert.match(admin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.notEqual(new URL(admin).port, new URL(base).port);
+  assert.equal(await (await realFetch(base)).text(), "Public game fixture");
+  assert.equal(await (await realFetch(admin)).text(), "Operator fixture");
+  for (const path of ["/operator.html", "/api/admin/overview", "/api/admin/settings"]) {
+    assert.equal((await realFetch(base + path)).status, 404);
+  }
+  assert.equal((await realFetch(base + "/api/admin/settings", { method: "PUT" })).status, 404);
+  assert.equal((await realFetch(admin + "/world.json")).status, 404);
+  await f.ready();
+  const overview = () => realFetch(`${admin}/api/admin/overview`);
+  const response = await overview();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
+  const before = await response.json() as OperatorOverview;
+  assert.ok(before.laneCheckedAt);
+  assert.deepEqual(before.lanes.map((lane) => [lane.status, lane.remainingGen0, lane.receipts?.sats]), [
+    ["open", "1000", "0"], ["open", "1000", "0"],
+  ]);
+  const preferred = f.manifest.lanes[1]!;
+  const save = await realFetch(`${admin}/api/admin/settings`, {
+    method: "PUT",
+    headers: { Origin: admin, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...before.settings, preferredLane: String(preferred.id) }),
+  });
+  assert.equal(save.status, 200);
+  const destination = await f.destination(60);
+  f.add(paying(destination.script, preferred.price + CARRIER, 31));
+  assert.equal((await f.call("/api/offers", { destination: destination.text, lane: "0" })).status, 200);
+  await until("a completed summon metric", async () => {
+    const data = await (await overview()).json() as OperatorOverview;
+    return data.activity.counts.find(({ action }) => action === "Summons")?.count === 1;
+  });
+  const control = f.lanes[1]!.outpoint;
+  assert.equal(f.submitted[0]?.spent[0], `${control.txid}:${control.vout}`);
   assert.deepEqual(f.unexpected, []);
 });
 

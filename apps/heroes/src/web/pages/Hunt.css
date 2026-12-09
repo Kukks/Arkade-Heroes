@@ -69,3 +69,6 @@
 @media (prefers-reduced-motion: reduce) {
     .round-track i, .scouting-field { transition: none; }
 }
+.hunt-dungeons { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem; }
+.hunt-dungeons .btn { min-height: 44px; overflow-wrap: anywhere; }
+.hunt-dungeons .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

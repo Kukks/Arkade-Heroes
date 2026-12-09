@@ -23,7 +23,7 @@
     "balance": "tsx tools/balance.ts",
     "lineage": "tsx tools/lineage.ts",
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --mode operator",
     "server": "tsx src/server/main.ts"
   },
   "dependencies": {

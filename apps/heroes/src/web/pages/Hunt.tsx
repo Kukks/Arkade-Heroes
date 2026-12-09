@@ -19,6 +19,7 @@ import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { HeroCard, Problem, serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import { WildsControls, ZONE_LIGHT } from "../ui/WildsControls.tsx";
+import { useWorldContent } from "../world-content.ts";
 import { genomeOf } from "./Summon.tsx";
 import "./Hunt.css";
 
@@ -89,6 +90,8 @@ function HuntWith({ serial }: { serial: bigint }) {
   const now = useNow();
   const [element, setElement] = useState(0);
   const [depth, setDepth] = useState(0);
+  const [dungeon, setDungeon] = useState("");
+  const { dungeons } = useWorldContent();
   const [checking, setChecking] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [terms, setTerms] = useState<Terms | null>(null);
@@ -98,6 +101,7 @@ function HuntWith({ serial }: { serial: bigint }) {
   const hero = snap.heroes.find((h) => h.serial === serial);
   const genome = hero && genomeOf(hero);
   const odds = useMemo(() => (hero && genome ? huntOdds(hero, element, depth) : null), [genome && hex.encode(genome), hero?.state.xp, element, depth]);
+  const preset = dungeons.find((entry) => entry.name === dungeon && entry.element === element && entry.depth === depth);
 
   if (!hero) {
     return snap.loaded ? (
@@ -180,15 +184,23 @@ function HuntWith({ serial }: { serial: bigint }) {
                 <div className="scouting-field">
                   <div className="scouting-portrait"><Creature genome={genome} label={`Hero ${label}`} transparent /></div>
                   <div className="scouting-zone">
-                    <h2 id="hunt-form-title">{ELEMENTS[element]} Wilds</h2>
-                    <p>The draw reveals the creature.</p>
+                    <h2 id="hunt-form-title">{preset?.name ?? `${ELEMENTS[element]} Wilds`}</h2>
+                    <p>{preset?.lore || "The draw reveals the creature."}</p>
                   </div>
                 </div>
                 <form onSubmit={(e) => void check(e)}>
+                  {dungeons.length > 0 && <div className="hunt-dungeons" role="group" aria-label="Dungeon presets">
+                    {dungeons.map((entry) => (
+                      <button key={entry.name} type="button" className="btn ghost" aria-pressed={entry === preset} disabled={checking}
+                        onClick={() => { setDungeon(entry.name); setElement(entry.element); setDepth(entry.depth); setRefused(null); }}>
+                        {entry.name}
+                      </button>
+                    ))}
+                  </div>}
                   <div className="hunt-choice">
                     <WildsControls genome={genome} element={element} depth={depth} maxDepth={MAX_DEPTH} disabled={checking}
-                      onElement={(value) => { setElement(value); setRefused(null); }}
-                      onDepth={(value) => { setDepth(value); setRefused(null); }} />
+                      onElement={(value) => { setElement(value); setDungeon(""); setRefused(null); }}
+                      onDepth={(value) => { setDepth(value); setDungeon(""); setRefused(null); }} />
                     <div className="kv">
                       <div className="hunt-chance">
                         <span>Estimated win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b>

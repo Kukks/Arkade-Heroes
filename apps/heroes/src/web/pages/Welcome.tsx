@@ -3,12 +3,14 @@ import { gen0Genome } from "../../engine/genome.ts";
 import { Creature } from "../render/Creature.tsx";
 import { EggSprite } from "../ui/Incubation.tsx";
 import { isPhrase, newPhrase, normalPhrase } from "../wallet.ts";
+import { useWorldContent } from "../world-content.ts";
 import "./Roster.css";
 import "./Welcome.css";
 
 const WELCOME_PARENTS = [127, 211].map((seed) => gen0Genome(new Uint8Array(32).fill(seed)));
 
 export function Welcome({ onEnter }: { onEnter: (phrase: string) => void }) {
+  const { lore } = useWorldContent();
   const [restore, setRestore] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +38,10 @@ export function Welcome({ onEnter }: { onEnter: (phrase: string) => void }) {
           </div>
         </div>
       </section>
+      {lore && <section className="card" aria-labelledby="world-lore">
+        <h2 id="world-lore">World lore</h2>
+        <p style={{ whiteSpace: "pre-line" }}>{lore}</p>
+      </section>}
       <details className="page-disclosure">
         <summary>Restore a wallet</summary>
         <form className="form" onSubmit={restoreIt}>

@@ -26,6 +26,18 @@ Supply the publisher key at runtime. The server signs renewals of the world's la
 
 The image checks `GET /api/ready` on `127.0.0.1:$PORT` every 10 seconds, with a 3-second timeout and a 30-second startup period. HTTP 200 means the server has opened the world and its readiness checks are passing. Check `warnings` for conditions that can leave the public world online while a feature is unavailable. Route `/api/ready` to the same server if the host also checks readiness.
 
+## Operator console
+
+The image serves the console on container loopback port `5311`. Keep Dokploy's domain on port `5310` and leave `5311` unpublished. The console opens without a token through an SSH connection to the Docker host. Use an account with permission to run `docker exec` on the Heroes container.
+
+Find the running container name with `docker ps` on the host. From your workstation, run the tunnel from the repository root and keep it open while using the console.
+
+```sh
+node deploy/operator-tunnel.mjs user@docker-host heroes-container
+```
+
+Open `http://127.0.0.1:5311/`. Pass the same port as a third argument if `HEROES_ADMIN_PORT` differs. Restart the tunnel with the new container name after a replacement.
+
 ## Build arguments
 
 None are needed on Mutinynet. The build sets `VITE_WORLD` to the SHA-256 of `deploy/mutinynet/manifest.json`, the file the image serves as `/world.json`, and the rest default to Mutinynet's services:

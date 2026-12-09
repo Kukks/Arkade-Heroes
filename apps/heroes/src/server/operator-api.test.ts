@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { Hono } from "hono";
+import { EMPTY_CONTENT } from "../operator.ts";
+import { contentRoutes, operatorRoutes } from "./operator-api.ts";
+import { openOperatorStore } from "./operator-store.ts";
+
+const PORT = 5301;
+const HOST = `127.0.0.1:${PORT}`;
+const ORIGIN = `http://${HOST}`;
+
+function fixture(t: TestContext) {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const store = openOperatorStore(db, "test-world", new Set(["1"]));
+  const game = new Hono();
+  const admin = new Hono();
+  let reads = 0;
+  contentRoutes(game, store);
+  operatorRoutes(admin, store, () => {
+    reads++;
+    return {
+      lastLedgerAt: null, stale: true, blockers: [], warnings: [],
+      census: { heroes: 0, players: 0, eggs: 0, activeSessions: 0, watchedOffers: 0 },
+      lanes: [], laneCheckedAt: null, emptyModules: [], activity: store.activity(), settings: store.getSettings(),
+    };
+  }, () => PORT);
+  admin.get("/", (c) => c.text("Operator console"));
+  const privateRequest = (path: string, init?: RequestInit) => {
+    const headers = new Headers({ Host: HOST });
+    new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
+    return admin.request(ORIGIN + path, { ...init, headers });
+  };
+  return { game, privateRequest, store, reads: () => reads };
+}
+
+test("admin reads, writes and documents are isolated to the private loopback authority", async (t) => {
+  const { game, privateRequest, reads } = fixture(t);
+  assert.equal((await game.request("/api/admin/overview")).status, 404);
+  assert.equal((await game.request("/api/admin/settings", { method: "PUT" })).status, 404);
+  assert.equal((await privateRequest("/api/content")).status, 404);
+  assert.equal((await privateRequest("/", { headers: { Host: "game.example" } })).status, 403);
+  assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: "127.0.0.1:5300" } })).status, 403);
+  assert.equal(reads(), 0);
+  const accepted = await privateRequest("/api/admin/overview");
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.headers.get("Cache-Control"), "no-store");
+  assert.equal(reads(), 1);
+});
+
+test("browser writes require a same-origin JSON request", async (t) => {
+  const { privateRequest, store } = fixture(t);
+  const put = (headers: Record<string, string>) => privateRequest("/api/admin/settings", {
+    method: "PUT", headers, body: JSON.stringify({ ...store.getSettings(), preferredLane: "1" }),
+  });
+  const json = { "Content-Type": "application/json; charset=utf-8" };
+  assert.equal((await put({ ...json, Origin: "http://127.0.0.1:5300" })).status, 403);
+  assert.equal((await put({ ...json, "Sec-Fetch-Site": "cross-site" })).status, 403);
+  assert.equal((await put({ ...json, "Sec-Fetch-Site": "same-site" })).status, 403);
+  assert.equal((await put({ "Content-Type": "text/plain", Origin: ORIGIN })).status, 415);
+  assert.equal(store.getSettings().revision, 0);
+  assert.equal((await put({ ...json, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" })).status, 200);
+});
+
+test("settings are bounded and revisioned; only world content is public", async (t) => {
+  const { game, privateRequest } = fixture(t);
+  const initial = await game.request("/api/content");
+  assert.equal(initial.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await initial.json(), EMPTY_CONTENT);
+
+  const put = (body: string) => privateRequest("/api/admin/settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body,
+  });
+  assert.equal((await put("{")).status, 400);
+  assert.equal((await put("x".repeat(32_769))).status, 413);
+
+  const content = { lore: "The old world waits.", dungeons: [{ name: "Old Vault", lore: "Follow the blue lights.", element: 2, depth: 8 }] };
+  const settings = { revision: 0, preferredLane: "1", content };
+  const saved = await put(JSON.stringify(settings));
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { settings: { ...settings, revision: 1 } });
+  assert.equal((await put(JSON.stringify({ ...settings, content: EMPTY_CONTENT }))).status, 409);
+  assert.deepEqual(await (await game.request("/api/content")).json(), content);
+});

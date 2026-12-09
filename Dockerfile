@@ -19,11 +19,13 @@ COPY --from=build /app /app
 WORKDIR /app/apps/heroes
 ENV PORT=5310 \
     HEROES_WEB=dist \
+    HEROES_ADMIN_PORT=5311 \
+    HEROES_ADMIN_WEB=dist-operator \
     HEROES_MANIFEST=../../deploy/mutinynet/manifest.json \
     HEROES_DB=/data/heroes.sqlite
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 5310
 VOLUME ["/data"]
-HEALTHCHECK --interval=10s --timeout=3s --start-period=30s CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/api/ready').then(res => process.exit(res.status === 200 ? 0 : 1), () => process.exit(1))"]
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s CMD ["node", "-e", "Promise.all([fetch('http://127.0.0.1:' + process.env.PORT + '/api/ready'), fetch('http://127.0.0.1:' + process.env.HEROES_ADMIN_PORT + '/')]).then(results => process.exit(results.every(res => res.ok) ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "--import", "tsx", "src/server/main.ts"]

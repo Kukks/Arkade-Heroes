@@ -4,11 +4,13 @@ import { isAbsolute, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
 import { hex } from "@scure/base";
 import { RestArkProvider, RestIndexerProvider } from "@arkade-os/sdk";
 import { EVMNET, fetchRound, timeOfRound } from "@arkade/beacon";
 import { Grace, every } from "@arkade/keeper";
 import { Mode } from "@arkade/packet-state";
+import type { OperatorAction } from "../operator.ts";
 import { buy, dueForRenewal, hatch, laneNearFloor, nextRound, offerNearFloor, summon } from "../world/actions.ts";
 import { UNCHECKED, auditFixed, isStray, liveCheck, runningCheck, type Live } from "../world/audit.ts";
 import { holds } from "../world/items.ts";
@@ -25,6 +27,9 @@ import { openBoards } from "./boards.ts";
 import { openForgeFinishes } from "./forge-finishes.ts";
 import { openGraves } from "./graves.ts";
 import { openItems } from "./items.ts";
+import { contentRoutes, operatorRoutes } from "./operator-api.ts";
+import { operatorLanes } from "./operator-lanes.ts";
+import { openOperatorStore } from "./operator-store.ts";
 import { openBids, openOffers } from "./offers.ts";
 import { RENEWED_SKIP, dueRenewals, openOwn, publisherSigner, renewal, type Due } from "./renewals.ts";
 
@@ -36,6 +41,8 @@ export interface Config {
   readonly web?: string | undefined;
   /** The publisher's secret key in hex; without it the world's coins are not renewed. */
   readonly publisherKey?: string | undefined;
+  readonly adminPort?: number | undefined;
+  readonly adminWeb?: string | undefined;
 }
 
 const NOT_RENEWED = "no publisher key: the world's lane, stock and pool coins are not being renewed";
@@ -52,8 +59,20 @@ const log = (o: Record<string, unknown>) => console.log(JSON.stringify({ t: new 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const outpoint = (c: Pick<Coin, "txid" | "vout">) => `${c.txid}:${c.vout}`;
 
-export async function start(config: Config): Promise<{ url: string; stop: () => Promise<void> }> {
+const listening = (server: ReturnType<typeof serve>) =>
+  new Promise<void>((resolve, reject) => server.once("listening", resolve).once("error", reject));
+const closing = (server: ReturnType<typeof serve>) =>
+  new Promise<void>((resolve) => server.close(() => resolve()));
+
+export async function start(config: Config): Promise<{ url: string; adminUrl?: string; stop: () => Promise<void> }> {
   const web = config.web ? realpathSync.native(config.web) : undefined;
+  const adminWeb = config.adminWeb ? realpathSync.native(config.adminWeb) : undefined;
+  if (web && adminWeb) {
+    const fromPublic = relative(web, adminWeb).split(/[\\/]/)[0];
+    if (!isAbsolute(relative(web, adminWeb)) && fromPublic !== "..") {
+      throw new Error("The operator build must be outside the public web root.");
+    }
+  }
   let manifestText: string;
   try {
     manifestText = readFileSync(config.manifest, "utf8");
@@ -69,16 +88,57 @@ export async function start(config: Config): Promise<{ url: string; stop: () => 
     fetch: (request, env) => app?.fetch(request, env) ?? Response.json({ ready: false, blockers: ["world opening"] }, { status: 503 }),
     port: config.port,
   });
-  await new Promise<void>((resolve, reject) => server.once("listening", resolve).once("error", reject));
-  const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  await listening(server);
+  const close = () => closing(server);
   const opened = await open(config, web, manifest, manifestText).catch(async (error: unknown) => {
     await close();
     throw error;
   });
+  let admin: ReturnType<typeof serve> | undefined;
+  let adminUrl: string | undefined;
+  if (config.adminPort !== undefined) {
+    const privateApp = new Hono();
+    let port = config.adminPort;
+    operatorRoutes(privateApp, opened.operator, opened.overview, () => port);
+    if (adminWeb) webRoutes(privateApp, adminWeb, "operator.html");
+    try {
+      admin = serve({ fetch: privateApp.fetch, hostname: "127.0.0.1", port });
+      await listening(admin);
+      port = (admin.address() as AddressInfo).port;
+    } catch (error) {
+      await opened.stop(close);
+      throw error;
+    }
+    adminUrl = `http://127.0.0.1:${port}`;
+  }
   app = opened.app;
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
-  log({ step: "listening", url: base, world: manifest.genesis });
-  return { url: base, stop: () => opened.stop(close) };
+  log({ step: "listening", url: base, adminUrl, world: manifest.genesis });
+  return {
+    url: base,
+    ...(adminUrl === undefined ? {} : { adminUrl }),
+    stop: () => opened.stop(async () => { await Promise.all([close(), admin && closing(admin)]); }),
+  };
+}
+
+function webRoutes(app: Hono, web: string, entry = "index.html") {
+  const pathOf = (path: string) => path === "/" ? `/${entry}` : path;
+  const files = serveStatic({ root: web, rewriteRequestPath: pathOf });
+  const dotSegment = /(?:^|[/\\])\./;
+  app.get("*", async (c, next) => {
+    const path = pathOf(c.req.path);
+    if (dotSegment.test(path) || /[%\\:]/.test(path)) return c.notFound();
+    // Keep the built directory fixed while serving, since Hono opens the file after this check.
+    try {
+      const target = join(web, path);
+      const file = statSync(target).isDirectory() ? join(target, "index.html") : target;
+      const rel = relative(web, realpathSync.native(file));
+      if (isAbsolute(rel) || dotSegment.test(rel) || !statSync(file).isFile()) return c.notFound();
+    } catch {
+      return c.notFound();
+    }
+    return await files(c, next) ?? c.res;
+  });
 }
 
 async function open(config: Config, web: string | undefined, manifest: Manifest, manifestText: string) {
@@ -102,6 +162,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   const pools = new Set(poolScripts);
   const offers = openOffers(config.db);
   const db = new DatabaseSync(config.db, { timeout: 5_000 });
+  const operator = openOperatorStore(db, hex.encode(world.worldId), new Set(manifest.lanes.map((lane) => String(lane.id))));
   const forgeFinishes = openForgeFinishes(db, world);
   let finishingForges: Promise<void> | undefined;
   const boards = openBoards(db, world);
@@ -114,7 +175,12 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   const bidGrace = new Grace(PAGE_GRACE_MS);
 
   let audited = false, auditError = "not run yet", nextAudit = 0, complete = false, completeAt = 0, ready = false;
-  let live: Live = UNCHECKED, strays = 0;
+  let live: Live = UNCHECKED, strays = 0, laneCheckedAt: number | null = null;
+  let initialGen0: ReadonlyMap<bigint, bigint> | undefined;
+  function record(action: OperatorAction, receipt: string) {
+    try { operator.record(action, receipt); }
+    catch { log({ step: "operator metrics", action, warning: "could not record" }); }
+  }
   const warnings = () => [
     ...(sign ? [] : [NOT_RENEWED]),
     ...(manifest.lanes.every((lane) => live.closed.has(lane.id) || live.swept.has(lane.id)) ? [NO_SUMMONS] : []),
@@ -164,8 +230,13 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     offers.sweep(coins.map((c) => c.script), watched);
     const due = new Set(offerGrace.due(coins.map(outpoint)));
     const now = Math.floor(Date.now() / 1000);
-    // ponytail: a coin's value alone picks its lane, so lanes of one price take coins in manifest order; give each lane its own address if they must not.
-    for (const l of manifest.lanes) {
+    // A payment's value decides which lanes can process it.
+    let preferred: string | null = null;
+    try { preferred = operator.getSettings().preferredLane; }
+    catch { log({ step: "operator settings", warning: "using manifest lane order" }); }
+    const first = manifest.lanes.find((lane) => String(lane.id) === preferred);
+    const lanes = first ? [first, ...manifest.lanes.filter((lane) => lane !== first)] : manifest.lanes;
+    for (const l of lanes) {
       for (const offer of coins.filter((c) => BigInt(c.value) === l.price + CARRIER && due.has(outpoint(c)))) {
         if (offerNearFloor(offer, now)) {
           skip(offer, { lane: l.id, offer: outpoint(offer), skipped: "offer too near expiry" });
@@ -182,6 +253,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
           const owner = { key: hex.decode(r.key), program: hex.decode(r.program), card: hex.decode(r.card) };
           const s = summon(world, { lane, offer, owner, round: nextRound(Math.floor(Date.now() / 1000)) });
           const sent = await spend(world, s.legs, s.spec);
+          record("Summons", sent.arkTxid);
           log({ step: "summon", lane: l.id, offer: outpoint(offer), arkTxid: sent.arkTxid });
           coins.splice(coins.indexOf(offer), 1);
           break;
@@ -247,7 +319,9 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
         try {
           const buyer = { key: hex.decode(r.key), program: hex.decode(r.program), card: hex.decode(r.card) };
           const s = buy(world, hero, listing, { coin, terms: { serial: r.serial, maxPrice: r.maxPrice, notAfter: r.notAfter, buyer } }, now);
-          log({ ...line, arkTxid: (await spend(world, s.legs, s.spec)).arkTxid });
+          const { arkTxid } = await spend(world, s.legs, s.spec);
+          record("Market settlements", arkTxid);
+          log({ ...line, arkTxid });
           sold.add(r.serial);
           break;
         } catch (e) {
@@ -275,6 +349,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
       try {
         const s = hatch(world, h, sig);
         const sent = await spend(world, s.legs, s.spec);
+        record("Hatches", sent.arkTxid);
         log({ step: "hatch", serial: h.serial, round, arkTxid: sent.arkTxid });
       } catch (e) {
         log({ step: "hatch", serial: h.serial, round, refused: msg(e) });
@@ -321,7 +396,12 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
           continue;
         }
         if (at) held.add((claimed = at));
-        for (const s of r.spends()) log({ step: "keep", fn: r.fn, serials, arkTxid: (await spend(world, s.legs, s.spec)).arkTxid });
+        for (const s of r.spends()) {
+          const { arkTxid } = await spend(world, s.legs, s.spec);
+          if (r.fn === "hunt") record("Hunts", arkTxid);
+          else if (r.fn !== "abort") record("Arena steps", arkTxid);
+          log({ step: "keep", fn: r.fn, serials, arkTxid });
+        }
       } catch (e) {
         keepGrace.refused(key);
         log({ step: "keep", fn: step.fn, serials, refused: msg(e) });
@@ -334,10 +414,12 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   async function readiness() {
     if (!audited && Date.now() >= nextAudit) {
       try {
-        await auditFixed(world);
+        const supply = await auditFixed(world);
         const next = await liveCheck(world, live.seen, true);
         noteEmptyPools(next);
         live = next;
+        initialGen0 = supply;
+        laneCheckedAt = Date.now();
         audited = true;
         strays = 0;
         log({ step: "audit", passed: true, ...(live.closed.size > 0 && { closed: [...live.closed] }) });
@@ -363,6 +445,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
       if (shut(next) !== shut(live)) log({ step: "live", closed: [...next.closed], closedForge: [...next.closedForge] });
       noteEmptyPools(next);
       live = next;
+      laneCheckedAt = Date.now();
       strays = 0;
     } catch (e) {
       if (!isStray(e)) return;
@@ -387,6 +470,7 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
       if (b.commitmentTxid) {
         renewedAt.set(b.commitmentTxid, Date.now());
         own.renewed(d.coin, b.commitmentTxid, Math.floor(Date.now() / 1000));
+        record("Renewals", b.commitmentTxid);
       } else held.delete(at);
       done(b.commitmentTxid ? { commitment: b.commitmentTxid } : { refused: b.error });
     }, (e: unknown) => {
@@ -436,7 +520,10 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
     const lastComplete = completeAt;
     if (manifest.gear && !finishingForges && !stopping) {
       finishingForges = phase("forge finish", async () => {
-        for (const f of await forgeFinishes.finish()) log({ step: "forge finish", ...f });
+        for (const f of await forgeFinishes.finish()) {
+          if (f.ok) record("Forge finishes", f.arkTxid);
+          log({ step: "forge finish", ...f });
+        }
       }).finally(() => { finishingForges = undefined; });
     }
     await phase("finish", async () => {
@@ -461,29 +548,28 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   }
 
   const app = api(world, offers, { blockers, heroes: () => bySerial, stale, warnings, live: () => live, manifestText }, boards, graves, items, bids, forgeFinishes);
-  if (web) {
-    const files = serveStatic({ root: web });
-    const dotSegment = /(?:^|[/\\])\./;
-    app.get("*", async (c, next) => {
-      const path = c.req.path;
-      if (dotSegment.test(path) || /[%\\:]/.test(path)) return c.notFound();
-      // ponytail: keep the built directory fixed while serving, since Hono opens the file after this check.
-      try {
-        const entry = join(web, path);
-        const file = statSync(entry).isDirectory() ? join(entry, "index.html") : entry;
-        const rel = relative(web, realpathSync.native(file));
-        if (isAbsolute(rel) || dotSegment.test(rel) || !statSync(file).isFile()) return c.notFound();
-      } catch {
-        return c.notFound();
-      }
-      return await files(c, next) ?? c.res;
-    });
-  }
+  contentRoutes(app, operator);
+  if (web) webRoutes(app, web);
+  const overview = () => {
+    const owners = new Set<string>();
+    let eggs = 0, activeSessions = 0;
+    for (const hero of bySerial.values()) {
+      if (hero.sheet.ownerKey instanceof Uint8Array) owners.add(hex.encode(hero.sheet.ownerKey));
+      if (hero.state.mode === Mode.EGG) eggs++;
+      else if (hero.state.mode === Mode.SESSION) activeSessions++;
+    }
+    return {
+      lastLedgerAt: completeAt || null, stale: stale(), blockers: blockers(), warnings: warnings(),
+      census: { heroes: bySerial.size - eggs, players: owners.size, eggs, activeSessions, watchedOffers: offers.all().length },
+      lanes: operatorLanes(world, live, initialGen0, Math.floor(Date.now() / 1000)),
+      laneCheckedAt, emptyModules: [...live.emptyModules], activity: operator.activity(), settings: operator.getSettings(),
+    };
+  };
   if (!sign) log({ step: "renew", warning: NOT_RENEWED });
   const stopLoop = every(config.tickMs, tick, (e) => log({ step: "tick", error: msg(e) }));
 
   return {
-    app,
+    app, operator, overview,
     async stop(close: () => Promise<void>) {
       stopping = true;
       await stopLoop();

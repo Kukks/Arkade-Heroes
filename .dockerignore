@@ -8,6 +8,7 @@ apps/**
 !apps/heroes/
 apps/heroes/**
 !apps/heroes/index.html
+!apps/heroes/operator.html
 !apps/heroes/package.json
 !apps/heroes/tsconfig.json
 !apps/heroes/vite.config.ts
