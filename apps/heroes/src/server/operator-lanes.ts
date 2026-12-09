@@ -2,7 +2,7 @@ import type { OperatorLane } from "../operator.ts";
 import { laneNearFloor } from "../world/actions.ts";
 import type { Live } from "../world/audit.ts";
 import { held } from "../world/ledger.ts";
-import { MINT_LANE_V2, type Lane } from "../world/manifest.ts";
+import type { Lane } from "../world/manifest.ts";
 import type { World } from "../world/world.ts";
 
 function receipts(lane: Lane, initial: bigint | undefined, seq: bigint, gen0: bigint): OperatorLane["receipts"] {
@@ -49,7 +49,6 @@ export function operatorLanes(
       ?? (coin && laneNearFloor(coin, now) ? "Control coin too near expiry" : null);
     return {
       id: String(lane.id),
-      version: lane.artifact === MINT_LANE_V2 ? 2 : 1,
       status,
       outpoint: coin ? `${coin.txid}:${coin.vout}` : null,
       expiresAt: coin?.expiresAt ?? null,

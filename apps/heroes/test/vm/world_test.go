@@ -314,13 +314,6 @@ func (w *world) laneFrom(t *testing.T, laneID, supply int64, src source) *vmtest
 	if inst, ok := w.lanes[key]; ok {
 		return inst
 	}
-	inst := w.laneWithArtifact(t, w.laneArt, laneID, supply, src)
-	w.lanes[key] = inst
-	return inst
-}
-
-func (w *world) laneWithArtifact(t *testing.T, art *vmtest.Artifact, laneID, supply int64, src source) *vmtest.Instance {
-	t.Helper()
 	values := w.laneConstants(t, base)
 	for name, id := range map[string]asset.AssetId{"heroAsset": w.hero, "heroCtrl": w.ctrl, "seqAsset": w.seq, "gen0Asset": w.gen0} {
 		vmtest.PutAssetID(t, values, name, id)
@@ -340,7 +333,9 @@ func (w *world) laneWithArtifact(t *testing.T, art *vmtest.Artifact, laneID, sup
 	values["srcRetire"] = src.retire
 	values["srcFloor"] = vmtest.ScriptInt(t, src.floor)
 	values["srcCeil"] = vmtest.ScriptInt(t, src.ceil)
-	return vmtest.Tree(t, art, values, w.server, w.emu.PubKey())
+	inst := vmtest.Tree(t, w.laneArt, values, w.server, w.emu.PubKey())
+	w.lanes[key] = inst
+	return inst
 }
 
 // offerPieces is Offer.summon either side of the funder's key and program.

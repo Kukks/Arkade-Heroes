@@ -12,7 +12,7 @@ import { dueRenewals } from "../../src/server/renewals.ts";
 import { renewLane } from "../../src/world/actions.ts";
 import { createWorld } from "../../src/world/genesis.ts";
 import { coinAt, coinsAt, held, laneCoin, type Coin } from "../../src/world/ledger.ts";
-import { MINT_LANE_V2, serializeManifest } from "../../src/world/manifest.ts";
+import { serializeManifest } from "../../src/world/manifest.ts";
 import { renewInBatch } from "../../src/world/tx.ts";
 import { openWorld, type World } from "../../src/world/world.ts";
 import { keySigner, providers } from "../../tools/regtest.ts";
@@ -175,8 +175,7 @@ test("a coin a stranger pays to the lane's address is not renewed, and the lane'
   assert.deepEqual(due, own.map(outpoint).sort());
 });
 
-test("the publisher renews a v2 lane in a real settlement with every sat and unit preserved", async () => {
-  assert.equal(world.manifest.lanes[0]?.artifact, MINT_LANE_V2);
+test("the publisher renews a lane in a real settlement with every sat and unit preserved", async () => {
   const before = await laneCoin(world, 0n);
   const batch = await renewInBatch(world, renewLane(world, before, keySigner(secret)).legs);
   const commitment = batch.commitmentTxid;

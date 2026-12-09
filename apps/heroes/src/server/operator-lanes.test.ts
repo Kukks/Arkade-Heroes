@@ -3,13 +3,12 @@ import { test } from "node:test";
 import { UNCHECKED, type Live } from "../world/audit.ts";
 import { LANE_FLOOR } from "../world/kernel.ts";
 import type { Coin } from "../world/ledger.ts";
-import { MINT_LANE_V2, type Lane } from "../world/manifest.ts";
+import type { Lane } from "../world/manifest.ts";
 import { operatorLanes } from "./operator-lanes.ts";
 
 const now = 1_800_000_000;
 const lane: Lane = {
   id: 2n, seqSupply: 40n, treasury: "44".repeat(32), price: 500n, breedPrice: 70n, script: "51",
-  artifact: MINT_LANE_V2,
 };
 const world = { manifest: { lanes: [lane] }, assets: { seq: "seq", gen0: "gen0" } };
 const initial = new Map([[lane.id, 12n]]);
@@ -30,7 +29,6 @@ const describe = (live: Live, genesis: ReadonlyMap<bigint, bigint> | undefined =
 
 test("the lane overview only reports counters and receipts from a verified control coin", () => {
   const unseen = describe(UNCHECKED);
-  assert.equal(unseen.version, 2);
   assert.equal(unseen.status, "unverified");
   assert.equal(unseen.outpoint, null);
   assert.equal(unseen.remainingSeq, null);

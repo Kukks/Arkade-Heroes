@@ -25,7 +25,6 @@ export const EMPTY_CONTENT: WorldContent = { lore: "", dungeons: [] };
 
 export interface OperatorLane {
   readonly id: string;
-  readonly version: 1 | 2;
   readonly status: "unverified" | "open" | "pending" | "swept" | "closed";
   readonly outpoint: string | null;
   readonly expiresAt: number | null;

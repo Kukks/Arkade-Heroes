@@ -71,7 +71,7 @@ async function until(what: string, check: () => boolean | Promise<boolean>, ms =
 let operators = 0;
 
 /** A world with two lanes on a fake operator that answers only what a coordination server asks, and the server for it. */
-async function operator(t: TestContext, legacyLane = false, prices = [10_000n, 20_000n]) {
+async function operator(t: TestContext, prices = [10_000n, 20_000n]) {
   const url = `http://operator-${++operators}.test`;
   const signer = keyOf(1);
   const info = {
@@ -100,7 +100,7 @@ async function operator(t: TestContext, legacyLane = false, prices = [10_000n, 2
   trophy.addOutput({ script: Uint8Array.of(0x51), amount: 1_000n });
   trophy.addOutput(Extension.create([Packet.create([issue(null, [[0, 100n]])])]).txOut());
   const wilds = { trophy: asset.AssetId.create(trophy.id, 0).toString(), stockWindow: 50_400 };
-  const manifest = await planManifest(legacyLane ? { ...deps, programs: programsOf(deps) } : deps,
+  const manifest = await planManifest(deps,
     url, genesis.id, publisher, plan, 43_200, wilds);
   const world = await openWorld(manifest, deps);
 
@@ -389,7 +389,7 @@ test("a coin at a watched address is summoned on the lane its value matches, whi
 });
 
 test("the private console reads audited lanes and routes a matching payment to the saved preferred lane", async (t) => {
-  const f = await operator(t, false, [10_000n, 10_000n]);
+  const f = await operator(t, [10_000n, 10_000n]);
   const base = await f.start(20, undefined, 0, { adminPort: 0, ...f.webRoots() });
   const admin = f.adminUrl()!;
   assert.match(admin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -431,7 +431,7 @@ test("the private console reads audited lanes and routes a matching payment to t
 });
 
 test("parallel summons use distinct inputs in preferred order and respect the configured limit", async (t) => {
-  const f = await operator(t, false, [10_000n, 10_000n, 10_000n]);
+  const f = await operator(t, [10_000n, 10_000n, 10_000n]);
   await f.start(20, undefined, 0, { adminPort: 0 });
   await f.ready();
   const overview = await configureParallelSummons(f);
@@ -461,7 +461,7 @@ test("parallel summons use distinct inputs in preferred order and respect the co
 });
 
 test("an uncertain summon finalization keeps a lone payment off the other parallel lane", async (t) => {
-  const f = await operator(t, false, [10_000n, 10_000n]);
+  const f = await operator(t, [10_000n, 10_000n]);
   await f.start(20, undefined, 0, { adminPort: 0 });
   await f.ready();
   await configureParallelSummons(f);
@@ -1225,9 +1225,9 @@ test("failed module reads leave due controls renewing", async (t) => {
   assert.deepEqual(f.unexpected, []);
 });
 
-test("the server warns while every summon lane is swept or closed and attempts swept legacy lane and stock renewal when each window opens", async (t) => {
+test("the server warns while every summon lane is swept or closed, renews a swept lane at once and swept stock once its window opens", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T01:18:25Z") });
-  const f = await operator(t, true);
+  const f = await operator(t);
   const [swept, closed] = f.lanes as [Vtxo, Vtxo];
   const now = nowSeconds();
   const { stockWindow, trophy } = f.manifest.wilds;
@@ -1239,16 +1239,15 @@ test("the server warns while every summon lane is swept or closed and attempts s
   });
   await f.start(20, "02".repeat(32));
   await f.ready();
-  await ticks(f, 2);
+  await until("swept lane renewal intent", () => f.intents.length === 1);
   const ready = await f.call("/api/ready");
   assert.deepEqual([ready.status, ready.body], [200, { ready: true, warnings: ["summoning unavailable: all lanes are swept or closed"] }]);
-  assert.deepEqual(renewed(f), []);
-  t.mock.timers.tick(1_000);
-  await until("swept lane renewal intent", () => f.intents.length === 1);
   assert.deepEqual(renewed(f), [outpointOf(swept)]);
   Object.assign(swept, { isSwept: false, expiresAt: String(now + LANE_WINDOW * 2) });
   await until("the summon warning clears when a lane reopens", async () => (await f.call("/api/ready")).body.warnings === undefined);
-  t.mock.timers.tick((LANE_WINDOW - stockWindow) * 1_000);
+  await ticks(f, 2);
+  assert.deepEqual(renewed(f), [outpointOf(swept)]);
+  t.mock.timers.tick((LANE_WINDOW + 1 - stockWindow) * 1_000);
   await until("swept stock renewal intent", () => f.intents.length === 2);
   assert.deepEqual(renewed(f), [outpointOf(swept), outpointOf(stock)]);
   await f.stop();

@@ -96,7 +96,7 @@ function Lanes({ data }: { data: OperatorOverview }) {
           <div className="operator-lane-head">
             <h3>Lane {lane.id}</h3>
             <span className="operator-state" data-state={lane.status}>{laneStatus[lane.status]}</span>
-            <span className="operator-note">v{lane.version}{data.settings.preferredLane === lane.id && " · Preferred for summons"}</span>
+            {data.settings.preferredLane === lane.id && <span className="operator-note">Preferred for summons</span>}
           </div>
           <dl className="operator-lane-values">
             <div><dt>Starter summons left</dt><dd>{amount(lane.remainingGen0)}</dd></div>

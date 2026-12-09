@@ -71,3 +71,5 @@ Copy-Item -LiteralPath .world/mutinynet/manifest.json -Destination deploy/mutiny
 ```
 
 Commit `deploy/mutinynet/manifest.json` as written. The next build pins the page to it, and the page checks the pin against `/world.json` before opening the world. Put `publisher.key` into the host's runtime secret store. Until the manifest is present, the image can build and its default command exits with a message naming the missing manifest.
+
+To replace a world while keeping the host's publisher secret, pass that key with `--publisher-key <file>`; otherwise genesis makes a new one. The server refuses to start with a publisher key that is not the manifest's publisher. A new world has new assets and coins, so clear the server's SQLite volume when its image starts serving the new manifest.

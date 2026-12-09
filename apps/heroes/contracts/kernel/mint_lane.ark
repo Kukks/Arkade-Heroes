@@ -189,7 +189,11 @@ contract MintLane(
   }
 
   function renew(signature sig) {
-    requireRenewal();
+    // Checkpoint sweeps run on their own clock and can precede the batch's renewal window.
+    require(tx.proof.field("type") == "register", "batch register proof");
+    require(tx.proof.field("onchain_output_indexes") == "[]", "offchain outputs only");
+    int continuation = this.activeInputIndex - 1;
+    require(this.tunnel(continuation), "lane preserved");
     require(checkSig(sig, publisher), "publisher");
     int n = tx.assetGroups.length;
     require(n <= 4, "at most four asset groups");

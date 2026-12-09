@@ -87,6 +87,7 @@ test("the keeper recovers swept controls, trophy stock and playable pools withou
     swept(at(match, deathMatch.poolWindow + 1)),
     swept(at(match, deathMatch.poolWindow - 1)),
     { ...at(gear!.script, LANE_WINDOW - 2), assets: [forge] },
+    swept({ ...at(gear!.script, LANE_WINDOW + 1), assets: [forge] }),
   ]);
   assert.deepEqual(dueRenewals(world, coins, now, new Set([batch])).map((d) => [d.kind, d.coin.vout]),
     [["forge", 4], ["lane", 1], ["lane", 2], ["lane", 0], ["forge", 13], ["stock", 5], ["deathMatch", 12], ["pool", 8]]);

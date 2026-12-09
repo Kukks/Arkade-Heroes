@@ -26,6 +26,11 @@ const required = (name: string) => {
   return value;
 };
 const pathArg = (name: string) => resolve(process.env.INIT_CWD ?? process.cwd(), required(name));
+const secretKey = (name: string) => {
+  const key = readFileSync(pathArg(name), "utf8").trim();
+  if (!/^[\da-f]{64}$/i.test(key)) throw new Error(`${name} needs a file containing a 32-byte hex key.`);
+  return hex.decode(key.toLowerCase());
+};
 
 const laneCountText = option("--lanes") ?? "1";
 const laneCount = Number(laneCountText);
@@ -61,14 +66,12 @@ if (regtest) {
   if (requiredSats > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("The requested world needs too many sats.");
   const timeoutMs = Number(option("--funding-timeout") ?? 3_600) * 1_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) throw new Error("--funding-timeout needs a positive number of seconds.");
-  const key = readFileSync(pathArg("--wallet-key"), "utf8").trim();
-  if (!/^[\da-f]{64}$/i.test(key)) throw new Error("--wallet-key needs a file containing a 32-byte hex key.");
-  wallet = await keyWallet(stack, hex.decode(key));
+  wallet = await keyWallet(stack, secretKey("--wallet-key"));
   await waitForGenesisFunds(wallet, requiredSats, timeoutMs);
 }
 
 const walletScript = ArkAddress.decode(await wallet.getOwnAddress()).pkScript;
-const publisher = schnorr.utils.randomSecretKey();
+const publisher = option("--publisher-key") ? secretKey("--publisher-key") : schnorr.utils.randomSecretKey();
 const publisherHex = hex.encode(publisher) + "\n";
 if (!regtest) {
   mkdirSync(out, { recursive: true });

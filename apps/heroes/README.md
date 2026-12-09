@@ -26,7 +26,7 @@ The Arkade Script sources are in `contracts/`:
 | Contract | Source | Its coins |
 | --- | --- | --- |
 | `Hero` | `kernel/hero.ark` | One per hero: HERO units equal to the hero's serial, its sheet, state and roll records, a purse of sats, and a bag of up to six kinds of other assets. |
-| `MintLane` | `kernel/mint_lane_v2.ark`, `kernel/mint_lane.ark` | One per lane: a HERO_CTRL unit and the lane's SEQ and GEN0 counters. It mints every egg, for an offer or after a breeding, and pays the lane's price, or its breeding price, to the treasury. A lane may also name one source world, and `immigrate` mints the hero retiring from it; a lane with no source names none. |
+| `MintLane` | `kernel/mint_lane.ark` | One per lane: a HERO_CTRL unit and the lane's SEQ and GEN0 counters. It mints every egg, for an offer or after a breeding, and pays the lane's price, or its breeding price, to the treasury. A lane may also name one source world, and `immigrate` mints the hero retiring from it; a lane with no source names none. |
 | `GenesisVault` | `kernel/genesis_vault.ark` | One per lane at genesis: that lane's HERO_CTRL, SEQ and GEN0, until the publisher binds the coin to the lane's script. |
 | `Offer` | `kernel/offer.ark` | A funder's sats, spendable only on an egg minted in the same transaction and owned by the funder; the funder can cancel. |
 | `Fund` | `kernel/fund.ark` | A funder's sats and the units of at most one asset, spendable only into a hero the funder owns; the funder can cancel. |
@@ -39,7 +39,7 @@ The Arkade Script sources are in `contracts/`:
 
 `Hero.renew` and `Hero.keep` are batch renewal spend paths for a hero outside a session. Both require the renewal window to have opened and preserve the script, full value, all assets, sheet and state at the paired output. A proof that registers a base-layer output is refused. `renew` takes the owner's transaction signature and preserves the hero's roll record if present. `keep` checks signed consent against the key in the sheet. Act code 21 binds the world ID, hero serial, current epoch and consent deadline. The consent remains valid as the sequence advances and ends at the deadline or when a bump, transfer or sale advances the epoch. `keep` refuses an input carrying that hero's stage-0 roll and requires the renewed output to omit that hero's roll. A hunt outcome can still be read from its original transaction.
 
-New worlds select `mint_lane_v2` in each lane's manifest entry. The publisher signs `renew`, which registers a batch with virtual outputs only. The paired output must keep the original script, every sat, and the same HERO_CTRL, SEQ and GEN0 units. An existing lane with no artifact field retains the original renewal window and script.
+The publisher signs `MintLane.renew`, which registers a batch with virtual outputs only. It has no renewal window, so a lane the operator has swept renews at once. The paired output must keep the script, every sat, and the same HERO_CTRL, SEQ and GEN0 units.
 
 ```mermaid
 flowchart LR
@@ -289,7 +289,7 @@ pnpm runs the script in `apps/heroes`, so relative paths in these variables reso
 7. takes the next step nobody else needs to sign for in each hunt, duel and death match: a hunt's beacon step, a fight's forfeit, reveal and run, a death match's burial, and the release of heroes whose session passed its deadline;
 8. with the publisher's key, renews lane and Forge controls, Wilds stock, and `Duel` and `DeathMatch` pools as their contract windows open. The round includes recoverable swept controls, TROPHY-bearing stock, and combat pools. Pools still needed by sessions, or whose sessions could not all be read, wait (see [How long a module coin lives](#how-long-a-module-coin-lives)). Each successful renewal logs its batch commitment.
 
-The server schedules healthy lane and Forge controls in their final 24 hours. It submits a swept `mint_lane_v2` coin immediately. A swept original lane or Forge coin waits for its contract's 24-hour window. The number of lanes is fixed by the world's issued control units.
+The server schedules healthy lane and Forge controls in their final 24 hours. It submits a swept lane immediately. A swept Forge coin waits for its contract's 24-hour window. The number of lanes is fixed by the world's issued control units.
 
 The server stops watching an offer, bid or item offer when two consecutive complete reads of its address show no qualifying unspent coin. A summon offer needs a coin worth a lane's price plus the carrier, a bid needs at least its maximum price plus the carrier, and an item offer needs a coin holding exactly the units it gives. A read that shows a qualifying coin clears the miss count. A failed or unanswered read leaves the count alone, and a restart starts the count fresh. Each table holds up to 10,000 registrations and answers 503 for a new registration while full. After dropping an item offer, the server keeps looking for transactions to complete at that address until two complete reads show none pending.
 

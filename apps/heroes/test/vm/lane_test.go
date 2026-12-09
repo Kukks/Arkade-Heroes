@@ -623,10 +623,10 @@ func TestLaneRenew(t *testing.T) {
 	}, []signedRow{
 		{"L1", "publisher's signature in a register proof", nil, "", nil},
 		{"L2", "another key", func(c *signedCase) { c.signer = w.stranger.priv }, "publisher", nil},
-		{"L3", "outside a proof", func(c *signedCase) { c.proof, c.message = false, "" }, "requireRenewal();", nil},
+		{"L3", "outside a proof", func(c *signedCase) { c.proof, c.message = false, "" }, "batch register proof", nil},
 		{"L4", "an asset dropped", func(c *signedCase) {
 			c.outs[0].Assets = w.assets(w.ctrl, int64(1), w.seq, int64(990))
-		}, "requireRenewal();", []string{"source assets"}},
+		}, "lane preserved", []string{"source assets"}},
 		{"L5", "HERO minted to a hero address beside the lane", func(c *signedCase) {
 			c.outs = append(c.outs, vmtest.Output{Script: w.heroTree(t, base+7).PkScript, Value: 0, Assets: w.heroCoin(base + 7)})
 		}, "nothing made or destroyed", nil},
@@ -637,7 +637,7 @@ func TestLaneRenew(t *testing.T) {
 		{"L7", "a counter unit moved onto the lane from a second coin", func(c *signedCase) {
 			c.extra = []vmtest.Input{{Script: otherScript, Value: 1000, Assets: w.assets(w.seq, int64(1))}}
 			c.outs[0].Assets = w.assets(w.ctrl, int64(1), w.seq, int64(991), w.gen0, int64(40))
-		}, "requireRenewal();", nil},
+		}, "lane preserved", []string{"source assets"}},
 		{"L8", "a second coin's counter unit burned", func(c *signedCase) {
 			c.extra = []vmtest.Input{{Script: otherScript, Value: 1000, Assets: w.assets(w.seq, int64(1))}}
 		}, "nothing made or destroyed", nil},
@@ -652,25 +652,12 @@ func TestLaneRenew(t *testing.T) {
 	})
 }
 
-func TestLaneRenewV2(t *testing.T) {
+func TestLaneRenewEarly(t *testing.T) {
 	w := load(t)
-	legacy := w.lane(t, 3, 1000)
-	art := vmtest.Compile(t, "../../contracts/kernel/mint_lane_v2.ark")
-	lane := w.laneWithArtifact(t, art, 3, 1000, noSource())
-	if bytes.Equal(legacy.PkScript, lane.PkScript) {
-		t.Fatal("renewal changes the lane's script")
-	}
-	if len(legacy.Scripts) != len(lane.Scripts) {
-		t.Fatal("renewal changed the lane's functions")
-	}
-	for name, script := range legacy.Scripts {
-		if name != "renew" && !bytes.Equal(script, lane.Scripts[name]) {
-			t.Fatalf("v2 changed %s", name)
-		}
-	}
+	lane := w.lane(t, 3, 1000)
 	start := func() signedCase {
 		return signedCase{
-			inst: lane, art: art, fn: "renew", value: laneValue, assets: w.laneHoldings(),
+			inst: lane, art: w.laneArt, fn: "renew", value: laneValue, assets: w.laneHoldings(),
 			witness: map[string][]byte{"sig": {}}, signer: w.publisher.priv,
 			proof: true, message: register, clock: now, expiry: now + 7*86_400,
 			before: []vmtest.Input{{Script: otherScript, Value: 1000}},
@@ -681,29 +668,25 @@ func TestLaneRenewV2(t *testing.T) {
 		}
 	}
 	w.runSigned(t, start, []signedRow{
-		{"LV2-early", "publisher renews a lane before the final 24 hours", nil, "", nil},
-		{"LV2-legacy", "the deployed lane still enforces the final 24 hours", func(c *signedCase) {
-			c.inst, c.art = legacy, w.laneArt
-			c.outs[1].Script = legacy.PkScript
-		}, "requireRenewal();", nil},
-		{"LV2-key", "another key's signature", func(c *signedCase) { c.signer = w.stranger.priv }, "publisher", nil},
-		{"LV2-spend", "outside a proof", func(c *signedCase) { c.proof, c.message = false, "" }, "batch register proof", nil},
-		{"LV2-pending", "pending proof", func(c *signedCase) { c.message = pending }, "batch register proof", nil},
-		{"LV2-onchain", "register proof with an onchain output", func(c *signedCase) {
+		{"LE-early", "publisher renews a lane before the final 24 hours", nil, "", nil},
+		{"LE-key", "another key's signature", func(c *signedCase) { c.signer = w.stranger.priv }, "publisher", nil},
+		{"LE-spend", "outside a proof", func(c *signedCase) { c.proof, c.message = false, "" }, "batch register proof", nil},
+		{"LE-pending", "pending proof", func(c *signedCase) { c.message = pending }, "batch register proof", nil},
+		{"LE-base", "register proof with a base-layer output", func(c *signedCase) {
 			c.message = `{"type":"register","onchain_output_indexes":[0]}`
 		}, "offchain outputs only", nil},
-		{"LV2-pair", "the continuation at another input's output", func(c *signedCase) {
+		{"LE-pair", "the continuation at another input's output", func(c *signedCase) {
 			c.outs[0], c.outs[1] = c.outs[1], c.outs[0]
 		}, "lane preserved", []string{"source script"}},
-		{"LV2-sats", "the continuation one sat short", func(c *signedCase) {
+		{"LE-sats", "the continuation one sat short", func(c *signedCase) {
 			c.outs[0].Value++
 			c.outs[1].Value--
 		}, "lane preserved", []string{"source value"}},
-		{"LV2-assets", "starter units sent to another output", func(c *signedCase) {
+		{"LE-assets", "starter units sent to another output", func(c *signedCase) {
 			c.outs[0].Assets = w.assets(w.gen0, int64(40))
 			c.outs[1].Assets = w.assets(w.ctrl, int64(1), w.seq, int64(990))
 		}, "lane preserved", []string{"source assets"}},
-		{"LV2-issue", "a fresh asset issued beside the lane", func(c *signedCase) {
+		{"LE-issue", "a fresh asset issued beside the lane", func(c *signedCase) {
 			c.groups = asset.Packet{issue(0, 5)}
 		}, "nothing made or destroyed", nil},
 	})
