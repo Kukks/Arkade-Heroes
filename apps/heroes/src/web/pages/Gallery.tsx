@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { GENOME_BYTES } from "../../engine/genome.ts";
 import { Creature } from "../render/Creature.tsx";
+import { TIERS } from "../ui/HeroCard.tsx";
 import {
   BODY_PAINTS, CRESTS, CREST_FINISHES, FRAMES, MANTLE_PAINTS, MANTLES, PORTRAIT_COMBINATIONS,
-  type HeroLook,
+  availablePieceCount, pieceTier, type HeroLook,
 } from "../render/foundry/appearance.ts";
 import crestAtlas from "../render/foundry/crests.png";
 import frameAtlas from "../render/foundry/frames.png";
@@ -34,6 +35,7 @@ function pieceStyle(layer: typeof LAYERS[number], index: number): CSSProperties 
 export function Gallery() {
   const [look, setLook] = useState<HeroLook>(STARTERS[0]!);
   const [active, setActive] = useState<number>(0);
+  const [tier, setTier] = useState(0);
   const preview = useRef<HTMLElement>(null);
   const pieces = useRef<HTMLDivElement>(null);
   const layer = LAYERS[active]!;
@@ -41,20 +43,25 @@ export function Gallery() {
   const partName = layer.parts[partIndex]!.name;
   const paintName = layer.finishes[look[layer.paint]]!.name;
   const appearance = FRAMES[look.frame]!;
+  const available = availablePieceCount(tier);
+  const tierStart = tier === 0 ? 0 : availablePieceCount(tier - 1);
 
   useLayoutEffect(() => {
     const list = pieces.current;
     const tile = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-    if (!list || !tile || list.scrollWidth <= list.clientWidth) return;
+    if (!list || !tile) return;
     if (tile.offsetLeft < list.scrollLeft) list.scrollLeft = tile.offsetLeft;
     const right = tile.offsetLeft + tile.offsetWidth;
     if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
-  }, [active, partIndex]);
+    if (tile.offsetTop < list.scrollTop) list.scrollTop = tile.offsetTop;
+    const bottom = tile.offsetTop + tile.offsetHeight;
+    if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }, [active, partIndex, tier]);
 
   function shuffle() {
     const next = { ...look };
-    for (const { part, paint, parts, finishes } of LAYERS) {
-      next[part] = randomIndex(parts.length);
+    for (const { part, paint, finishes } of LAYERS) {
+      next[part] = randomIndex(available);
       next[paint] = randomIndex(finishes.length);
     }
     setLook(next);
@@ -66,6 +73,13 @@ export function Gallery() {
     preview.current?.scrollIntoView({ block: "start" });
   }
 
+  function previewTier(next: number) {
+    if (next === tier) return;
+    setTier(next);
+    const first = next === 0 ? 0 : availablePieceCount(next - 1);
+    setLook((current) => ({ ...current, frame: first, mantle: first, crest: first }));
+  }
+
   return (
     <div className="hero-gallery">
       <header className="page-head gallery-head">
@@ -73,7 +87,7 @@ export function Gallery() {
         <p>{PORTRAIT_COMBINATIONS.toLocaleString("en-US")} portrait combinations</p>
       </header>
 
-      <section className="gallery-workbench" ref={preview} tabIndex={-1} aria-labelledby="gallery-preview-heading">
+      <section className="gallery-workbench" ref={preview} tabIndex={-1} aria-labelledby="gallery-preview-heading" data-gallery-tier={TIERS[tier]?.toLowerCase()}>
         <figure className="gallery-preview">
           <div className="gallery-stage">
             <Creature genome={PREVIEW_GENOME} look={look} label={appearance.name} transparent />
@@ -81,6 +95,7 @@ export function Gallery() {
           <figcaption className="gallery-caption">
             <strong>{appearance.name}</strong>
             <span>{appearance.role}</span>
+            <span className="gallery-art-tier" data-piece-tier={TIERS[pieceTier(look.frame)]?.toLowerCase()}>{TIERS[pieceTier(look.frame)]} body</span>
           </figcaption>
         </figure>
 
@@ -89,6 +104,13 @@ export function Gallery() {
             <h2 id="gallery-preview-heading">Explore looks</h2>
             <button type="button" className="btn primary" onClick={shuffle}>Shuffle look</button>
           </div>
+          <div className="gallery-tiers" role="group" aria-label="Rarity preview">
+            {TIERS.map((name, index) => (
+              <button key={name} type="button" className="btn" aria-pressed={tier === index}
+                data-piece-tier={name.toLowerCase()} onClick={() => previewTier(index)}>{name}</button>
+            ))}
+          </div>
+          <p className="gallery-tier-note"><strong>{available} shapes per layer.</strong> Each part unlocks through its own gene.</p>
           <div className="gallery-layers" role="group" aria-label="Portrait layer">
             {LAYERS.map(({ label, part }, index) => (
               <button key={part} type="button" className="btn" aria-pressed={active === index} onClick={() => setActive(index)}>{label}</button>
@@ -97,8 +119,9 @@ export function Gallery() {
           <fieldset className="gallery-options">
             <legend>Shape <span>{partName}</span></legend>
             <div className="gallery-pieces" ref={pieces} key={layer.part}>
-              {layer.parts.map(({ name }, index) => (
+              {layer.parts.slice(0, available).map(({ name }, index) => (
                 <button key={name} type="button" className="gallery-piece" aria-pressed={look[layer.part] === index}
+                  data-piece-tier={TIERS[pieceTier(index)]?.toLowerCase()}
                   onClick={() => setLook((current) => ({ ...current, [layer.part]: index }))}>
                   <span className="gallery-piece-art" aria-hidden="true" style={pieceStyle(layer, index)} />
                   <span>{name}</span>
@@ -121,11 +144,11 @@ export function Gallery() {
       </section>
 
       <section className="gallery-roster" aria-labelledby="gallery-roster-heading">
-        <h2 id="gallery-roster-heading">Hero forms</h2>
+        <h2 id="gallery-roster-heading">{TIERS[tier]} hero forms</h2>
         <div className="gallery-archetypes">
-          {FRAMES.map(({ name, role }, index) => (
-            <button key={name} type="button" className="gallery-archetype" onClick={() => exploreStarter(index)}>
-              <Creature genome={PREVIEW_GENOME} look={STARTERS[index]!} transparent />
+          {FRAMES.slice(tierStart, available).map(({ name, role }, index) => (
+            <button key={name} type="button" className="gallery-archetype" data-piece-tier={TIERS[tier]?.toLowerCase()} onClick={() => exploreStarter(tierStart + index)}>
+              <Creature genome={PREVIEW_GENOME} look={STARTERS[tierStart + index]!} transparent />
               <strong>{name}</strong>
               <span>{role}</span>
             </button>

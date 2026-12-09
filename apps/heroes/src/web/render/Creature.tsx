@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { traits } from "../../engine/traits.ts";
-import type { HeroLook } from "./foundry/appearance.ts";
+import { lookForGenome, pieceTier, type HeroLook } from "./foundry/appearance.ts";
 import { HERO_H, HERO_W, loadHeroAtlases, paintHero } from "./foundry/paintHero.ts";
 import { H, W, paint } from "./paint.ts";
 
@@ -13,6 +13,8 @@ interface CreatureProps {
   wild?: boolean;
   look?: HeroLook;
 }
+
+const SHIMMER = [0, .05, .13, .25, .34, .25, .13, .05, 0, 0, 0, 0, 0, 0] as const;
 
 export function Creature({ genome, size, label, transparent = false, wild = false, look }: CreatureProps) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -29,12 +31,43 @@ export function Creature({ genome, size, label, transparent = false, wild = fals
     };
     if (wild) { drawLegacy(); return; }
     let active = true;
+    let stop = () => {};
     void loadHeroAtlases().then((atlases) => {
       if (!active) return;
-      paintHero(ctx, atlases, genome, transparent, look);
+      const art = look ?? lookForGenome(genome);
+      const draw = (shimmer = 0) => paintHero(ctx, atlases, genome, transparent, art, shimmer);
+      draw();
       ctx.canvas.dataset.portraitArt = "foundry";
+      if (![art.frame, art.mantle, art.crest].some((part) => pieceTier(part) === 4)) return;
+      const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let visible = false;
+      let timer: number | undefined;
+      let frame = 0;
+      const update = () => {
+        if (visible && !motion.matches) {
+          timer ??= window.setInterval(() => {
+            draw(SHIMMER[frame % SHIMMER.length]);
+            frame++;
+          }, 125);
+        } else if (timer !== undefined) {
+          window.clearInterval(timer);
+          timer = undefined;
+          draw();
+        }
+      };
+      const observer = new IntersectionObserver(([entry]) => {
+        visible = Boolean(entry?.isIntersecting);
+        update();
+      });
+      observer.observe(ctx.canvas);
+      motion.addEventListener("change", update);
+      stop = () => {
+        observer.disconnect();
+        window.clearInterval(timer);
+        motion.removeEventListener("change", update);
+      };
     }, () => { if (active) drawLegacy(); });
-    return () => { active = false; };
+    return () => { active = false; stop(); };
   }, [genome, transparent, wild, look]);
   return (
     <canvas

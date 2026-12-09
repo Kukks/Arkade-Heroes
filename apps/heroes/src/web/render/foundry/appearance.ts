@@ -1,4 +1,4 @@
-import { GENOME_BYTES, Locus, expressed, variantOf } from "../../../engine/genome.ts";
+import { GENOME_BYTES, Locus, expressed, tierOf, variantOf } from "../../../engine/genome.ts";
 
 export { fitCrest } from "./crest-fit.ts";
 export { CREST_MOUNTS, FRAME_MOUNTS } from "./mounts.ts";
@@ -28,6 +28,30 @@ export const FRAMES = [
   { name: "Prism Core", role: "Crystal automaton", description: "Light splits across the facets of a hovering crystal chassis." },
   { name: "Foundry Titan", role: "Furnace automaton", description: "A heavy industrial frame with the glow of a furnace behind its grilles." },
   { name: "Skyline Ace", role: "Stunt pilot", description: "A trim flight suit with bright markings for the city air races." },
+  { name: "Copper Strider", role: "Long-range courier", description: "Tall copper joints carry this courier across broken roads." },
+  { name: "Tunnel Surveyor", role: "Underground surveyor", description: "A low, reinforced frame for mapping passages beneath the city." },
+  { name: "Relay Sentry", role: "Signal guard", description: "An upright relay chassis built to keep the signal in view." },
+  { name: "Forge Squire", role: "Workshop defender", description: "Broad mitts and an industrial shell protect the works." },
+  { name: "Dusk Pilgrim", role: "Twilight traveler", description: "A narrow traveling frame wrapped in dusk-colored cloth." },
+  { name: "Glass Scribe", role: "Crystal archivist", description: "Translucent armor houses the scribe's delicate instruments." },
+  { name: "Reef Walker", role: "Deepwater explorer", description: "A wide pressure shell and firm footing suit the sea floor." },
+  { name: "Vector Monk", role: "Kinetic adept", description: "Its angular frame leans into every sudden change of direction." },
+  { name: "Meteor Knight", role: "Impact knight", description: "Layered armor shields the frame like the crust of a meteor." },
+  { name: "Cold-Iron Seer", role: "Iron oracle", description: "A rigid mask shelters the vision at the center of the frame." },
+  { name: "Arc Runner", role: "Circuit racer", description: "A light sprint frame channels current through its joints." },
+  { name: "Echo Marshal", role: "Resonance officer", description: "Wide resonators carry its calls across the field." },
+  { name: "Quake Engine", role: "Seismic automaton", description: "A low, massive frame built around a seismic core." },
+  { name: "Astral Diver", role: "Starlight navigator", description: "A sealed suit for navigating the gaps between stars." },
+  { name: "Rift Regent", role: "Rift sovereign", description: "A high collar and long silhouette mark the ruler of a fractured realm." },
+  { name: "Citadel Walker", role: "Walking fortress", description: "Fortress plates turn its broad frame into moving cover." },
+  { name: "Comet Lancer", role: "Meteor patrol", description: "A tapered flight frame points toward its next charge." },
+  { name: "Mirror Oracle", role: "Reflection keeper", description: "Its reflective plates hold a glimpse of a different angle." },
+  { name: "Solar Colossus", role: "Sun-forged giant", description: "A towering shell holds the glow of a solar forge." },
+  { name: "Crownless King", role: "Exiled sovereign", description: "A sweeping royal silhouette carries the scars of exile." },
+  { name: "Paradox Core", role: "Shifting construct", description: "Several offset planes enclose a single unstable core." },
+  { name: "Horizon Seraph", role: "Horizon sentinel", description: "A suspended frame keeps watch at the edge of the sky." },
+  { name: "Blackstar Revenant", role: "Void revenant", description: "A dark armored outline traces the light it has swallowed." },
+  { name: "Atlas Prime", role: "Prime automaton", description: "Its massive chassis carries the last engines of Atlas." },
 ] as const;
 
 export const MANTLES = [
@@ -39,6 +63,14 @@ export const MANTLES = [
   { name: "Slab Braces" }, { name: "Ash Streamers" }, { name: "Induction Coils" },
   { name: "Void Tassels" }, { name: "Circuit Scabbards" }, { name: "Lantern Rig" },
   { name: "Prism Arrays" }, { name: "Foundry Pistons" }, { name: "Skyline Thrusters" },
+  { name: "Copper Sails" }, { name: "Tunnel Plate" }, { name: "Relay Rods" },
+  { name: "Forge Vents" }, { name: "Dusk Shawl" }, { name: "Glass Leaves" },
+  { name: "Reef Boilers" }, { name: "Vector Blades" }, { name: "Meteor Slabs" },
+  { name: "Cold-Iron Wings" }, { name: "Arc Conductors" }, { name: "Echo Spurs" },
+  { name: "Quake Columns" }, { name: "Astral Flares" }, { name: "Rift Throne" },
+  { name: "Citadel Plates" }, { name: "Comet Streamers" }, { name: "Mirror Array" },
+  { name: "Solar Disc" }, { name: "Crown Banner" }, { name: "Paradox Orbit" },
+  { name: "Horizon Gates" }, { name: "Blackstar Shroud" }, { name: "Atlas Engines" },
 ] as const;
 
 export const CRESTS = [
@@ -50,6 +82,14 @@ export const CRESTS = [
   { name: "Keystone Crown" }, { name: "Ash Emblem" }, { name: "Magnet Clips" },
   { name: "Void Knot" }, { name: "Circuit Crest" }, { name: "Lantern Halo" },
   { name: "Prism Tiara" }, { name: "Foundry Studs" }, { name: "Skyline Vane" },
+  { name: "Copper Ridge" }, { name: "Survey Lamp" }, { name: "Relay Dish" },
+  { name: "Forge Visor" }, { name: "Dusk Brooch" }, { name: "Glass Quill" },
+  { name: "Reef Diadem" }, { name: "Vector Prongs" }, { name: "Meteor Crown" },
+  { name: "Cold-Iron Halo" }, { name: "Arc Fork" }, { name: "Echo Pin" },
+  { name: "Quake Helm" }, { name: "Astral Ring" }, { name: "Rift Crown" },
+  { name: "Citadel Pennon" }, { name: "Comet Crest" }, { name: "Mirror Sigil" },
+  { name: "Solar Crown" }, { name: "King's Fragment" }, { name: "Paradox Glyph" },
+  { name: "Horizon Halo" }, { name: "Blackstar Diadem" }, { name: "Atlas Beacon" },
 ] as const;
 
 export interface Paint {
@@ -108,13 +148,25 @@ export const CREST_FINISHES: readonly Paint[] = [
   { name: "Black steel", color: "#505662", saturation: 0.05, brightness: 0.53 },
 ];
 
+const COMMON_PIECES = 24;
+const PIECES_PER_TIER = 6;
+const LEGENDARY_TIER = 4;
+
+export function availablePieceCount(tier: number): number {
+  return COMMON_PIECES + PIECES_PER_TIER * Math.min(LEGENDARY_TIER, Math.max(0, tier));
+}
+
+export function pieceTier(index: number): number {
+  return Math.max(0, Math.ceil((index + 1 - COMMON_PIECES) / PIECES_PER_TIER));
+}
+
 const traits = {
-  frame: { locus: Locus.BODY, options: FRAMES },
-  mantle: { locus: Locus.PATTERN, options: MANTLES },
-  crest: { locus: Locus.CREST, options: CRESTS },
-  bodyPaint: { locus: Locus.PALETTE, options: BODY_PAINTS },
-  mantlePaint: { locus: Locus.EYES, options: MANTLE_PAINTS },
-  crestFinish: { locus: Locus.AURA, options: CREST_FINISHES },
+  frame: { locus: Locus.BODY, options: FRAMES, tiered: true },
+  mantle: { locus: Locus.PATTERN, options: MANTLES, tiered: true },
+  crest: { locus: Locus.CREST, options: CRESTS, tiered: true },
+  bodyPaint: { locus: Locus.PALETTE, options: BODY_PAINTS, tiered: false },
+  mantlePaint: { locus: Locus.EYES, options: MANTLE_PAINTS, tiered: false },
+  crestFinish: { locus: Locus.AURA, options: CREST_FINISHES, tiered: false },
 } as const;
 
 export type HeroLook = Readonly<Record<keyof typeof traits, number>>;
@@ -124,15 +176,17 @@ export const PORTRAIT_COMBINATIONS = Object.values(traits).reduce(
   1,
 );
 
-function traitIndex(allele: number, optionCount: number): number {
-  return variantOf(allele) % optionCount;
+function traitIndex(allele: number, trait: (typeof traits)[keyof HeroLook]): number {
+  const variant = variantOf(allele);
+  if (!trait.tiered) return variant % trait.options.length;
+  return variant < availablePieceCount(tierOf(allele)) ? variant : variant % COMMON_PIECES;
 }
 
 export function lookForGenome(genome: Uint8Array): HeroLook {
   if (genome.length !== GENOME_BYTES) throw new RangeError("Invalid hero genome length.");
   const index = (name: keyof HeroLook) => {
-    const { locus, options } = traits[name];
-    return traitIndex(expressed(genome, locus), options.length);
+    const trait = traits[name];
+    return traitIndex(expressed(genome, trait.locus), trait);
   };
   return {
     frame: index("frame"), mantle: index("mantle"), crest: index("crest"),
@@ -142,5 +196,5 @@ export function lookForGenome(genome: Uint8Array): HeroLook {
 
 export function appearanceForAllele(locus: number, allele: number): string | undefined {
   const trait = Object.values(traits).find((candidate) => candidate.locus === locus);
-  return trait?.options[traitIndex(allele, trait.options.length)]?.name;
+  return trait?.options[traitIndex(allele, trait)]?.name;
 }

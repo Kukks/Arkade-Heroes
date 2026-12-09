@@ -4,10 +4,14 @@ import { crc32, deflateSync } from "node:zlib";
 import { drawFrame } from "./frames.mjs";
 import { drawNewFrame, newFrameMounts } from "./frames-new.mjs";
 import { drawFrameType, typeFrameMounts } from "./frames-types.mjs";
+import { drawTieredFrameLow, tieredFrameLowMounts } from "./frames-tiered-low.mjs";
+import { drawTieredFrameHigh, tieredFrameHighMounts } from "./frames-tiered-high.mjs";
 import { drawMantle } from "./mantles.mjs";
 import { drawNewMantle } from "./mantles-new.mjs";
+import { drawTieredMantle } from "./mantles-tiered.mjs";
 import { drawCrest } from "./crests.mjs";
 import { drawNewCrest, newCrestMounts } from "./crests-new.mjs";
+import { drawTieredCrest } from "./crests-tiered.mjs";
 import { fitCrest } from "../crest-fit.ts";
 
 const cell = 64;
@@ -118,20 +122,29 @@ function sheet(count, draw) {
   return { rgba, height };
 }
 
-const frames = sheet(24, (p, i) => {
-  if (i < 12) drawFrame(p, i);
-  else if (i < 18) drawNewFrame(p, i);
-  else drawFrameType(p, i);
-});
-const mantles = sheet(24, (p, i) => i < 12 ? drawMantle(p, i) : drawNewMantle(p, i));
-const crests = sheet(24, (p, i) => i < 12 ? drawCrest(p, i) : drawNewCrest(p, i));
-
 const originalFrameMounts = [
   [32, 11, 23, 16], [32, 11, 25, 16], [32, 9, 20, 15], [32, 11, 25, 14],
   [32, 10, 20, 16], [32, 9, 21, 15], [32, 11, 22, 16], [32, 11, 24, 15],
   [32, 11, 25, 16], [32, 8, 20, 16], [32, 11, 23, 15], [32, 9, 22, 15],
 ].map(([x, y, span, brow]) => ({ x, y, span, brow }));
-const frameMounts = [...originalFrameMounts, ...newFrameMounts, ...typeFrameMounts];
+const frameMounts = [...originalFrameMounts, ...newFrameMounts, ...typeFrameMounts, ...tieredFrameLowMounts, ...tieredFrameHighMounts];
+const frames = sheet(frameMounts.length, (p, i) => {
+  if (i < 12) drawFrame(p, i);
+  else if (i < 18) drawNewFrame(p, i);
+  else if (i < 24) drawFrameType(p, i);
+  else if (i < 36) drawTieredFrameLow(p, i);
+  else drawTieredFrameHigh(p, i);
+});
+const mantles = sheet(frameMounts.length, (p, i) => {
+  if (i < 12) drawMantle(p, i);
+  else if (i < 24) drawNewMantle(p, i);
+  else drawTieredMantle(p, i);
+});
+const crests = sheet(frameMounts.length, (p, i) => {
+  if (i < 12) drawCrest(p, i);
+  else if (i < 24) drawNewCrest(p, i);
+  else drawTieredCrest(p, i);
+});
 
 const hasInk = ({ rgba }, i, x, y) => rgba[cellIndex(i, x, y) + 3] !== 0;
 const crestMounts = frameMounts.map((_, i) => {

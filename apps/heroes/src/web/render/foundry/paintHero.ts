@@ -1,7 +1,7 @@
 import { elementOf } from "../../../engine/genome.ts";
 import {
   BODY_PAINTS, CREST_FINISHES, CREST_MOUNTS, FRAME_MOUNTS, MANTLE_PAINTS,
-  fitCrest, lookForGenome, type HeroLook,
+  fitCrest, lookForGenome, pieceTier, type HeroLook,
 } from "./appearance.ts";
 
 export const HERO_W = 96;
@@ -103,14 +103,24 @@ function backdrop(ctx: CanvasRenderingContext2D, genome: Uint8Array) {
 
 export function paintHero(
   ctx: CanvasRenderingContext2D, atlases: Atlases, genome: Uint8Array,
-  transparent: boolean, look = lookForGenome(genome),
+  transparent: boolean, look = lookForGenome(genome), shimmer = 0,
 ) {
   ctx.clearRect(0, 0, HERO_W, HERO_H);
   ctx.imageSmoothingEnabled = false;
   if (!transparent) backdrop(ctx, genome);
-  ctx.drawImage(sprite(atlases, "mantles", look.mantle, look.mantlePaint, MANTLE_PAINTS), 8, 3, 80, 80);
-  ctx.drawImage(sprite(atlases, "frames", look.frame, look.bodyPaint, BODY_PAINTS), BODY_X, BODY_Y);
+  const layer = (sheet: Sheet, part: number, paint: number, finishes: readonly Finish[], x: number, y: number, size: number) => {
+    const piece = sprite(atlases, sheet, part, paint, finishes);
+    ctx.drawImage(piece, x, y, size, size);
+    if (shimmer && pieceTier(part) === 4) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.globalAlpha = shimmer;
+      ctx.drawImage(piece, x, y, size, size);
+      ctx.restore();
+    }
+  };
+  layer("mantles", look.mantle, look.mantlePaint, MANTLE_PAINTS, 8, 3, 80);
+  layer("frames", look.frame, look.bodyPaint, BODY_PAINTS, BODY_X, BODY_Y, CELL);
   const crest = fitCrest(FRAME_MOUNTS[look.frame]!, CREST_MOUNTS[look.crest]!);
-  ctx.drawImage(sprite(atlases, "crests", look.crest, look.crestFinish, CREST_FINISHES),
-    BODY_X + crest.left, BODY_Y + crest.top, crest.size, crest.size);
+  layer("crests", look.crest, look.crestFinish, CREST_FINISHES, BODY_X + crest.left, BODY_Y + crest.top, crest.size);
 }
