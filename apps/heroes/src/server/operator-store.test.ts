@@ -4,15 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { EMPTY_CONTENT, type OperatorSettings } from "../operator.ts";
+import { EMPTY_CONTENT, MAX_SUMMON_CONCURRENCY, type OperatorSettings } from "../operator.ts";
 import { openOperatorStore } from "./operator-store.ts";
 
 const lanes = new Set(["0", "7"]);
 const DAY = 24 * 60 * 60 * 1_000;
-const defaultSettings = { revision: 0, preferredLane: null, content: EMPTY_CONTENT };
+const defaultSettings = { revision: 0, preferredLane: null, summonConcurrency: 1, content: EMPTY_CONTENT };
 const draft = {
   revision: 0,
   preferredLane: "7",
+  summonConcurrency: 2,
   content: {
     lore: "  Long after the harvest\nthere was a vault.  ",
     dungeons: [
@@ -46,12 +47,34 @@ test("settings are isolated by world, preserve valid hunt presets and reject sta
   };
   assert.deepEqual(a.saveSettings(draft), { settings: expected });
   assert.deepEqual(b.getSettings(), expected);
-  assert.deepEqual(b.saveSettings(draft), { error: "Settings changed. Refresh before saving again.", status: 409 });
+  assert.deepEqual(b.saveSettings({ ...draft, summonConcurrency: 1 }), { error: "Settings changed. Refresh before saving again.", status: 409 });
   assert.deepEqual(otherWorld.getSettings(), defaultSettings);
   assert.deepEqual(openOperatorStore(second, "alpha", lanes).getSettings(), expected);
 });
 
-test("configuration validates exact fields, supported lanes, lore limits and known dungeon terms", (t) => {
+test("the deployed database defaults to serial summons and older writes preserve an updated concurrency", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE operator_settings (
+      world TEXT PRIMARY KEY, revision INTEGER NOT NULL, preferred_lane TEXT,
+      content TEXT NOT NULL, observing_since INTEGER NOT NULL
+    );
+    INSERT INTO operator_settings VALUES ('alpha', 4, '7', '{"lore":"Old notes","dungeons":[]}', 123);
+  `);
+  const store = openOperatorStore(db, "alpha", lanes);
+  const previous = { revision: 4, preferredLane: "7", content: { lore: "Old notes", dungeons: [] } };
+  assert.deepEqual(store.getSettings(), { ...previous, summonConcurrency: 1 });
+  assert.deepEqual(store.saveSettings({ ...previous, summonConcurrency: 2 }), {
+    settings: { ...previous, revision: 5, summonConcurrency: 2 },
+  });
+  const next = { ...previous, revision: 5, preferredLane: "0" };
+  assert.deepEqual(store.saveSettings(next), { settings: { ...next, revision: 6, summonConcurrency: 2 } });
+  db.prepare("INSERT OR IGNORE INTO operator_settings VALUES (?, 0, NULL, ?, ?)").run("beta", JSON.stringify(EMPTY_CONTENT), 123);
+  assert.deepEqual(openOperatorStore(db, "beta", lanes).getSettings(), defaultSettings);
+});
+
+test("configuration validates exact fields, supported lanes, concurrency, lore limits and known dungeon terms", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const store = openOperatorStore(db, "alpha", lanes);
@@ -60,6 +83,7 @@ test("configuration validates exact fields, supported lanes, lore limits and kno
     { ...draft, settle: true },
     { ...draft, revision: "0" },
     { ...draft, preferredLane: "8" },
+    ...[0, 3, 1.5, "2", null, undefined].map((summonConcurrency) => ({ ...draft, summonConcurrency })),
     { ...draft, content: { ...draft.content, script: {} } },
     { ...draft, content: { ...draft.content, lore: "x".repeat(2_401) } },
     { ...draft, content: { lore: "\x00", dungeons: [] } },
@@ -76,6 +100,20 @@ test("configuration validates exact fields, supported lanes, lore limits and kno
     assert.equal(saved.status, 400);
     assert.deepEqual(store.getSettings(), defaultSettings);
   }
+});
+
+test("the concurrency limit caps large worlds and stays at one on single-lane worlds", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const manyLanes = new Set(Array.from({ length: MAX_SUMMON_CONCURRENCY + 1 }, (_, index) => String(index)));
+  const largeWorld = openOperatorStore(db, "large", manyLanes);
+  assert.ok("error" in largeWorld.saveSettings({ ...defaultSettings, summonConcurrency: manyLanes.size }));
+  assert.deepEqual(largeWorld.saveSettings({ ...defaultSettings, summonConcurrency: MAX_SUMMON_CONCURRENCY }), {
+    settings: { ...defaultSettings, revision: 1, summonConcurrency: MAX_SUMMON_CONCURRENCY },
+  });
+  const singleLane = openOperatorStore(db, "small", new Set(["0"]));
+  assert.ok("error" in singleLane.saveSettings({ ...defaultSettings, summonConcurrency: 2 }));
+  assert.deepEqual(singleLane.getSettings(), defaultSettings);
 });
 
 test("activity deduplicates receipts across collectors, keeps counts per world and reports a rolling window", (t) => {

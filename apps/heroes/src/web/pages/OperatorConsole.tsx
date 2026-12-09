@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ELEMENTS } from "../../engine/genome.ts";
-import { OPERATOR_ACTIONS, type DungeonPreset, type OperatorLane, type OperatorOverview, type OperatorSettings } from "../../operator.ts";
+import { OPERATOR_ACTIONS, summonConcurrencyLimit, type DungeonPreset, type OperatorLane, type OperatorOverview, type OperatorSettings } from "../../operator.ts";
 import { MAX_DEPTH } from "../../world/wilds.ts";
 import "./OperatorConsole.css";
 
@@ -81,11 +81,16 @@ function Activity({ activity }: { activity: OperatorOverview["activity"] }) {
 }
 
 function Lanes({ data }: { data: OperatorOverview }) {
+  const available = data.lanes.filter((lane) => lane.summonBlocker === null).length;
   return (
     <section className="operator-section" aria-labelledby="operator-lanes">
       <header className="operator-section-head"><div>
         <h2 id="operator-lanes">Lanes</h2><p>Last successful lane audit · {stamp(data.laneCheckedAt)}</p>
       </div></header>
+      <dl className="operator-lane-capacity">
+        <div><dt>Configured concurrency limit</dt><dd>{data.settings.summonConcurrency}</dd></div>
+        <div><dt>Audited summon lanes available</dt><dd>{data.laneCheckedAt === null ? "—" : available.toLocaleString()}</dd></div>
+      </dl>
       {data.lanes.length ? <ul className="operator-lanes">{data.lanes.map((lane) => (
         <li key={lane.id}>
           <div className="operator-lane-head">
@@ -124,6 +129,7 @@ function Settings({
   const { content } = draft;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const conflict = draft.revision !== saved.revision;
+  const maxConcurrency = summonConcurrencyLimit(lanes.length);
   const setDungeons = (dungeons: readonly DungeonPreset[]) => onDraft({ ...draft, content: { ...content, dungeons } });
   const changeDungeon = (index: number, patch: Partial<DungeonPreset>) =>
     setDungeons(content.dungeons.map((dungeon, i) => i === index ? { ...dungeon, ...patch } : dungeon));
@@ -146,6 +152,14 @@ function Settings({
           </label>
           <p>Matching paid offers try this lane first. Other lanes stay eligible.</p>
         </div>
+        <div className="operator-routing">
+          <label className="operator-range"><span>Concurrent summon lanes <b aria-hidden="true">{draft.summonConcurrency}</b></span>
+            <input type="range" min={1} max={maxConcurrency} value={draft.summonConcurrency} disabled={maxConcurrency === 1}
+              aria-describedby="summon-concurrency-help" onChange={(event) => onDraft({ ...draft, summonConcurrency: event.target.valueAsNumber })} />
+          </label>
+          <p id="summon-concurrency-help">{maxConcurrency === 1 && "Parallel summoning requires at least two configured lanes. "}
+            The server can process one paid offer per lane each round. Each payment must match the lane price.</p>
+        </div>
         <label>World lore
           <textarea maxLength={2400} rows={4} value={content.lore} onChange={(event) =>
             onDraft({ ...draft, content: { ...content, lore: event.target.value } })} />
@@ -167,7 +181,7 @@ function Settings({
                   {ELEMENTS.map((element, value) => <option key={element} value={value}>{element}</option>)}
                 </select>
               </label>
-              <label className="operator-depth"><span>Starting depth <b>{dungeon.depth}</b></span>
+              <label className="operator-range"><span>Starting depth <b>{dungeon.depth}</b></span>
                 <input type="range" min={0} max={MAX_DEPTH} value={dungeon.depth} onChange={(event) => changeDungeon(index, { depth: Number(event.target.value) })} />
               </label>
             </div>

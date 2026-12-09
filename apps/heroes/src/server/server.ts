@@ -20,7 +20,7 @@ import { decodeListing, listingRefusal } from "../world/listings.ts";
 import { parseManifest, type Manifest } from "../world/manifest.ts";
 import { finishPending } from "../world/pending.ts";
 import { coinLists, look, needs, nextStep, withBeacon, withPartner, type Need, type Seen, type Step } from "../world/sessions.ts";
-import { renewInBatch, spend } from "../world/tx.ts";
+import { build, renewInBatch, spend, submit } from "../world/tx.ts";
 import { derivedModules, openWorld } from "../world/world.ts";
 import { api } from "./api.ts";
 import { openBoards } from "./boards.ts";
@@ -52,6 +52,7 @@ const AUDIT_RETRY_MS = 3_000;
 const RELAY_LOG_MS = 10 * 60_000;
 // ponytail: five seconds gives the page a poll, and a slower page can still submit against the same inputs.
 const PAGE_GRACE_MS = 5_000;
+const SUMMON_RETRY_MS = 30_000;
 // ponytail: a minute covers the operator's clock running behind this server's; read the creating transaction's packets if it can run further.
 const VIEW_SKEW = 60;
 const enc = (_k: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? hex.encode(v) : v);
@@ -171,7 +172,8 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   const own = openOwn(db, world);
   const bids = openBids(db);
   const grace = new Grace();
-  const offerGrace = new Grace(PAGE_GRACE_MS);
+  const offerGrace = new Grace(PAGE_GRACE_MS, SUMMON_RETRY_MS);
+  const deferredSummonLanes = new Map<string, number>();
   const bidGrace = new Grace(PAGE_GRACE_MS);
 
   let audited = false, auditError = "not run yet", nextAudit = 0, complete = false, completeAt = 0, ready = false;
@@ -221,6 +223,9 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   };
 
   async function summonOffers() {
+    const startedAt = Date.now();
+    const now = Math.floor(startedAt / 1000);
+    for (const [at, until] of deferredSummonLanes) if (until <= startedAt) deferredSummonLanes.delete(at);
     const registered = offers.all();
     if (!registered.length) return;
     const byScript = new Map(registered.map((r) => [r.script, r]));
@@ -229,37 +234,72 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
       .filter((c) => watched.has(c.script) && !c.isSpent && offerValues.has(c.value));
     offers.sweep(coins.map((c) => c.script), watched);
     const due = new Set(offerGrace.due(coins.map(outpoint)));
-    const now = Math.floor(Date.now() / 1000);
-    // A payment's value decides which lanes can process it.
-    let preferred: string | null = null;
-    try { preferred = operator.getSettings().preferredLane; }
+    const payments = coins.filter((offer) => {
+      if (!due.has(outpoint(offer))) return false;
+      if (!offerNearFloor(offer, now)) return true;
+      skip(offer, { offer: outpoint(offer), skipped: "offer too near expiry" });
+      return false;
+    });
+    if (!payments.length) return;
+    let preferred: string | null = null, concurrency = 1;
+    try {
+      const settings = operator.getSettings();
+      preferred = settings.preferredLane;
+      concurrency = settings.summonConcurrency;
+    }
     catch { log({ step: "operator settings", warning: "using manifest lane order" }); }
     const first = manifest.lanes.find((lane) => String(lane.id) === preferred);
-    const lanes = first ? [first, ...manifest.lanes.filter((lane) => lane !== first)] : manifest.lanes;
-    for (const l of lanes) {
-      for (const offer of coins.filter((c) => BigInt(c.value) === l.price + CARRIER && due.has(outpoint(c)))) {
-        if (offerNearFloor(offer, now)) {
-          skip(offer, { lane: l.id, offer: outpoint(offer), skipped: "offer too near expiry" });
-          continue;
-        }
+    const lanes = new Set(first ? [first, ...manifest.lanes.filter((lane) => lane !== first)] : manifest.lanes);
+    const claimed = new Set<string>();
+
+    async function summonOn(l: Manifest["lanes"][number], offer: Coin): Promise<boolean> {
+      const lane = await laneCoin(world, l.id).catch(() => undefined);
+      if (!lane) return false;
+      const laneAt = outpoint(lane), offerAt = outpoint(offer);
+      if (held.has(laneAt) || deferredSummonLanes.has(laneAt)) return false;
+      if (laneNearFloor(lane, Math.floor(Date.now() / 1000))) {
+        skip(lane, { lane: l.id, laneCoin: laneAt, skipped: "lane too near expiry" });
+        return false;
+      }
+      held.add(laneAt);
+      let submitted = false;
+      try {
         const r = byScript.get(offer.script)!;
-        const lane = await laneCoin(world, l.id).catch(() => undefined);
-        if (!lane || held.has(outpoint(lane))) break;
-        if (laneNearFloor(lane, now)) {
-          skip(lane, { lane: l.id, laneCoin: outpoint(lane), skipped: "lane too near expiry" });
-          break;
+        const owner = { key: hex.decode(r.key), program: hex.decode(r.program), card: hex.decode(r.card) };
+        const s = summon(world, { lane, offer, owner, round: nextRound(Math.floor(Date.now() / 1000)) });
+        const request = await build(world, s.legs, s.spec);
+        submitted = true;
+        const sent = await submit(world, request);
+        record("Summons", sent.arkTxid);
+        log({ step: "summon", lane: l.id, offer: offerAt, arkTxid: sent.arkTxid });
+      } catch (e) {
+        log({ step: "summon", lane: l.id, offer: offerAt, refused: msg(e) });
+      } finally {
+        // A submit or finalize error can leave accepted inputs pending on the operator.
+        if (submitted) {
+          deferredSummonLanes.set(laneAt, Date.now() + SUMMON_RETRY_MS);
+          renewRetry.refused(laneAt);
         }
-        try {
-          const owner = { key: hex.decode(r.key), program: hex.decode(r.program), card: hex.decode(r.card) };
-          const s = summon(world, { lane, offer, owner, round: nextRound(Math.floor(Date.now() / 1000)) });
-          const sent = await spend(world, s.legs, s.spec);
-          record("Summons", sent.arkTxid);
-          log({ step: "summon", lane: l.id, offer: outpoint(offer), arkTxid: sent.arkTxid });
-          coins.splice(coins.indexOf(offer), 1);
-          break;
-        } catch (e) {
-          log({ step: "summon", lane: l.id, offer: outpoint(offer), refused: msg(e) });
-        }
+        offerGrace.refused(offerAt);
+        held.delete(laneAt);
+      }
+      return submitted;
+    }
+
+    while (lanes.size) {
+      const wave: Promise<void>[] = [];
+      for (const lane of lanes) {
+        const offer = payments.find((coin) => BigInt(coin.value) === lane.price + CARRIER && !claimed.has(outpoint(coin)));
+        if (!offer) continue;
+        const at = outpoint(offer);
+        claimed.add(at);
+        lanes.delete(lane);
+        wave.push(summonOn(lane, offer).then((submitted) => { if (!submitted) claimed.delete(at); }));
+        if (wave.length === concurrency) break;
+      }
+      if (!wave.length) break;
+      for (const result of await Promise.allSettled(wave)) {
+        if (result.status === "rejected") log({ step: "summon", error: msg(result.reason) });
       }
     }
   }
@@ -460,9 +500,10 @@ async function open(config: Config, web: string | undefined, manifest: Manifest,
   async function renewOne(d: Due) {
     const at = outpoint(d.coin);
     const done = (o: Record<string, unknown>) => log({ step: "renew", kind: d.kind, coin: at, ...o });
-    if (held.has(at)) {
+    const settlingSummon = (deferredSummonLanes.get(at) ?? 0) > Date.now();
+    if (held.has(at) || settlingSummon) {
       renewRetry.refused(at);
-      done({ skipped: "a session step is spending it" });
+      done({ skipped: settlingSummon ? "waiting for a summon to settle" : "another action is spending it" });
       return;
     }
     held.add(at);

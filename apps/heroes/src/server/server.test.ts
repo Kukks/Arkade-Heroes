@@ -320,6 +320,19 @@ async function after(f: Awaited<ReturnType<typeof operator>>, failed: string, la
   });
 }
 
+async function configureParallelSummons(f: Awaited<ReturnType<typeof operator>>) {
+  const admin = f.adminUrl()!;
+  const overview = async () => await (await realFetch(`${admin}/api/admin/overview`)).json() as OperatorOverview;
+  const { settings } = await overview();
+  const saved = await realFetch(`${admin}/api/admin/settings`, {
+    method: "PUT",
+    headers: { Origin: admin, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...settings, preferredLane: "1", summonConcurrency: 2 }),
+  });
+  assert.equal(saved.status, 200);
+  return overview;
+}
+
 test("the health check answers 503 while the world opens and 200 once ready", async (t) => {
   const f = await operator(t);
   const socket = createServer();
@@ -414,6 +427,53 @@ test("the private console reads audited lanes and routes a matching payment to t
   });
   const control = f.lanes[1]!.outpoint;
   assert.equal(f.submitted[0]?.spent[0], `${control.txid}:${control.vout}`);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("parallel summons use distinct inputs in preferred order and respect the configured limit", async (t) => {
+  const f = await operator(t, false, [10_000n, 10_000n, 10_000n]);
+  await f.start(20, undefined, 0, { adminPort: 0 });
+  await f.ready();
+  const overview = await configureParallelSummons(f);
+  const owner = await f.destination(60);
+  const amount = f.manifest.lanes[0]!.price + CARRIER;
+  const first = f.add(paying(owner.script, amount, 30));
+  const second = f.add(paying(owner.script, amount, 31));
+  const third = f.add(paying(owner.script, amount, 32));
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => { release = resolve; });
+  f.before.set("finalize", () => barrier);
+  const completed = async () => (await overview()).activity.counts.find(({ action }) => action === "Summons")?.count;
+  try {
+    assert.equal((await f.call("/api/offers", { destination: owner.text, lane: "0" })).status, 200);
+    await until("two blocked summon finalizations", () => f.count("finalize") >= 2);
+    assert.equal(await completed(), 0);
+    assert.deepEqual(f.submitted.map(({ spent }) => spent).sort(), [
+      [outpointOf(f.lanes[1]!), outpointOf(first)],
+      [outpointOf(f.lanes[0]!), outpointOf(second)],
+    ].sort());
+  } finally {
+    release();
+  }
+  await until("all summons recorded after finalization", async () => await completed() === 3);
+  assert.deepEqual(f.submitted[2]?.spent, [outpointOf(f.lanes[2]!), outpointOf(third)]);
+  assert.deepEqual(f.unexpected, []);
+});
+
+test("an uncertain summon finalization keeps a lone payment off the other parallel lane", async (t) => {
+  const f = await operator(t, false, [10_000n, 10_000n]);
+  await f.start(20, undefined, 0, { adminPort: 0 });
+  await f.ready();
+  await configureParallelSummons(f);
+  const owner = await f.destination(60);
+  const offer = f.add(paying(owner.script, f.manifest.lanes[0]!.price + CARRIER, 30));
+  f.fail.add("finalize");
+  f.before.set("finalize", () => { offer.isSpent = false; });
+  assert.equal((await f.call("/api/offers", { destination: owner.text, lane: "0" })).status, 200);
+  await until("the uncertain summon logged", () => f.logs.some((line) => line.step === "summon" && line.refused));
+  const scans = f.count("offers");
+  await until("a later scan still listing the payment", () => f.count("offers") > scans);
+  assert.deepEqual(f.submitted.map(({ spent }) => spent), [[outpointOf(f.lanes[1]!), outpointOf(offer)]]);
   assert.deepEqual(f.unexpected, []);
 });
 

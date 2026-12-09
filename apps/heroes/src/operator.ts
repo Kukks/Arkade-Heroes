@@ -13,8 +13,13 @@ export interface WorldContent {
 export interface OperatorSettings {
   readonly revision: number;
   readonly preferredLane: string | null;
+  readonly summonConcurrency: number;
   readonly content: WorldContent;
 }
+
+export const MAX_SUMMON_CONCURRENCY = 8;
+export const summonConcurrencyLimit = (laneCount: number): number =>
+  Math.min(MAX_SUMMON_CONCURRENCY, Math.max(1, laneCount));
 
 export const EMPTY_CONTENT: WorldContent = { lore: "", dungeons: [] };
 

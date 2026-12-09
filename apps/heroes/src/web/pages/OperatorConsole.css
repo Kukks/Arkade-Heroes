@@ -69,8 +69,8 @@
     padding-top: .8rem;
     border-top: 1px solid var(--line-soft);
 }
-.operator-census dt, .operator-lane-values dt, .operator-lane-actions dt { color: var(--muted); font-size: .82rem; }
-.operator-census dd, .operator-lane-values dd, .operator-lane-actions dd { margin: 0; }
+.operator-census dt, .operator-lane-capacity dt, .operator-lane-values dt, .operator-lane-actions dt { color: var(--muted); font-size: .82rem; }
+.operator-census dd, .operator-lane-capacity dd, .operator-lane-values dd, .operator-lane-actions dd { margin: 0; }
 .operator-census dd { font: 600 1.37rem var(--font-hud); }
 .operator-alerts {
     margin-top: .9rem;
@@ -112,6 +112,8 @@
 .operator-activity dd span { height: .36rem; background: var(--line); }
 .operator-activity dd i { display: block; height: 100%; background: var(--accent); }
 .operator-activity dd b { min-width: 2ch; text-align: end; }
+.operator-lane-capacity { display: flex; flex-wrap: wrap; gap: .45rem 1.5rem; margin: 0 0 .75rem; }
+.operator-lane-capacity dd { margin-top: .15rem; font: 600 1.1rem var(--font-hud); }
 .operator-lanes {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -180,8 +182,8 @@
 }
 .operator-dungeon legend { padding-inline: .35rem; font-size: .9rem; color: var(--accent); overflow-wrap: anywhere; }
 .operator-dungeon-inputs { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: .55rem; align-items: start; }
-.operator-depth span { display: flex; justify-content: space-between; }
-.operator-depth b { font-family: var(--font-hud); color: var(--accent); }
+.operator-range span { display: flex; justify-content: space-between; }
+.operator-range b { font-family: var(--font-hud); color: var(--accent); }
 .operator-remove { justify-self: start; }
 .operator-feedback {
     padding: .4rem .65rem;

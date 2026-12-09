@@ -13,7 +13,7 @@ const ORIGIN = `http://${HOST}`;
 function fixture(t: TestContext) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
-  const store = openOperatorStore(db, "test-world", new Set(["1"]));
+  const store = openOperatorStore(db, "test-world", new Set(["1", "2"]));
   const game = new Hono();
   const admin = new Hono();
   let reads = 0;
@@ -76,7 +76,8 @@ test("settings are bounded and revisioned; only world content is public", async 
   assert.equal((await put("x".repeat(32_769))).status, 413);
 
   const content = { lore: "The old world waits.", dungeons: [{ name: "Old Vault", lore: "Follow the blue lights.", element: 2, depth: 8 }] };
-  const settings = { revision: 0, preferredLane: "1", content };
+  const settings = { revision: 0, preferredLane: "1", summonConcurrency: 2, content };
+  assert.equal((await put(JSON.stringify({ ...settings, summonConcurrency: 3 }))).status, 400);
   const saved = await put(JSON.stringify(settings));
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), { settings: { ...settings, revision: 1 } });

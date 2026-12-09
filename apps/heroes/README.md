@@ -376,7 +376,7 @@ After building the app, set `HEROES_ADMIN_WEB=dist-operator` and open `http://12
 
 - The ledger census shows current heroes, owners, eggs, and active sessions. Activity counts successful actions handled by the coordination server over the displayed window, up to 24 hours. Players can also act directly, outside that count.
 - Gross lane receipts use finalized lane counters and the lane's summon and breeding prices. The console shows how many lanes could be verified. Net profit requires expense records and reconciliation.
-- Lane diagnostics show the last audited control outpoint, expiry, inventory, and separate summon and breeding blockers. A preferred summon lane gets first chance at matching payments processed by this server. Other matching lanes remain available in manifest order.
+- Lane diagnostics show the last audited control outpoint, expiry, inventory, and separate summon and breeding blockers. Set **Concurrent summon lanes** to process matching payments in parallel, with one payment per lane per keeper round. The default is one. The preferred lane gets first pick, followed by the other lanes in manifest order.
 - Saving world lore publishes it to the welcome screen. Dungeon presets appear on Hunt and set a name, description, element, and depth within the current Wilds rules. Changes to rewards or combat rules require a game module change.
 
 ## Tests
