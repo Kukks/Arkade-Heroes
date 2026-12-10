@@ -30,6 +30,8 @@ The image checks `GET /api/ready` on `127.0.0.1:$PORT` every 10 seconds, with a 
 
 The image binds the console to `0.0.0.0:5311` inside the container. Keep Dokploy's public game domain on port `5310`. For direct console access, map `5311` to the same port on a trusted interface and open `http://<host-ip>:5311/`. The console is token-free, so restrict access to your private network. Set `HEROES_ADMIN_HOST=127.0.0.1` to limit the listener to container loopback.
 
+To open the console on its own domain, point a Dokploy domain at port `5311` and set `HEROES_ADMIN_TOKEN` to a random value of at least 32 characters. The browser then asks for user `operator` and that value. Without the token, the console refuses requests that name a domain.
+
 For SSH access, use an account with permission to run `docker exec` and find the running container name with `docker ps`. Run the tunnel from the repository root on your workstation.
 
 ```sh

@@ -10,7 +10,7 @@ const PORT = 5301;
 const HOST = `127.0.0.1:${PORT}`;
 const ORIGIN = `http://${HOST}`;
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, token?: string) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const store = openOperatorStore(db, "test-world", new Set(["1", "2"]));
@@ -25,7 +25,7 @@ function fixture(t: TestContext) {
       census: { heroes: 0, players: 0, eggs: 0, activeSessions: 0, watchedOffers: 0 },
       lanes: [], laneCheckedAt: null, emptyModules: [], activity: store.activity(), settings: store.getSettings(),
     };
-  }, () => PORT);
+  }, () => PORT, token);
   admin.get("/", (c) => c.text("Operator console"));
   const privateRequest = (path: string, init?: RequestInit) => {
     const headers = new Headers({ Host: HOST });
@@ -63,6 +63,29 @@ test("the console accepts direct interface addresses and scopes writes to that o
   assert.equal((await put(ORIGIN)).status, 403);
   assert.equal(store.getSettings().revision, 0);
   assert.equal((await put(`http://${host}`)).status, 200);
+  assert.equal(store.getSettings().preferredLane, "1");
+});
+
+test("a domain reaches the console only with a token set and the operator's password", async (t) => {
+  const domain = "admin.example";
+  assert.equal((await fixture(t).privateRequest("/api/admin/overview", { headers: { Host: domain } })).status, 403);
+  const token = "0123456789abcdef0123456789abcdef";
+  const { privateRequest, store } = fixture(t, token);
+  const login = (password: string) => ({ Host: domain, Authorization: `Basic ${btoa(`operator:${password}`)}` });
+  const anonymous = await privateRequest("/api/admin/overview", { headers: { Host: domain } });
+  assert.equal(anonymous.status, 401);
+  assert.match(anonymous.headers.get("WWW-Authenticate") ?? "", /^Basic /);
+  assert.equal((await privateRequest("/api/admin/overview", { headers: login("wrong") })).status, 401);
+  assert.equal((await privateRequest("/api/admin/overview", { headers: login(token) })).status, 200);
+  assert.equal((await privateRequest("/api/admin/overview")).status, 200);
+  const put = (origin: string) => privateRequest("/api/admin/settings", {
+    method: "PUT",
+    headers: { ...login(token), Origin: origin, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" },
+    body: JSON.stringify({ ...store.getSettings(), preferredLane: "1" }),
+  });
+  assert.equal((await put("https://other.example")).status, 403);
+  assert.equal(store.getSettings().revision, 0);
+  assert.equal((await put(`https://${domain}`)).status, 200);
   assert.equal(store.getSettings().preferredLane, "1");
 });
 

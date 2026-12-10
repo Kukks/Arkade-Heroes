@@ -44,6 +44,7 @@ export interface Config {
   readonly adminHost?: string | undefined;
   readonly adminPort?: number | undefined;
   readonly adminWeb?: string | undefined;
+  readonly adminToken?: string | undefined;
 }
 
 const NOT_RENEWED = "no publisher key: the world's lane, stock and pool coins are not being renewed";
@@ -69,6 +70,7 @@ const closing = (server: ReturnType<typeof serve>) =>
 export async function start(config: Config): Promise<{ url: string; adminUrl?: string; stop: () => Promise<void> }> {
   const adminHost = config.adminHost ?? "0.0.0.0";
   if (config.adminPort !== undefined && !isIP(adminHost)) throw new Error("HEROES_ADMIN_HOST must be an IP address.");
+  if (config.adminToken !== undefined && config.adminToken.length < 32) throw new Error("HEROES_ADMIN_TOKEN must be at least 32 characters.");
   const web = config.web ? realpathSync.native(config.web) : undefined;
   const adminWeb = config.adminWeb ? realpathSync.native(config.adminWeb) : undefined;
   if (web && adminWeb) {
@@ -104,7 +106,7 @@ export async function start(config: Config): Promise<{ url: string; adminUrl?: s
   if (config.adminPort !== undefined) {
     const privateApp = new Hono();
     let port = config.adminPort;
-    operatorRoutes(privateApp, opened.operator, opened.overview, () => port);
+    operatorRoutes(privateApp, opened.operator, opened.overview, () => port, config.adminToken);
     if (adminWeb) webRoutes(privateApp, adminWeb, "operator.html");
     try {
       admin = serve({ fetch: privateApp.fetch, hostname: adminHost, port });

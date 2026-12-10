@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import type { Hono } from "hono";
+import { basicAuth } from "hono/basic-auth";
 import { bodyLimit } from "hono/body-limit";
 import type { OperatorOverview } from "../operator.ts";
 import type { openOperatorStore } from "./operator-store.ts";
@@ -21,22 +22,23 @@ export function contentRoutes(app: Hono, store: Pick<Store, "getSettings">) {
   });
 }
 
-export function operatorRoutes(app: Hono, store: Store, overview: () => OperatorOverview, port: () => number) {
+export function operatorRoutes(app: Hono, store: Store, overview: () => OperatorOverview, port: () => number, token?: string) {
+  const login = token === undefined ? undefined : basicAuth({ username: "operator", password: token, realm: "Heroes operator" });
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Content-Security-Policy", "frame-ancestors 'none'");
     c.header("X-Frame-Options", "DENY");
-    if (!isAdminAuthority(c.req.header("Host"), port())) {
-      return c.json({ error: "Use an IP address and the operator console port." }, 403);
-    }
-    return next();
+    if (isAdminAuthority(c.req.header("Host"), port())) return next();
+    if (login) return login(c, next);
+    return c.json({ error: "Use an IP address and the operator console port, or set HEROES_ADMIN_TOKEN." }, 403);
   });
 
   app.get("/api/admin/overview", (c) => c.json(overview()));
   app.put("/api/admin/settings", async (c, next) => {
     const origin = c.req.header("Origin");
     const site = c.req.header("Sec-Fetch-Site");
-    if ((origin !== undefined && origin !== `http://${c.req.header("Host")}`) ||
+    const host = c.req.header("Host");
+    if ((origin !== undefined && origin !== `http://${host}` && origin !== `https://${host}`) ||
         (site !== undefined && site !== "same-origin" && site !== "none")) {
       return c.json({ error: "Open the operator console to save settings." }, 403);
     }

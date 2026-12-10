@@ -443,6 +443,10 @@ test("the operator listener can be restricted to loopback", async (t) => {
   assert.equal((await realFetch(new URL("/api/admin/overview", admin))).status, 200);
 });
 
+test("an operator token under 32 characters stops the server before it opens anything", async () => {
+  await assert.rejects(start({ manifest: "unused.json", db: "unused.sqlite", port: 0, tickMs: 20, adminPort: 0, adminToken: "short" }), /at least 32 characters/);
+});
+
 test("parallel summons use distinct inputs in preferred order and respect the configured limit", async (t) => {
   const f = await operator(t, [10_000n, 10_000n, 10_000n]);
   await f.start(20, undefined, 0, { adminPort: 0 });
