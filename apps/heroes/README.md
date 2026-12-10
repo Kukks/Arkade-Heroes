@@ -242,7 +242,6 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | `HEROES_ADMIN_HOST` | the coordination server | Bind address for the operator console. Defaults to `0.0.0.0`. Set `127.0.0.1` for loopback access only. |
 | `HEROES_ADMIN_PORT` | the coordination server | Port for the operator API and console. Defaults to `5311`. |
 | `HEROES_ADMIN_WEB` | the coordination server | Operator build directory. Set to `dist-operator` to serve the console. |
-| `HEROES_ADMIN_TOKEN` | the coordination server | Password, at least 32 characters, for the operator console from anywhere but the server itself. The browser asks for user `operator` and this password. Without it, the console answers only connections from the server itself. |
 | `HEROES_PUBLISHER_KEY`, `HEROES_PUBLISHER_KEY_FILE` | the coordination server | The publisher's secret key in hex, or a path to it; it must match the manifest's publisher. Without either, nothing is renewed and `/api/ready` says so in `warnings`. |
 | `HEROES_SERVER` | `vite.config.ts` | A coordination server's URL; Vite's dev server proxies `/api` and `/world.json` to it. |
 | `VITE_EXPLORER` | the page, when Vite serves or builds it | The Esplora URL the player's wallet uses. The Mutinynet Arkade Explorer URL also adds a wallet link and selects the SDK's Mutinynet Esplora API for Bitcoin reads. The page needs this setting to open the wallet. |
@@ -374,7 +373,7 @@ pnpm --filter @heroes/app exec tsx tools/register-keep.ts <executor-admin-url>
 
 ### Operator console
 
-After building the app, set `HEROES_ADMIN_WEB=dist-operator`. Open `http://127.0.0.1:5311/` on the server itself, with no login. From anywhere else, including the server's own network addresses, set `HEROES_ADMIN_TOKEN`; the browser then asks for user `operator` and that token. The startup log lists the listener under `adminBind` and a local client URL under `adminUrl`. For container access, see the [operator console deployment guide](../../deploy/README.md#operator-console). Settings and recent activity live in `HEROES_DB`, scoped to the world.
+After building the app, set `HEROES_ADMIN_WEB=dist-operator`. The console has no login and answers every request that reaches its port: `http://127.0.0.1:5311/` on the server, its IP address, or a domain pointed at the port. Set `HEROES_ADMIN_HOST=127.0.0.1` to keep it on loopback. The startup log lists the listener under `adminBind` and a local client URL under `adminUrl`. For container access, see the [operator console deployment guide](../../deploy/README.md#operator-console). Settings and recent activity live in `HEROES_DB`, scoped to the world.
 
 - The ledger census shows current heroes, owners, eggs, and active sessions. Activity counts successful actions handled by the coordination server over the displayed window, up to 24 hours. Players can also act directly, outside that count.
 - Gross lane receipts use finalized lane counters and the lane's summon and breeding prices. The console shows how many lanes could be verified. Net profit requires expense records and reconciliation.

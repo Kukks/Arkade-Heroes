@@ -10,7 +10,7 @@ const PORT = 5301;
 const HOST = `127.0.0.1:${PORT}`;
 const ORIGIN = `http://${HOST}`;
 
-function fixture(t: TestContext, token?: string) {
+function fixture(t: TestContext) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const store = openOperatorStore(db, "test-world", new Set(["1", "2"]));
@@ -25,12 +25,12 @@ function fixture(t: TestContext, token?: string) {
       census: { heroes: 0, players: 0, eggs: 0, activeSessions: 0, watchedOffers: 0 },
       lanes: [], laneCheckedAt: null, emptyModules: [], activity: store.activity(), settings: store.getSettings(),
     };
-  }, () => PORT, token);
+  });
   admin.get("/", (c) => c.text("Operator console"));
-  const privateRequest = (path: string, init?: RequestInit, peer = "127.0.0.1") => {
+  const privateRequest = (path: string, init?: RequestInit) => {
     const headers = new Headers({ Host: HOST });
     new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
-    return admin.request(ORIGIN + path, { ...init, headers }, { incoming: { socket: { remoteAddress: peer } } });
+    return admin.request(ORIGIN + path, { ...init, headers });
   };
   return { game, privateRequest, store, reads: () => reads };
 }
@@ -40,8 +40,6 @@ test("admin reads, writes and documents are isolated to the admin port", async (
   assert.equal((await game.request("/api/admin/overview")).status, 404);
   assert.equal((await game.request("/api/admin/settings", { method: "PUT" })).status, 404);
   assert.equal((await privateRequest("/api/content")).status, 404);
-  assert.equal((await privateRequest("/", { headers: { Host: `game.example:${PORT}` } })).status, 403);
-  assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: "127.0.0.1:5300" } })).status, 403);
   assert.equal(reads(), 0);
   const accepted = await privateRequest("/api/admin/overview");
   assert.equal(accepted.status, 200);
@@ -66,26 +64,15 @@ test("the console accepts direct interface addresses and scopes writes to that o
   assert.equal(store.getSettings().preferredLane, "1");
 });
 
-test("beyond the server itself, the console answers only with a token set and the operator's password", async (t) => {
-  const [domain, remote] = ["admin.example", "172.18.0.5"];
-  for (const Host of [HOST, domain]) {
-    assert.equal((await fixture(t).privateRequest("/api/admin/overview", { headers: { Host } }, remote)).status, 403);
-  }
-  const token = "0123456789abcdef0123456789abcdef";
-  const { privateRequest, store } = fixture(t, token);
-  const login = (password: string) => ({ Host: domain, Authorization: `Basic ${btoa(`operator:${password}`)}` });
-  const anonymous = await privateRequest("/api/admin/overview", { headers: { Host: HOST } }, remote);
-  assert.equal(anonymous.status, 401);
-  assert.match(anonymous.headers.get("WWW-Authenticate") ?? "", /^Basic /);
-  assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: domain } })).status, 401);
-  assert.equal((await privateRequest("/api/admin/overview", { headers: login("wrong") }, remote)).status, 401);
-  assert.equal((await privateRequest("/api/admin/overview", { headers: login(token) }, remote)).status, 200);
-  assert.equal((await privateRequest("/api/admin/overview")).status, 200);
+test("the console answers a domain without a login and saves only from that domain's page", async (t) => {
+  const { privateRequest, store } = fixture(t);
+  const domain = "admin.example";
+  assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: domain } })).status, 200);
   const put = (origin: string) => privateRequest("/api/admin/settings", {
     method: "PUT",
-    headers: { ...login(token), Origin: origin, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" },
+    headers: { Host: domain, Origin: origin, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" },
     body: JSON.stringify({ ...store.getSettings(), preferredLane: "1" }),
-  }, remote);
+  });
   assert.equal((await put("https://other.example")).status, 403);
   assert.equal(store.getSettings().revision, 0);
   assert.equal((await put(`https://${domain}`)).status, 200);

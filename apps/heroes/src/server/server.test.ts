@@ -225,7 +225,7 @@ async function operator(t: TestContext, prices = [10_000n, 20_000n]) {
   return {
     manifest, manifestFile, world, lanes, coins, fail, before, relay, ctrlPending, itemPending, requests, submitted, intents, unexpected, logs, add, stop, call,
     count: (kind: string) => requests.filter((r) => r.kind === kind).length,
-    async start(tickMs = 20, publisherKey?: string, port = 0, web?: Pick<Config, "adminHost" | "adminPort" | "web" | "adminWeb" | "adminToken">) {
+    async start(tickMs = 20, publisherKey?: string, port = 0, web?: Pick<Config, "adminHost" | "adminPort" | "web" | "adminWeb">) {
       server = await start({ manifest: manifestFile, db, port, tickMs, publisherKey, ...web });
       return server.url;
     },
@@ -390,9 +390,7 @@ test("a coin at a watched address is summoned on the lane its value matches, whi
 
 test("the private console reads audited lanes and routes a matching payment to the saved preferred lane", async (t) => {
   const f = await operator(t, [10_000n, 10_000n]);
-  const token = "0123456789abcdef0123456789abcdef";
-  const auth = { Authorization: `Basic ${btoa(`operator:${token}`)}` };
-  const base = await f.start(20, undefined, 0, { adminPort: 0, adminToken: token, ...f.webRoots() });
+  const base = await f.start(20, undefined, 0, { adminPort: 0, ...f.webRoots() });
   const admin = f.adminUrl()!;
   assert.match(admin, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.notEqual(new URL(admin).port, new URL(base).port);
@@ -402,15 +400,14 @@ test("the private console reads audited lanes and routes a matching payment to t
   const iface = Object.values(networkInterfaces()).flat().find((i) => i?.family === "IPv4" && !i.internal);
   const external = new URL(admin);
   if (iface) external.hostname = iface.address;
-  if (iface) assert.equal((await realFetch(external)).status, 401);
-  assert.equal(await (await realFetch(external, { headers: auth })).text(), "Operator fixture");
+  assert.equal(await (await realFetch(external)).text(), "Operator fixture");
   for (const path of ["/operator.html", "/api/admin/overview", "/api/admin/settings"]) {
     assert.equal((await realFetch(base + path)).status, 404);
   }
   assert.equal((await realFetch(base + "/api/admin/settings", { method: "PUT" })).status, 404);
   assert.equal((await realFetch(admin + "/world.json")).status, 404);
   await f.ready();
-  const overview = () => realFetch(new URL("/api/admin/overview", external), { headers: auth });
+  const overview = () => realFetch(new URL("/api/admin/overview", external));
   const response = await overview();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
@@ -422,7 +419,7 @@ test("the private console reads audited lanes and routes a matching payment to t
   const preferred = f.manifest.lanes[1]!;
   const save = await realFetch(new URL("/api/admin/settings", external), {
     method: "PUT",
-    headers: { ...auth, Origin: external.origin, "Content-Type": "application/json" },
+    headers: { Origin: external.origin, "Content-Type": "application/json" },
     body: JSON.stringify({ ...before.settings, preferredLane: String(preferred.id) }),
   });
   assert.equal(save.status, 200);
@@ -444,10 +441,6 @@ test("the operator listener can be restricted to loopback", async (t) => {
   const admin = new URL(f.adminUrl()!);
   assert.equal(f.logs.find(({ step }) => step === "listening")?.adminBind, `127.0.0.1:${admin.port}`);
   assert.equal((await realFetch(new URL("/api/admin/overview", admin))).status, 200);
-});
-
-test("an operator token under 32 characters stops the server before it opens anything", async () => {
-  await assert.rejects(start({ manifest: "unused.json", db: "unused.sqlite", port: 0, tickMs: 20, adminPort: 0, adminToken: "short" }), /at least 32 characters/);
 });
 
 test("parallel summons use distinct inputs in preferred order and respect the configured limit", async (t) => {

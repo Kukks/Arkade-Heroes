@@ -19,6 +19,5 @@ const server = await start({
   tickMs: int("HEROES_TICK_MS", "2000"), web: process.env.HEROES_WEB,
   publisherKey: process.env.HEROES_PUBLISHER_KEY || (keyFile ? readFileSync(keyFile, "utf8") : undefined),
   adminHost: process.env.HEROES_ADMIN_HOST, adminPort: int("HEROES_ADMIN_PORT", "5311"), adminWeb: process.env.HEROES_ADMIN_WEB,
-  adminToken: process.env.HEROES_ADMIN_TOKEN || undefined,
 });
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => void server.stop().then(() => process.exit(0)));
