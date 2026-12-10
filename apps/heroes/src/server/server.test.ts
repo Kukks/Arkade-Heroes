@@ -1,6 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +30,9 @@ import { LANE_WINDOW, READS_PER_ROUND } from "./renewals.ts";
 import { start, type Config } from "./server.ts";
 
 const realFetch = globalThis.fetch;
+// fetch replaces a Host header with the URL's host.
+const statusAs = (url: string | URL, host: string) => new Promise<number>((resolve, reject) =>
+  get(url, { headers: { Host: host } }, (res) => { res.resume(); resolve(res.statusCode!); }).on("error", reject));
 const GRACE_MS = 5_000;
 const DRAND = JSON.parse(readFileSync(new URL("../../../../packages/beacon/vectors/evmnet.json", import.meta.url), "utf8")) as { round: number; signature: string };
 // A duel started at the vector's round must still fit the session cap, so these tests run at that round, not today.
@@ -401,6 +405,7 @@ test("the private console reads audited lanes and routes a matching payment to t
   const external = new URL(admin);
   if (iface) external.hostname = iface.address;
   assert.equal(await (await realFetch(external)).text(), "Operator fixture");
+  assert.equal(await statusAs(admin, "admin.example"), 200);
   for (const path of ["/operator.html", "/api/admin/overview", "/api/admin/settings"]) {
     assert.equal((await realFetch(base + path)).status, 404);
   }
@@ -441,6 +446,7 @@ test("the operator listener can be restricted to loopback", async (t) => {
   const admin = new URL(f.adminUrl()!);
   assert.equal(f.logs.find(({ step }) => step === "listening")?.adminBind, `127.0.0.1:${admin.port}`);
   assert.equal((await realFetch(new URL("/api/admin/overview", admin))).status, 200);
+  assert.equal(await statusAs(admin, "admin.example"), 403);
 });
 
 test("parallel summons use distinct inputs in preferred order and respect the configured limit", async (t) => {

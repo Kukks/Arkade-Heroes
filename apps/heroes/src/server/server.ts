@@ -104,7 +104,9 @@ export async function start(config: Config): Promise<{ url: string; adminUrl?: s
   if (config.adminPort !== undefined) {
     const privateApp = new Hono();
     let port = config.adminPort;
-    operatorRoutes(privateApp, opened.operator, opened.overview);
+    // Beyond loopback anyone can reach the console directly, so a Host check would only block its domain.
+    const loopback = adminHost === "::1" || adminHost.startsWith("127.");
+    operatorRoutes(privateApp, opened.operator, opened.overview, loopback ? () => port : undefined);
     if (adminWeb) webRoutes(privateApp, adminWeb, "operator.html");
     try {
       admin = serve({ fetch: privateApp.fetch, hostname: adminHost, port });

@@ -1,9 +1,18 @@
+import { isIP } from "node:net";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { OperatorOverview } from "../operator.ts";
 import type { openOperatorStore } from "./operator-store.ts";
 
 type Store = Pick<ReturnType<typeof openOperatorStore>, "getSettings" | "saveSettings">;
+
+function isAdminAuthority(host: string | undefined, port: number): boolean {
+  if (!host) return false;
+  const url = URL.parse(`http://${host}`);
+  if (!url || url.host !== host || Number(url.port || 80) !== port) return false;
+  const address = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
+  return address === "localhost" || isIP(address) !== 0;
+}
 
 export function contentRoutes(app: Hono, store: Pick<Store, "getSettings">) {
   app.get("/api/content", (c) => {
@@ -12,11 +21,15 @@ export function contentRoutes(app: Hono, store: Pick<Store, "getSettings">) {
   });
 }
 
-export function operatorRoutes(app: Hono, store: Store, overview: () => OperatorOverview) {
+// With `port`, only an address on that port is answered, so a page that renames itself to a tunnel's address is refused.
+export function operatorRoutes(app: Hono, store: Store, overview: () => OperatorOverview, port?: () => number) {
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Content-Security-Policy", "frame-ancestors 'none'");
     c.header("X-Frame-Options", "DENY");
+    if (port && !isAdminAuthority(c.req.header("Host"), port())) {
+      return c.json({ error: "Use an IP address and the operator console port." }, 403);
+    }
     return next();
   });
 

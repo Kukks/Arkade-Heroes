@@ -10,7 +10,7 @@ const PORT = 5301;
 const HOST = `127.0.0.1:${PORT}`;
 const ORIGIN = `http://${HOST}`;
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, port?: () => number) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const store = openOperatorStore(db, "test-world", new Set(["1", "2"]));
@@ -25,7 +25,7 @@ function fixture(t: TestContext) {
       census: { heroes: 0, players: 0, eggs: 0, activeSessions: 0, watchedOffers: 0 },
       lanes: [], laneCheckedAt: null, emptyModules: [], activity: store.activity(), settings: store.getSettings(),
     };
-  });
+  }, port);
   admin.get("/", (c) => c.text("Operator console"));
   const privateRequest = (path: string, init?: RequestInit) => {
     const headers = new Headers({ Host: HOST });
@@ -62,6 +62,17 @@ test("the console accepts direct interface addresses and scopes writes to that o
   assert.equal(store.getSettings().revision, 0);
   assert.equal((await put(`http://${host}`)).status, 200);
   assert.equal(store.getSettings().preferredLane, "1");
+});
+
+test("on loopback the console answers only an address, so a renamed page cannot reach it through a tunnel", async (t) => {
+  const { privateRequest } = fixture(t, () => PORT);
+  for (const host of ["admin.example", `admin.example:${PORT}`, "127.0.0.1:5300"]) {
+    assert.equal((await privateRequest("/", { headers: { Host: host } })).status, 403);
+    assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: host } })).status, 403);
+  }
+  for (const host of [HOST, `localhost:${PORT}`, `[::1]:${PORT}`]) {
+    assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: host } })).status, 200);
+  }
 });
 
 test("the console answers a domain without a login and saves only from that domain's page", async (t) => {
