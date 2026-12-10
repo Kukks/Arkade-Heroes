@@ -28,9 +28,9 @@ The image checks `GET /api/ready` on `127.0.0.1:$PORT` every 10 seconds, with a 
 
 ## Operator console
 
-The image serves the console on container loopback port `5311`. Keep Dokploy's domain on port `5310` and leave `5311` unpublished. The console opens without a token through an SSH connection to the Docker host. Use an account with permission to run `docker exec` on the Heroes container.
+The image binds the console to `0.0.0.0:5311` inside the container. Keep Dokploy's public game domain on port `5310`. For direct console access, map `5311` to the same port on a trusted interface and open `http://<host-ip>:5311/`. The console is token-free, so restrict access to your private network. Set `HEROES_ADMIN_HOST=127.0.0.1` to limit the listener to container loopback.
 
-Find the running container name with `docker ps` on the host. From your workstation, run the tunnel from the repository root and keep it open while using the console.
+For SSH access, use an account with permission to run `docker exec` and find the running container name with `docker ps`. Run the tunnel from the repository root on your workstation.
 
 ```sh
 node deploy/operator-tunnel.mjs user@docker-host heroes-container

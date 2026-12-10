@@ -239,7 +239,8 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | `PORT` | the coordination server | Port to listen on: 5310 when unset, `0` for any free port. |
 | `HEROES_TICK_MS` | the coordination server | Milliseconds from the end of one round of work to the start of the next: 2000 when unset. |
 | `HEROES_WEB` | the coordination server | A built page (`dist`) to serve beside the API. |
-| `HEROES_ADMIN_PORT` | the coordination server | Loopback port for the operator API and console. Defaults to `5311`. |
+| `HEROES_ADMIN_HOST` | the coordination server | Bind address for the operator console. Defaults to `0.0.0.0`. Set `127.0.0.1` for loopback access only. |
+| `HEROES_ADMIN_PORT` | the coordination server | Port for the operator API and console. Defaults to `5311`. |
 | `HEROES_ADMIN_WEB` | the coordination server | Operator build directory. Set to `dist-operator` to serve the console. |
 | `HEROES_PUBLISHER_KEY`, `HEROES_PUBLISHER_KEY_FILE` | the coordination server | The publisher's secret key in hex, or a path to it; it must match the manifest's publisher. Without either, nothing is renewed and `/api/ready` says so in `warnings`. |
 | `HEROES_SERVER` | `vite.config.ts` | A coordination server's URL; Vite's dev server proxies `/api` and `/world.json` to it. |
@@ -372,7 +373,7 @@ pnpm --filter @heroes/app exec tsx tools/register-keep.ts <executor-admin-url>
 
 ### Operator console
 
-After building the app, set `HEROES_ADMIN_WEB=dist-operator` and open `http://127.0.0.1:5311/` on the machine running the coordination server. The console uses a separate loopback listener without a login prompt. For a container deployment, use the [operator tunnel](../../deploy/README.md#operator-console). Settings and recent activity live in `HEROES_DB`, scoped to the current world.
+After building the app, set `HEROES_ADMIN_WEB=dist-operator`. Use `http://127.0.0.1:5311/` on the server or its IP address on a trusted network. The console uses a separate listener without a login prompt. The startup log lists the listener under `adminBind` and a local client URL under `adminUrl`. For container access, see the [operator console deployment guide](../../deploy/README.md#operator-console). Settings and recent activity live in `HEROES_DB`, scoped to the world.
 
 - The ledger census shows current heroes, owners, eggs, and active sessions. Activity counts successful actions handled by the coordination server over the displayed window, up to 24 hours. Players can also act directly, outside that count.
 - Gross lane receipts use finalized lane counters and the lane's summon and breeding prices. The console shows how many lanes could be verified. Net profit requires expense records and reconciliation.

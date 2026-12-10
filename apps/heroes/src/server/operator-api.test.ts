@@ -35,18 +35,35 @@ function fixture(t: TestContext) {
   return { game, privateRequest, store, reads: () => reads };
 }
 
-test("admin reads, writes and documents are isolated to the private loopback authority", async (t) => {
+test("admin reads, writes and documents are isolated to the admin port", async (t) => {
   const { game, privateRequest, reads } = fixture(t);
   assert.equal((await game.request("/api/admin/overview")).status, 404);
   assert.equal((await game.request("/api/admin/settings", { method: "PUT" })).status, 404);
   assert.equal((await privateRequest("/api/content")).status, 404);
-  assert.equal((await privateRequest("/", { headers: { Host: "game.example" } })).status, 403);
+  assert.equal((await privateRequest("/", { headers: { Host: `game.example:${PORT}` } })).status, 403);
   assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: "127.0.0.1:5300" } })).status, 403);
   assert.equal(reads(), 0);
   const accepted = await privateRequest("/api/admin/overview");
   assert.equal(accepted.status, 200);
   assert.equal(accepted.headers.get("Cache-Control"), "no-store");
   assert.equal(reads(), 1);
+});
+
+test("the console accepts direct interface addresses and scopes writes to that origin", async (t) => {
+  const { privateRequest, store } = fixture(t);
+  const host = `192.168.10.2:${PORT}`;
+  for (const address of [host, `[fd00::2]:${PORT}`, `localhost:${PORT}`]) {
+    assert.equal((await privateRequest("/api/admin/overview", { headers: { Host: address } })).status, 200);
+  }
+  const put = (origin: string) => privateRequest("/api/admin/settings", {
+    method: "PUT",
+    headers: { Host: host, Origin: origin, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" },
+    body: JSON.stringify({ ...store.getSettings(), preferredLane: "1" }),
+  });
+  assert.equal((await put(ORIGIN)).status, 403);
+  assert.equal(store.getSettings().revision, 0);
+  assert.equal((await put(`http://${host}`)).status, 200);
+  assert.equal(store.getSettings().preferredLane, "1");
 });
 
 test("browser writes require a same-origin JSON request", async (t) => {

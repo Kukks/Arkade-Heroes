@@ -1,9 +1,18 @@
+import { isIP } from "node:net";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { OperatorOverview } from "../operator.ts";
 import type { openOperatorStore } from "./operator-store.ts";
 
 type Store = Pick<ReturnType<typeof openOperatorStore>, "getSettings" | "saveSettings">;
+
+function isAdminAuthority(host: string | undefined, port: number): boolean {
+  if (!host) return false;
+  const url = URL.parse(`http://${host}`);
+  if (!url || url.host !== host || Number(url.port || 80) !== port) return false;
+  const address = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
+  return address === "localhost" || isIP(address) !== 0;
+}
 
 export function contentRoutes(app: Hono, store: Pick<Store, "getSettings">) {
   app.get("/api/content", (c) => {
@@ -13,16 +22,12 @@ export function contentRoutes(app: Hono, store: Pick<Store, "getSettings">) {
 }
 
 export function operatorRoutes(app: Hono, store: Store, overview: () => OperatorOverview, port: () => number) {
-  const authority = () => {
-    const currentPort = port();
-    return currentPort === 80 ? "127.0.0.1" : `127.0.0.1:${currentPort}`;
-  };
   app.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     c.header("Content-Security-Policy", "frame-ancestors 'none'");
     c.header("X-Frame-Options", "DENY");
-    if (c.req.header("Host") !== authority()) {
-      return c.json({ error: "Use the operator's loopback address." }, 403);
+    if (!isAdminAuthority(c.req.header("Host"), port())) {
+      return c.json({ error: "Use an IP address and the operator console port." }, 403);
     }
     return next();
   });
@@ -31,7 +36,7 @@ export function operatorRoutes(app: Hono, store: Store, overview: () => Operator
   app.put("/api/admin/settings", async (c, next) => {
     const origin = c.req.header("Origin");
     const site = c.req.header("Sec-Fetch-Site");
-    if ((origin !== undefined && origin !== `http://${authority()}`) ||
+    if ((origin !== undefined && origin !== `http://${c.req.header("Host")}`) ||
         (site !== undefined && site !== "same-origin" && site !== "none")) {
       return c.json({ error: "Open the operator console to save settings." }, 403);
     }

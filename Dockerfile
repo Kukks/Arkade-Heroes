@@ -27,5 +27,5 @@ RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 5310
 VOLUME ["/data"]
-HEALTHCHECK --interval=10s --timeout=3s --start-period=30s CMD ["node", "-e", "Promise.all([fetch('http://127.0.0.1:' + process.env.PORT + '/api/ready'), fetch('http://127.0.0.1:' + process.env.HEROES_ADMIN_PORT + '/')]).then(results => process.exit(results.every(res => res.ok) ? 0 : 1), () => process.exit(1))"]
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s CMD ["node", "-e", "const bind = process.env.HEROES_ADMIN_HOST ?? '0.0.0.0'; const host = bind === '0.0.0.0' ? '127.0.0.1' : bind.includes(':') ? '[' + (bind === '::' ? '::1' : bind) + ']' : bind; Promise.all([fetch('http://127.0.0.1:' + process.env.PORT + '/api/ready'), fetch('http://' + host + ':' + process.env.HEROES_ADMIN_PORT + '/')]).then(results => process.exit(results.every(res => res.ok) ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "--import", "tsx", "src/server/main.ts"]

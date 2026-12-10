@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import type { AddressInfo } from "node:net";
+import { isIP, type AddressInfo } from "node:net";
 import { isAbsolute, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { serve } from "@hono/node-server";
@@ -41,6 +41,7 @@ export interface Config {
   readonly web?: string | undefined;
   /** The publisher's secret key in hex; without it the world's coins are not renewed. */
   readonly publisherKey?: string | undefined;
+  readonly adminHost?: string | undefined;
   readonly adminPort?: number | undefined;
   readonly adminWeb?: string | undefined;
 }
@@ -66,6 +67,8 @@ const closing = (server: ReturnType<typeof serve>) =>
   new Promise<void>((resolve) => server.close(() => resolve()));
 
 export async function start(config: Config): Promise<{ url: string; adminUrl?: string; stop: () => Promise<void> }> {
+  const adminHost = config.adminHost ?? "0.0.0.0";
+  if (config.adminPort !== undefined && !isIP(adminHost)) throw new Error("HEROES_ADMIN_HOST must be an IP address.");
   const web = config.web ? realpathSync.native(config.web) : undefined;
   const adminWeb = config.adminWeb ? realpathSync.native(config.adminWeb) : undefined;
   if (web && adminWeb) {
@@ -96,6 +99,7 @@ export async function start(config: Config): Promise<{ url: string; adminUrl?: s
     throw error;
   });
   let admin: ReturnType<typeof serve> | undefined;
+  let adminBind: string | undefined;
   let adminUrl: string | undefined;
   if (config.adminPort !== undefined) {
     const privateApp = new Hono();
@@ -103,18 +107,22 @@ export async function start(config: Config): Promise<{ url: string; adminUrl?: s
     operatorRoutes(privateApp, opened.operator, opened.overview, () => port);
     if (adminWeb) webRoutes(privateApp, adminWeb, "operator.html");
     try {
-      admin = serve({ fetch: privateApp.fetch, hostname: "127.0.0.1", port });
+      admin = serve({ fetch: privateApp.fetch, hostname: adminHost, port });
       await listening(admin);
-      port = (admin.address() as AddressInfo).port;
+      const { address, family, port: boundPort } = admin.address() as AddressInfo;
+      port = boundPort;
+      adminBind = family === "IPv6" ? `[${address}]:${port}` : `${address}:${port}`;
+      const localAddress = address === "0.0.0.0" ? "127.0.0.1" : address;
+      const localHost = family === "IPv6" ? `[${address === "::" ? "::1" : address}]` : localAddress;
+      adminUrl = `http://${localHost}:${port}`;
     } catch (error) {
       await opened.stop(close);
       throw error;
     }
-    adminUrl = `http://127.0.0.1:${port}`;
   }
   app = opened.app;
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
-  log({ step: "listening", url: base, adminUrl, world: manifest.genesis });
+  log({ step: "listening", url: base, adminBind, adminUrl, world: manifest.genesis });
   return {
     url: base,
     ...(adminUrl === undefined ? {} : { adminUrl }),
