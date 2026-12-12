@@ -1,0 +1,83 @@
+.remix { max-width: 56rem; margin: auto; }
+.remix-heading { align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .85rem; }
+.remix-heading h1 { margin: 0; outline: none; }
+.remix-heading a { font-weight: 600; padding-block: .6rem; }
+.remix-goal, .remix-goal span, .remix-result, .remix-stats { display: flex; align-items: center; flex-wrap: wrap; }
+.remix-goal, .remix-result { justify-content: space-between; gap: .35rem; }
+.remix-goal { margin-bottom: .75rem; font-weight: 600; font-size: .95rem; }
+.remix-goal span:first-child { color: var(--gold); gap: .42rem; }
+.remix-equipped { gap: .3rem; }
+.remix-equipped .gear-glyph { width: 1.4rem; }
+.remix-stage, .remix .fight-scene { background: url("../art/arena.webp") center 60% / cover; }
+.remix-stage {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr));
+  border: 2px solid #53688a; border-radius: var(--radius) var(--radius) 0 0;
+  background-image: linear-gradient(#07122678, transparent 30%, #101a2d24 58%, #0d152b 99%), url("../art/arena.webp");
+}
+.remix-stage button {
+  display: grid; place-items: center; align-content: start; gap: .22rem;
+  background: #070d245c; color: var(--text); text-shadow: 0 2px #081026;
+  padding: .8rem .25rem 1rem; border: 0; font: inherit; cursor: pointer;
+}
+.remix-stage button[aria-pressed=true] {
+  background: radial-gradient(ellipse at 50% 62%, #ffd05370, transparent 62%);
+  box-shadow: inset 0 -3px var(--gold);
+}
+.remix-stage button > span {
+  background: #0b1629e8; font: .78rem var(--font-hud); padding: .25rem .55rem;
+  border-radius: 3px; border: 1px solid #7087a3;
+}
+.remix-stage button[aria-pressed=true] > span { color: #281222; background: var(--gold); text-shadow: none; border-color: #ffe598; }
+.remix-stage button .creature { width: min(94%, 16rem); filter: drop-shadow(0 10px 6px #0e143099); }
+.remix-stage button[aria-pressed=false] .creature { scale: .85; }
+.remix-stage button strong { font: clamp(1.65rem, 3.3vw, 2.45rem)/.95 var(--font-display); }
+.remix-stage button small { font-size: .85rem; font-weight: 600; }
+.remix-stage button:focus-visible { outline-offset: -5px; }
+.remix-stage > b {
+  position: absolute; place-self: center; pointer-events: none;
+  color: var(--gold); text-shadow: 0 4px #6b2a1c, 0 5px 5px #0a1229; font: 4rem/1 var(--font-display);
+}
+.remix-rack { padding: .95rem 1.1rem; background: var(--surface); border: 1px solid var(--line); text-align: center; }
+.remix-rack h2 { margin: 0 0 .65rem; text-align: left; }
+.remix-kits { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .6rem; }
+.remix-kits button {
+  display: flex; align-items: center; gap: .7rem; color: var(--text); background: #0a1329; font: inherit;
+  border: 1px solid #476083; border-radius: 4px; padding: .5rem; cursor: pointer; text-align: left;
+}
+.remix-kits button:hover { border-color: var(--gold); }
+.remix-kits button[aria-pressed=true] { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); background: #453333; }
+.remix-kits small, .remix-kits em { display: block; font-size: .8rem; color: var(--accent); }
+.remix-kits em { color: var(--gold); font-style: normal; }
+.remix-stats { gap: .4rem 1.25rem; justify-content: center; padding: .75rem 0; color: var(--muted); font: .84rem var(--font-hud); }
+.remix-stats [data-boost=true] { color: var(--accent); }
+.remix-rack p, .remix-result p { font-size: .89rem; color: var(--muted); margin: .85rem 0 0; }
+.remix-result { padding: .95rem; background: #0b1429; border-bottom: 1px solid var(--line); }
+.remix-result .btn-row { margin: .2rem 0; gap: .5rem; }
+/* The next action can appear directly under the pointer after a replay. Keep its hit area fixed. */
+.remix-result .btn.primary:not(:disabled):hover { transform: none; }
+.remix-result strong { color: var(--gold); font: 2.2rem/1 var(--font-display); }
+.remix-result p { margin: .25rem 0 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .remix-stage, .remix-result { animation: page-in .24s ease-out; }
+  .remix-stage button .creature { transition: scale .24s; }
+  .remix-stage button[aria-pressed=true] .creature { animation: champion-float 2.8s ease-in-out infinite; }
+  .remix-kits [aria-pressed=true] .gear-glyph { animation: title-land .2s ease-out; }
+}
+@media (max-width: 720px) {
+  .remix-heading h1 { font-size: 2.25rem; }
+  .remix-heading a, .remix-goal { font-size: .85rem; }
+  .remix-stage > b { font-size: 2.55rem; }
+  .remix-stage button > span { font-size: .68rem; }
+  .remix-stage button strong { font-size: 1.54rem; }
+  .remix-stage button small { font-size: .78rem; }
+  .remix-kits { grid-template-columns: repeat(2, minmax(0,1fr)); gap: .4rem; }
+  .remix-kits button { gap: .4rem; padding: .4rem; font-size: .94rem; }
+  .remix-kits .gear-glyph { width: 2rem; }
+  .remix-rack, .remix-result { padding: .7rem .55rem; }
+  .remix-rack p, .remix-kits small, .remix-kits em { font-size: .77rem; }
+  .remix-stats { font-size: .75rem; gap: .5rem; }
+  .remix-rack > .primary { width: 100%; padding-inline: .5rem; }
+  .remix-result .btn { flex: auto; padding-inline: .5rem; }
+  .remix-result .btn-row { width: 100%; }
+}

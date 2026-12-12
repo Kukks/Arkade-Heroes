@@ -5,7 +5,7 @@ import { block, critOf, dodgeOf, fight, levelOf, ringPct, type FighterBlock, typ
 
 export const DUEL_LEAD = 42;
 export const FIRST_DUEL_ROUND_CAP = 20;
-export const MAX_REPLAY_ROUNDS = 20;
+export { MAX_REPLAY_ROUNDS } from "./fight.ts";
 
 export const rating = (b: FighterBlock): number => b.hp + b.atk + b.mag + b.def + b.init + b.grace + b.fortune;
 

@@ -97,10 +97,11 @@ async function post(kit: Kit, p: Player, serial: bigint, o: { stake: number; aut
   const n = label(serial);
   await served(kit, serial);
   await p.page.goto(`${kit.base}#/arena?hero=${serial}`);
-  const heroChoice = p.page.getByRole("combobox", { name: "Hero", exact: true });
-  assert.equal(await heroChoice.inputValue(LONG), serial.toString());
+  const heroChoice = p.page.getByTestId("challenge-hero");
+  assert.equal(await heroChoice.getAttribute("data-serial", LONG), serial.toString());
   assert.equal(await p.page.getByRole("link", { name: "Death matches", exact: true }).getAttribute("href"), `#/arena?mode=death&hero=${serial}`);
   if (o.version) await p.page.getByLabel("Module version").selectOption(o.version, LONG);
+  await p.page.getByRole("button", { name: "Custom stake" }).click(LONG);
   await p.page.getByLabel("Stake in sats").fill(String(o.stake));
   await p.page.getByLabel("Auto-concede in this challenge").setChecked(o.auto);
   if (o.item) await p.page.getByRole("combobox", { name: /^Item/ }).selectOption({ label: o.item }, LONG);

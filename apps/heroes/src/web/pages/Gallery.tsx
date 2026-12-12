@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { GENOME_BYTES } from "../../engine/genome.ts";
 import { Creature } from "../render/Creature.tsx";
+import { ShareButton } from "../ui/ShareButton.tsx";
+import { Sparks, chime } from "../ui/GameHud.tsx";
 import { TIERS } from "../ui/HeroCard.tsx";
 import {
   BODY_PAINTS, CRESTS, CREST_FINISHES, FRAMES, MANTLE_PAINTS, MANTLES, PORTRAIT_COMBINATIONS,
@@ -17,7 +19,7 @@ const LAYERS = [
   { part: "crest", paint: "crestFinish", label: "Crest", parts: CRESTS, finishes: CREST_FINISHES, atlas: crestAtlas },
 ] as const;
 const PREVIEW_GENOME = new Uint8Array(GENOME_BYTES);
-const STARTERS = FRAMES.map((_, index): HeroLook => ({
+export const STARTERS = FRAMES.map((_, index): HeroLook => ({
   frame: index, mantle: index, crest: index, bodyPaint: 0, mantlePaint: 0, crestFinish: 0,
 }));
 
@@ -32,10 +34,31 @@ function pieceStyle(layer: typeof LAYERS[number], index: number): CSSProperties 
   };
 }
 
-export function Gallery() {
-  const [look, setLook] = useState<HeroLook>(STARTERS[0]!);
+export function lookHref(look: HeroLook) {
+  return "#/gallery?look=" + LAYERS.flatMap(l => [look[l.part], look[l.paint]]).join("-");
+}
+
+export function frameStyle(index: number) {
+  return pieceStyle(LAYERS[0], index);
+}
+
+function sharedLook(code: string | null): HeroLook | undefined {
+  if (!code || !/^\d{1,2}(?:-\d{1,2}){5}$/.test(code)) return;
+  const ids = code.split("-").map(Number);
+  const look = { ...STARTERS[0]! };
+  for (const [i, layer] of LAYERS.entries()) {
+    const part = ids[2 * i]!, paint = ids[2 * i + 1]!;
+    if (part >= layer.parts.length || paint >= layer.finishes.length) return;
+    look[layer.part] = part;
+    look[layer.paint] = paint;
+  }
+  return look;
+}
+
+export function Gallery({ lookCode = null }: { lookCode?: string | null }) {
+  const [look, setLook] = useState<HeroLook>(() => sharedLook(lookCode) ?? STARTERS[0]!);
   const [active, setActive] = useState<number>(0);
-  const [tier, setTier] = useState(0);
+  const [tier, setTier] = useState(() => Math.max(...LAYERS.map(l => pieceTier(look[l.part]))));
   const preview = useRef<HTMLElement>(null);
   const pieces = useRef<HTMLDivElement>(null);
   const layer = LAYERS[active]!;
@@ -59,6 +82,7 @@ export function Gallery() {
   }, [active, partIndex, tier]);
 
   function shuffle() {
+    chime("pick");
     const next = { ...look };
     for (const { part, paint, finishes } of LAYERS) {
       next[part] = randomIndex(available);
@@ -90,6 +114,7 @@ export function Gallery() {
       <section className="gallery-workbench" ref={preview} tabIndex={-1} aria-labelledby="gallery-preview-heading" data-gallery-tier={TIERS[tier]?.toLowerCase()}>
         <figure className="gallery-preview">
           <div className="gallery-stage">
+            <Sparks />
             <Creature genome={PREVIEW_GENOME} look={look} label={appearance.name} transparent />
           </div>
           <figcaption className="gallery-caption">
@@ -97,6 +122,11 @@ export function Gallery() {
             <span>{appearance.role}</span>
             <span className="gallery-art-tier" data-piece-tier={TIERS[pieceTier(look.frame)]?.toLowerCase()}>{TIERS[pieceTier(look.frame)]} body</span>
           </figcaption>
+          <div className="btn-row gallery-share">
+            <ShareButton href={lookHref(look)} title={`My ${appearance.name} design · Arkade Heroes`} label="Share look" className="btn" />
+            <a className="btn ghost" href="#/trials">Play trials</a>
+          </div>
+          {lookCode && !sharedLook(lookCode) && <p role="status">That look is unavailable. Showing the starter design.</p>}
         </figure>
 
         <div className="gallery-controls">

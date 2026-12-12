@@ -3,8 +3,6 @@ import {
   ArkAddress, ESPLORA_URL, EsploraProvider, IndexedDBContractRepository, IndexedDBWalletRepository, MnemonicIdentity,
   RestArkProvider, RestExecutorProvider, RestIndexerProvider, Wallet, getNetwork, type NetworkName,
 } from "@arkade-os/sdk";
-import { generateMnemonic, validateMnemonic } from "@scure/bip39";
-import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { signCard, type Destination } from "../world/card.ts";
 import { kindId } from "../world/forge.ts";
 import type { PinStore, ResolvedHandle } from "../world/handles.ts";
@@ -13,6 +11,8 @@ import type { PinnedSolver, SolverCard } from "../world/lightning.ts";
 import type { Signer } from "../world/tx.ts";
 import type { World } from "../world/world.ts";
 import { plain } from "./plain.ts";
+import { normalPhrase } from "./wallet-local.ts";
+export { isPhrase, newPhrase, normalPhrase, pinnedWorld, storePhrase, storedPhrase, worldRefusal } from "./wallet-local.ts";
 
 export interface Player {
   readonly wallet: Wallet;
@@ -30,24 +30,10 @@ export type PinnedExecutor = { readonly url: string } | { readonly fault: string
 /** The most a renewal by the executor may take from a coin; enough only under an operator that charges no intent fees. */
 export const MAX_FEE = 0;
 
-const PHRASE = "heroes.phrase";
 const MUTINYNET_EXPLORER = "https://explorer.mutinynet.arkade.sh";
 
 export const arkadeExplorer = (url: string | undefined): string | undefined =>
   url?.trim().replace(/\/$/, "") === MUTINYNET_EXPLORER ? MUTINYNET_EXPLORER : undefined;
-
-export const newPhrase = () => generateMnemonic(wordlist);
-export const isPhrase = (p: string) => validateMnemonic(normalPhrase(p), wordlist);
-export const normalPhrase = (p: string) => p.trim().toLowerCase().split(/\s+/).join(" ");
-export const storedPhrase = () => localStorage.getItem(PHRASE);
-// ponytail: the phrase sits in localStorage in the clear; encrypt it at rest behind a passphrase before any network with real value.
-/** Stores the phrase unless this browser already holds one, and returns the phrase it holds. */
-export function storePhrase(p: string): string {
-  const held = storedPhrase();
-  if (held) return held;
-  localStorage.setItem(PHRASE, normalPhrase(p));
-  return normalPhrase(p);
-}
 
 export async function openPlayer(
   phrase: string,
@@ -115,20 +101,6 @@ export function pinnedExecutor(env: Readonly<Record<string, string | undefined>>
   const url = URL.canParse(raw.trim()) ? new URL(raw.trim()) : undefined;
   return url && /^https?:$/.test(url.protocol) ? { url: raw.trim() }
     : { fault: `This page was built with VITE_EXECUTOR set to ${JSON.stringify(raw)}, which is not an http or https URL` };
-}
-
-export function pinnedWorld(env: Readonly<Record<string, string | undefined>>): string | undefined {
-  const raw = env.VITE_WORLD;
-  if (!raw) return undefined;
-  const pin = raw.trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error(`This page was built with VITE_WORLD set to ${JSON.stringify(raw)}, which is not a SHA-256 in hex.`);
-  return pin;
-}
-
-export async function worldRefusal(bytes: BufferSource, pin: string | undefined): Promise<string | undefined> {
-  if (pin === undefined) return undefined;
-  const served = hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
-  return served === pin ? undefined : `This page was built for the /world.json with SHA-256 ${pin}, but was served one with SHA-256 ${served}.`;
 }
 
 const pinAt = (handle: string) => `heroes.pin.${handle}`;

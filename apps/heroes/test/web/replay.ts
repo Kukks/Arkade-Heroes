@@ -112,6 +112,29 @@ try {
       await shot(page, `${f.name}-end-${width}`);
       log(`ok ${where}: ${await text(page, "fight-verdict")}`);
 
+      const review = page.getByRole("button", { name: "Review moves" });
+      await review.click();
+      const cursor = page.getByRole("slider", { name: "Fight move" });
+      assert.equal(await cursor.evaluate(el => el === document.activeElement), true);
+      if (f.name === "bell") {
+        assert.equal(await cursor.inputValue(), "4");
+        assert.match(await page.locator(".move-story").innerText(), /critical hit/);
+      }
+      await page.keyboard.press("Home");
+      assert.deepEqual([Number(await text(page, "hp-a")), Number(await text(page, "hp-b"))], f.max);
+      if (f.name === "knockout") {
+        for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
+        assert.match(await page.locator(".move-badges").innerText(), /Stun/);
+        await page.getByRole("button", { name: "Next move" }).click();
+        assert.match(await page.locator(".move-badges").innerText(), /Turn lost/);
+        assert.deepEqual([await text(page, "hp-a"), await text(page, "hp-b")], ["132", "33"]);
+        await shot(page, `stunned-${width}`);
+      }
+      await cursor.press("End");
+      await page.keyboard.press("Escape");
+      assert.equal(await review.evaluate(el => el === document.activeElement), true);
+      await assertEnd(page, f, where + " after review");
+
       if (width === WIDTHS[0] && f === fights[0]) {
         const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
         await press("Step back");

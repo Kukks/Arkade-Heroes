@@ -2,18 +2,22 @@ import { useEffect, useState } from "react";
 import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
 import { cancelFund, fundOutpoint, stash, stashFunding, unstash } from "../../world/actions.ts";
+import { kindId } from "../../world/forge.ts";
 import { BAG_KINDS, CARRIER, stashDigest, unstashDigest } from "../../world/kernel.ts";
 import { coin, held, type Coin, type Hero } from "../../world/ledger.ts";
 import type { Signer } from "../../world/tx.ts";
 import { assetArg, type World } from "../../world/world.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame } from "../state.ts";
+import { GearGlyph } from "../ui/GearGlyph.tsx";
+import { GearPreview } from "../ui/GearPreview.tsx";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import { assetLabel, walletAssets } from "../wallet.ts";
 import { bagOf, count, liveHero, notAfter, stashRefusal, unstashRefusal, units, until, useAct } from "./hero.ts";
 import { amountOf, fundCoins, takeBackDigest } from "./purse.ts";
 import "./hero.css";
+import "./Bag.css";
 
 interface Pay { readonly kind: "pay"; readonly assetId: string; readonly amount: bigint; readonly address: string }
 interface Stash { readonly kind: "stash"; readonly hero: Hero; readonly fund: Coin; readonly assetId: string; readonly amount: bigint; readonly notAfter: bigint; readonly expected: Uint8Array }
@@ -25,19 +29,20 @@ type Read<T> = { readonly value: T } | { readonly error: string } | null;
 
 const carried = (world: Pick<World, "manifest">, c: Coin) => c.assets.map((a) => units(world, a.assetId, BigInt(a.amount))).join(" and ");
 
-export function Bag({ hero }: { hero: Hero }) {
+export function Bag({ hero, item }: { hero: Hero; item?: string | null }) {
   const game = useGame();
   const { world, player } = game;
   const { sheet, setSheet, status, setStatus, busy, open, settle } = useAct<Sheet>(game);
   const [wallet, setWallet] = useState<Read<Map<string, bigint>>>(null);
   const [funds, setFunds] = useState<Read<Coin[]>>(null);
   const [reads, setReads] = useState(0);
-  const [picked, setPicked] = useState("");
-  const [typed, setTyped] = useState("");
+  const gear = world.manifest.gear;
+  const gearIds = gear?.kinds.map((_, i) => kindId(gear, i + 1)) ?? [];
+  const [picked, setPicked] = useState(gearIds[Number(item) - 1] ?? "");
+  const [edit, setEdit] = useState<{ id: string; value: string }>();
   const label = serialLabel(hero.serial);
   const idle = hero.state.mode === Mode.IDLE;
   const bag = bagOf(world, hero);
-  const amount = amountOf(typed);
   const reread = () => setReads((n) => n + 1);
 
   // Each refresh hands in a new `hero`, so a payment the ledger lists late still shows up here.
@@ -55,8 +60,19 @@ export function Bag({ hero }: { hero: Hero }) {
   }, [world, player, hero, reads]);
 
   const inWallet = wallet && "value" in wallet ? wallet.value : undefined;
-  const kinds = [...new Set([...(inWallet?.keys() ?? []), ...bag.map(([id]) => id)])].filter((id) => id !== world.assets.hero);
-  const chosen = kinds.includes(picked) ? picked : kinds[0];
+  const stock = [...(inWallet ?? [])].filter(([id, n]) => id !== world.assets.hero && n > 0n);
+  const kinds = [...new Set([...stock.map(([id]) => id), ...bag.map(([id]) => id)])];
+  const chosen = kinds.includes(picked) ? picked : gearIds.find((id) => kinds.includes(id)) ?? kinds[0];
+  const slot = (id: string) => id === world.manifest.wilds.trophy ? 0 : gearIds.includes(id) ? gearIds.indexOf(id) + 1 : -1;
+  const kind = chosen ? slot(chosen) : -1;
+  const select = (id: string) => { setPicked(id); setEdit(undefined); setStatus(null); };
+  const typed = edit && edit.id === chosen ? edit.value : "1";
+  const setTyped = (value: string) => { if (chosen) setEdit({ id: chosen, value }); setStatus(null); };
+  const bagged = chosen ? held(hero.coin, chosen) : 0n;
+  const ready = chosen ? inWallet?.get(chosen) ?? 0n : 0n;
+  const limit = bagged > ready ? bagged : ready;
+  const amount = limit === 1n ? 1n : amountOf(typed);
+  const forgeLink = `#/forge?hero=${hero.serial}${kind > 0 ? `&item=${kind}` : ""}`;
   const waiting = funds && "value" in funds ? funds.value : [];
   const fits = (c: Coin) => idle && c.assets.length === 1 && stashRefusal(world, hero, c.assets[0]!.assetId, BigInt(c.assets[0]!.amount)) === null;
   const priced = (verb: string) => (amount === undefined ? verb : `${verb} ${count(amount)} unit${amount === 1n ? "" : "s"}`);
@@ -143,36 +159,71 @@ export function Bag({ hero }: { hero: Hero }) {
   const stuck = sheet?.kind === "unstash" && left > 0n && BigInt(sheet.hero.coin.value) - 2n * CARRIER < CARRIER;
 
   return (
-    <section className="card hero-act" aria-labelledby="bag-title">
-      <h2 id="bag-title">Bag</h2>
-      {bag.length > 0 ? (
-        <div className="kv" data-testid="bag">
-          {bag.map(([id, n]) => <div key={id}><span>{assetLabel(world, id)}</span><b className="mono">{count(n)}</b></div>)}
-        </div>
-      ) : <p data-testid="bag">Empty.</p>}
-      <p className="muted">Assets in the bag ride on hero {label}'s coin, up to {BAG_KINDS} kinds besides HERO. A stash adds a {sats(CARRIER)} carrier to its purse; an unstash pays one out with the units.</p>
+    <section className="hero-act bag-kit" aria-labelledby="bag-title">
+      <header className="bag-heading">
+        <h2 id="bag-title">Bag</h2>
+        <span>{bag.length}/{BAG_KINDS} slots</span>
+        {gear && <a href={forgeLink}>Visit the Forge</a>}
+      </header>
+      <div className="bag-slots" data-testid="bag">
+        {bag.map(([id, n]) => (
+          <button type="button" className="bag-slot" key={id} title={assetLabel(world, id)} aria-pressed={chosen === id}
+            aria-label={`${assetLabel(world, id)}, ${count(n)} in your bag`} onClick={() => select(id)}>
+            <GearGlyph kind={slot(id)} />
+            <span className="sr-only">{assetLabel(world, id)}</span><b>{count(n)}</b>
+          </button>
+        ))}
+        {Array.from({ length: BAG_KINDS - bag.length }, (_, i) => <span className="bag-empty" key={i} aria-hidden="true" />)}
+      </div>
+      {bag.length === 0 && <p className="bag-guide"><b>Empty.</b> {gear ? "Try gear at the Forge or stash an item from your wallet." : "Stash assets from your wallet below."}</p>}
       {wallet && "error" in wallet && (
         <p className="status-line" role="alert"><span className="dot bad" />{wallet.error}.<button type="button" className="btn sm" onClick={reread}>Try again</button></p>
       )}
-      {!idle ? <p className="muted">Stashing and unstashing open once hero {label}'s session ends.</p>
-        : chosen ? (
-          <form className="form" onSubmit={(e) => e.preventDefault()}>
-            <label className="field"><span>Asset</span>
-              <select className="wallet-input" value={chosen} onChange={(e) => { setPicked(e.target.value); setStatus(null); }}>
-                {kinds.map((id) => (
-                  <option key={id} value={id}>{`${assetLabel(world, id)}: ${inWallet ? count(inWallet.get(id) ?? 0n) : "?"} in your wallet`}</option>
-                ))}
-              </select>
-            </label>
-            <label className="field"><span>Units</span>
-              <input className="wallet-input" inputMode="numeric" autoComplete="off" value={typed} onChange={(e) => { setTyped(e.target.value); setStatus(null); }} />
-            </label>
-            <div className="btn-row">
-              <button type="button" className="btn primary" disabled={busy} onClick={onStash}>{priced("Stash")}</button>
-              {bag.length > 0 && <button type="button" className="btn" disabled={busy} onClick={onUnstash}>{priced("Unstash")}</button>}
+      {stock.length > 0 && (
+        <div className="bag-stock" role="group" aria-label="Wallet items">
+          <h3>In your wallet</h3>
+          {stock.map(([id, n]) => (
+            <button type="button" key={id} aria-pressed={chosen === id} aria-label={`${assetLabel(world, id)}, ${count(n)} in your wallet`} onClick={() => select(id)}>
+              <GearGlyph kind={slot(id)} /><span>{assetLabel(world, id)}</span><b>×{count(n)}</b>
+            </button>
+          ))}
+        </div>
+      )}
+      {wallet === null && <p className="status-line" role="status">Checking wallet items…</p>}
+      {chosen && (
+        <div className="bag-selection">
+          <div className="bag-focus">
+            <GearGlyph kind={kind} key={chosen} />
+            <div>
+              <h3>{assetLabel(world, chosen)}</h3>
+              {kind > 0 ? <GearPreview hero={hero} kind={kind} />
+                : kind === 0 && gear ? <a href={forgeLink}>Forge gear with trophies from your wallet</a>
+                : <small className="mono">{chosen}</small>}
             </div>
-          </form>
-        ) : inWallet && <p className="muted">Your wallet holds no assets to stash.</p>}
+          </div>
+          {kind > 0 && <p className="bag-guide">Choose one stashed item per Arena fight. Duplicate bonuses never stack.</p>}
+          {idle && (
+            <>
+              {limit > 1n && (
+                <div className="bag-quantity">
+                  <button type="button" aria-label="One less" disabled={!amount || amount <= 1n} onClick={() => setTyped(String((amount ?? 1n) - 1n))}>−</button>
+                  <input aria-label="Units" inputMode="numeric" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+                  <button type="button" aria-label="One more" disabled={amount !== undefined && amount >= limit} onClick={() => setTyped(String((amount ?? 0n) + 1n))}>+</button>
+                  <button type="button" onClick={() => setTyped(String(limit))}>Max</button>
+                </div>
+              )}
+              {(!amount || amount > limit) && <p role="alert">Pick between 1 and {count(limit)} units.</p>}
+              <div className="bag-actions">
+                {kind > 0 && bagged > 0n && <a className="btn primary" href={`#/arena?hero=${hero.serial}&item=${kind}`}>Use in Arena</a>}
+                {ready > 0n && <button type="button" className={bagged ? "btn" : "btn primary"} disabled={busy || !amount || amount > ready} onClick={onStash}>{priced("Stash")}</button>}
+                {bagged > 0n && <button type="button" className="btn" disabled={busy || !amount || amount > bagged} onClick={onUnstash}>{priced("Unstash")}</button>}
+              </div>
+              <p className="bag-guide">Stashing sends a {sats(CARRIER)} carrier to {label}’s purse with the item. Unstashing returns one carrier with the units. Items travel with the hero if you trade it.</p>
+            </>
+          )}
+        </div>
+      )}
+      {!idle && <p className="bag-guide">Change gear after hero {label} finishes the session.</p>}
       {status && <p className="status-line" role={status.tone === "bad" ? "alert" : "status"}><span className={`dot ${status.tone}`} />{status.text}</p>}
       {funds && "error" in funds && (
         <p className="status-line" role="alert"><span className="dot bad" />{funds.error}.<button type="button" className="btn sm" onClick={reread}>Try again</button></p>

@@ -30,6 +30,8 @@ interface Beat {
   readonly heal?: number | undefined;
   readonly shield?: boolean | undefined;
   readonly shielded?: boolean | undefined;
+  readonly burn?: boolean | undefined;
+  readonly stun?: boolean | undefined;
 }
 
 export interface Line extends Beat { readonly text: string; readonly hp: readonly [number, number] }
@@ -97,6 +99,7 @@ function lines(entry: FightRound, names: readonly [string, string], hp: [number,
     if (e.stun) words.push(`${names[foe]} is stunned and will lose its next turn.`);
     say(words.join(" "), {
       kind: e.crit ? "crit" : "hit", who: e.who, art: e.art, dmg: e.dmg, heal: e.heal, shield: e.shield, shielded: e.shielded,
+      burn: e.burn, stun: e.stun,
     });
   }
   for (const side of [0, 1] as const) {
@@ -122,15 +125,18 @@ export function verdict(
 }
 
 export function replay(link: FightLink): FightReplay {
-  const cs = corners(link);
+  return battle(link.seed, corners(link), link.rounds);
+}
+
+export function battle(seed: Uint8Array, cs: [Corner, Corner], roundsLimit: number): FightReplay {
   const [a, b] = [cs[0].block, cs[1].block];
   const names = [cs[0].name, cs[1].name] as const;
-  const result = fight(link.seed, a, b, link.rounds);
+  const result = fight(seed, a, b, roundsLimit);
   const hp: [number, number] = [a.hp, b.hp];
   let state = initialState(a, b);
   const rounds = result.log.map((entry): Round => {
     // The log has no burn, shield or stun counters; the engine run one round on from the last state has them.
-    state = fight(link.seed, a, b, 1, state, entry.round).state;
+    state = fight(seed, a, b, 1, state, entry.round).state;
     return { round: entry.round, first: entry.events[0]!.who, lines: lines(entry, names, hp), state, rolls: entry.rolls };
   });
   return { corners: cs, rounds, verdict: verdict(names, [a.hp, b.hp], result), over: result.over, winner: result.winner };

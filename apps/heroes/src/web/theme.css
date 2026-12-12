@@ -1,20 +1,22 @@
+@import "@fontsource/jersey-10/latin-400.css";
+
 :root {
-    --bg:        #080b11;
-    --bg-2:      #0c1119;
-    --surface:   #121a25;
-    --surface-2: #182231;
-    --line:      #24324a;
-    --line-soft: #1a2534;
+    --bg:        #0a1021;
+    --bg-2:      #0d152b;
+    --surface:   #15203a;
+    --surface-2: #1d2c49;
+    --line:      #36496b;
+    --line-soft: #25344f;
 
-    --text:      #e7eefc;
-    --muted:     #8595ad;
-    --faint:     #55637a;
+    --text:      #fff7e2;
+    --muted:     #acbbd4;
+    --faint:     #8495b0;
 
-    --accent:    #35f0d0;
+    --accent:    #58e9cb;
     --accent-ink:#04120f;
-    --accent-2:  #ff4d9d;
-    --gold:      #ffd447;
-    --danger:    #ff5a5a;
+    --accent-2:  #ff9175;
+    --gold:      #ffcf59;
+    --danger:    #ff806f;
     --ok:        #5be08a;
 
     --r-common:    #a9b6cc;
@@ -23,11 +25,12 @@
     --r-epic:      #c07bff;
     --r-legendary: #ffd447;
 
-    --radius: 10px;
+    --radius: 6px;
     --radius-sm: 6px;
     --shadow: 0 18px 50px -20px rgba(0,0,0,.7);
     --glow: 0 0 0 1px rgba(53,240,208,.35), 0 0 22px -4px rgba(53,240,208,.45);
 
+    --font-display: "Jersey 10", Impact, sans-serif;
     --font-body: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
     --font-hud:  "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -49,19 +52,8 @@ html, body {
 }
 
 body {
-    background-image:
-        radial-gradient(1100px 600px at 78% -10%, rgba(53,240,208,.08), transparent 60%),
-        radial-gradient(900px 500px at 5% 0%, rgba(255,77,157,.06), transparent 55%),
-        linear-gradient(#1a253470 1px, transparent 1px),
-        linear-gradient(90deg, #1a253470 1px, transparent 1px);
-    background-size: auto, auto, 46px 46px, 46px 46px;
-    background-attachment: fixed;
-}
-body::after {
-    content: "";
-    position: fixed; inset: 0; z-index: 9999; pointer-events: none;
-    background: repeating-linear-gradient(180deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px);
-    mix-blend-mode: multiply; opacity: .15;
+    background: radial-gradient(ellipse at 50% 0, #2331566e, transparent 70vh),
+      linear-gradient(#0a1021d9, #0a1021 77vh), url("./art/realm.webp") center top / max(100%, 1250px) auto no-repeat fixed, var(--bg);
 }
 
 h1, h2, h3 { font-weight: 600; letter-spacing: -.01em; margin: 0 0 .4em; }

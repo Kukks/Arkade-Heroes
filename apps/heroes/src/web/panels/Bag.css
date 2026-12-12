@@ -1,0 +1,55 @@
+.bag-kit {
+    margin: 0 0 1.1rem; padding: clamp(.85rem, 3vw, 1.5rem); min-width: 0;
+    background: linear-gradient(125deg, #1d273e, #101627); border: 1px solid #464555;
+    border-radius: var(--radius); box-shadow: inset 0 2px #f4c67921, var(--shadow);
+}
+.bag-heading, .bag-stock, .bag-quantity, .bag-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.bag-heading h2 { margin: 0; font-size: 1.4rem; }
+.bag-heading span { font: .8rem var(--font-hud); color: var(--muted); }
+.bag-heading a { margin-left: auto; font-weight: bold; font-size: .9rem; }
+.bag-slots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(.25rem, 1vw, .65rem); margin-block: .9rem; max-width: 35rem; }
+.bag-slot, .bag-empty {
+    position: relative; display: grid; place-items: center; aspect-ratio: 1;
+    border: 1px solid var(--line); background: #101725; padding: 0; border-radius: var(--radius-sm);
+    box-shadow: inset 0 2px 6px #0007, 0 2px #53608033;
+}
+.bag-slot { background: radial-gradient(ellipse at 50% 35%, #364965, #111b31); color: var(--text); cursor: pointer; }
+.bag-slot .gear-glyph { width: 73%; }
+.bag-slot b {
+    position: absolute; bottom: .1rem; right: .15rem; color: var(--text); max-width: 95%;
+    font: bold .79rem var(--font-hud); background: #0c1527db; padding: 0 .22rem; border-radius: 2px; overflow: hidden; text-overflow: ellipsis;
+}
+.bag-empty::after { content: ""; width: 17%; aspect-ratio: 1; border: 1px solid #424e65; transform: rotate(45deg); }
+.bag-stock { margin-block: .8rem; }
+.bag-stock h3 { width: 100%; margin: 0; font-size: .98rem; }
+.bag-stock button, .bag-quantity button, .bag-quantity input {
+    display: flex; align-items: center; gap: .45rem; min-height: 44px; padding: .3rem .6rem;
+    color: var(--text); border: 1px solid #495a74; border-radius: var(--radius-sm); background: #0e162a;
+    cursor: pointer; font: bold .87rem var(--font-body); text-align: left; overflow-wrap: anywhere;
+}
+.bag-stock .gear-glyph { width: 2rem; }
+.bag-stock b { color: var(--gold); font: .8rem var(--font-hud); }
+.bag-kit :is(.bag-stock button, .bag-slot, .bag-quantity button):is(:hover, [aria-pressed=true]) {
+    background: radial-gradient(ellipse at 50% 35%, #5b4938, #2b2023); border-color: var(--gold); color: var(--gold);
+}
+.bag-selection { padding-top: 1rem; border-top: 1px solid #4b5366; }
+.bag-focus { display: grid; grid-template-columns: min(22%, 6.4rem) minmax(0, 1fr); align-items: center; gap: .9rem; overflow-wrap: anywhere; }
+.bag-focus > .gear-glyph { width: 100%; animation: bag-draw .25s ease-out; }
+.bag-focus h3 { margin: 0 0 .2rem; font-size: 1.25rem; }
+.bag-focus .mono { color: var(--muted); }
+.bag-quantity, .bag-actions { margin-top: .9rem; }
+.bag-quantity { gap: .3rem; }
+.bag-quantity button { justify-content: center; min-width: 44px; font-size: 1rem; }
+.bag-quantity button:disabled { opacity: .5; cursor: default; }
+.bag-quantity input { width: clamp(4rem, 18vw, 7rem); font: 1rem var(--font-hud); text-align: center; cursor: text; }
+.bag-actions .btn { min-height: 44px; }
+.bag-guide { color: var(--muted); font-size: .86rem; margin: .6rem 0 0; }
+.bag-funds li { overflow-wrap: anywhere; }
+@keyframes bag-draw { from { opacity: .35; transform: translateX(-8px) scale(.8); } }
+@media (max-width: 380px) {
+    .bag-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 16rem; }
+    .bag-focus { gap: .45rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .bag-focus > .gear-glyph { animation: none; }
+}

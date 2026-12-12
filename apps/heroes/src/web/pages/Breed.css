@@ -1,79 +1,86 @@
+.breed-head, .breed-head nav { display: flex; align-items: center; flex-wrap: wrap; }
+.breed-head h1 { margin: 0; }
+.breed-head nav { gap: .45rem; margin-left: auto; }
+.breed-head a {
+    padding: .55rem .85rem; border-bottom: 2px solid transparent;
+    color: var(--muted); font-weight: 700;
+}
+.breed-head a[aria-current] { color: var(--gold); border-bottom-color: var(--gold); }
 .breed-workbench {
-    scroll-margin-top: 7rem; border: 1px solid var(--line); border-radius: var(--radius);
+    scroll-margin-top: 14rem; border: 1px solid var(--line); border-radius: var(--radius);
     overflow: hidden; background: var(--bg-2);
 }
 .breed-tableau {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "dam egg sire";
-    gap: clamp(.5rem, 3vw, 2rem); align-items: start; padding: clamp(.7rem, 3vw, 2rem);
-    background:
-        radial-gradient(ellipse at 50% 70%, #a1804936, transparent 47%),
-        repeating-linear-gradient(90deg, transparent 0 2.45rem, #afe9d016 2.45rem 2.5rem),
-        linear-gradient(180deg, #1a2a3b, #0d1421 82%);
+    gap: clamp(.5rem, 3vw, 2rem); align-items: start; padding: 1rem clamp(.7rem, 3vw, 2rem);
+    background: linear-gradient(0deg, var(--bg-2) 1%, #101533c9 20%, transparent 58%),
+        url("../art/wilds.webp") center 75% / cover;
+    --portrait-size: clamp(9rem, 19vw, 13rem);
 }
-.breed-slot { position: relative; z-index: 1; min-width: 0; }
-.breed-dam { grid-area: dam; --parent-light: #76c1b2; }
-.breed-sire { grid-area: sire; --parent-light: #a9a0c8; }
-.breed-slot-name { display: block; margin-bottom: .35rem; color: var(--parent-light); }
-.breed-slot-action { width: 100%; min-height: 44px; margin-top: .55rem; }
-.breed-slot-action[aria-pressed="true"] { border-color: var(--parent-light); color: var(--parent-light); }
-.breed-slot small { display: block; color: var(--muted); line-height: 1.3; margin-top: .38rem; }
+.breed-slot {
+    position: relative; min-width: 0; display: grid; justify-items: center; align-content: start; text-align: center;
+    font: inherit; color: var(--text); background: transparent; padding: 0; border: none; cursor: pointer;
+}
+.breed-slot, .breed-output { text-shadow: 0 2px 2px #081026, 0 0 .4rem #081026; }
+.breed-dam { grid-area: dam; --parent-light: #78f6df; }
+.breed-sire { grid-area: sire; --parent-light: #e1b5ff; }
+.breed-slot-action {
+    display: grid; align-items: center; min-height: 44px; padding: .4rem 1rem; margin-top: .5rem;
+    color: var(--parent-light); border: 1px solid var(--parent-light);
+    background: #10152de8; border-radius: var(--radius-sm); box-shadow: inset 0 -3px #0005;
+}
+.breed-slot[aria-expanded="true"] .breed-slot-action, .breed-slot:hover .breed-slot-action {
+    background: var(--parent-light); color: #14142a; text-shadow: none;
+}
+.breed-slot small { display: block; color: #ced7e5; line-height: 1.3; margin-top: .5rem; }
 .breed-portrait {
     display: grid; place-items: center; position: relative; isolation: isolate;
-    aspect-ratio: 1.39; min-height: 5rem; border: 1px solid #53697c;
-    background: radial-gradient(ellipse at 50% 77%, color-mix(in srgb, var(--parent-light) 19%, transparent), transparent 59%), #111c2c;
-    border-radius: var(--radius); overflow: hidden;
+    width: 100%; height: var(--portrait-size);
+    background: radial-gradient(ellipse at 50% 62%, color-mix(in srgb, var(--parent-light) 38%, transparent), transparent 63%);
 }
 .breed-portrait::before {
-    content: ""; position: absolute; z-index: -1; width: 63%; height: 23%; bottom: 10%;
-    border: 1px solid color-mix(in srgb, var(--parent-light) 37%, transparent); border-radius: 50%;
+    content: ""; position: absolute; z-index: -1; width: min(81%, 12rem); height: 18%; bottom: 10%;
+    border: 2px solid var(--parent-light); border-radius: 50%; background: #050c21a6;
+    box-shadow: 0 0 1rem color-mix(in srgb, var(--parent-light) 50%, transparent), inset 0 0 .75rem var(--parent-light);
 }
-.breed-portrait[data-selected="true"] { border-color: color-mix(in srgb, var(--parent-light) 50%, #304056); }
-.breed-portrait .creature { width: min(74%, 12rem); animation: breed-arrive .36s ease-out both; }
-.breed-empty { color: var(--parent-light); font-size: clamp(1.8rem, 4vw, 3rem); opacity: .7; }
-.breed-parent-info {
-    margin-top: .45rem; display: flex; flex-wrap: wrap; align-items: baseline;
-    justify-content: space-between; gap: .2rem .5rem; font-size: .82rem;
+.breed-portrait .creature { width: min(100%, var(--portrait-size)); }
+.breed-empty {
+    width: clamp(3rem, 6vw, 4.2rem); aspect-ratio: 1; background: #07142cbb;
+    border: 2px dashed var(--parent-light); color: var(--parent-light);
+    font-size: clamp(2.5rem, 5vw, 3.5rem); line-height: 1; border-radius: var(--radius-sm);
 }
-.breed-parent-info > span { color: var(--muted); }
-.breed-strand { flex-basis: 100%; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; margin-top: .12rem; }
-.breed-strand i { height: 4px; background: var(--r-common); }
-.breed-strand i:nth-child(n + 17) { opacity: .53; }
-.breed-strand [data-tier="1"] { background: var(--r-uncommon); }
-.breed-strand [data-tier="2"] { background: var(--r-rare); }
-.breed-strand [data-tier="3"] { background: var(--r-epic); }
-.breed-strand [data-tier="4"] { background: var(--r-legendary); }
-.breed-output { grid-area: egg; position: relative; display: grid; justify-items: center; text-align: center; color: var(--gold); }
-.breed-output::before, .breed-output::after {
-    content: ""; position: absolute; top: clamp(2.4rem, 8vw, 5.85rem); width: 32%; height: 1px;
-    background: linear-gradient(90deg, transparent, currentColor); opacity: .27;
+.breed-parent-info { display: grid; justify-items: center; line-height: 1.4; }
+.breed-parent-info > span { font-size: .83rem; color: #c5efff; }
+.breed-output { grid-area: egg; display: grid; justify-items: center; text-align: center; color: var(--gold); }
+.breed-output > span:last-child { color: var(--text); font-size: .9rem; }
+.breed-output .egg-sprite { width: min(100%, var(--portrait-size)); height: var(--portrait-size); }
+.breed-tableau[data-paired="false"] .egg-sprite { filter: grayscale(.85) brightness(.74); }
+.breed-output strong, .breed-offer-stage h2 {
+    font: 400 clamp(1.38rem, 2.4vw, 1.9rem)/1.15 var(--font-display, var(--font-body));
 }
-.breed-output::before { left: 0; }
-.breed-output::after { right: 0; transform: scaleX(-1); }
-.breed-tableau[data-paired="true"] .breed-output { animation: breed-arrive .36s ease-out both; }
-.breed-tableau[data-paired="true"] .breed-output .egg-shell { opacity: 1; }
-.breed-output > span:last-child { color: var(--muted); font-size: .82rem; }
-.breed-output .egg-sprite { width: min(84%, 11rem); }
-.breed-output strong { font-size: clamp(.9rem, 2.3vw, 1.15rem); }
-.breed-looks { padding: clamp(.8rem, 3vw, 1.35rem) clamp(.8rem, 3vw, 2rem); border-top: 1px solid var(--line); }
+.breed-back { float: right; }
+.breed-mutations { margin: .75rem 0 0; display: flex; gap: .32rem .75rem; align-items: baseline; flex-wrap: wrap; font-size: .86rem; }
+.breed-mutations strong { color: var(--gold); }
+.breed-mutations span { color: var(--muted); }
+.breed-looks { margin-top: 1rem; padding: 1rem 0 .45rem; border-top: 1px solid var(--line); }
 .breed-looks-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; margin-bottom: .6rem; }
 .breed-looks-heading h2, .breed-looks-heading p { margin: 0; }
 .breed-looks-heading p { color: var(--muted); font-size: .79rem; }
 .breed-looks-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; list-style: none; padding: 0; margin: 0; }
 .breed-looks-grid li {
     display: grid; justify-items: center; align-content: start; gap: .18rem; min-width: 0; padding: .5rem;
-    text-align: center; border: 1px solid var(--line); border-radius: var(--radius-sm);
-    background: radial-gradient(ellipse at 50% 38%, #23394e, transparent 70%), var(--surface);
+    text-align: center; background: radial-gradient(ellipse at 50% 47%, #364e66, transparent 68%);
 }
 .breed-looks-grid .creature { width: min(100%, 8.5rem); }
 .breed-looks-grid strong { font-size: .84rem; }
 .breed-looks-grid small { color: var(--muted); font-size: .72rem; }
 .breed-picker { padding: clamp(.8rem, 3vw, 1.35rem) clamp(.8rem, 3vw, 2rem); border-top: 1px solid var(--line); }
-.breed-picker h2 { margin: 0 0 .55rem; scroll-margin-top: 6rem; }
+.breed-picker h2 { margin: 0 0 .55rem; scroll-margin-top: 9rem; }
 .breed-picker h3 { margin: .8rem 0 .35rem; font-size: .86rem; color: var(--muted); }
 .breed-picker p { margin: .3rem 0; }
 .breed-choices {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); gap: .45rem;
-    max-height: 24rem; overflow-y: auto; padding: 3px; margin: -3px; list-style: none;
+    max-height: 24rem; overflow-y: auto; padding: 3px; margin: -3px; list-style: none; clear: both;
 }
 .breed-choice {
     position: relative; display: grid; justify-items: center; align-content: start; width: 100%; height: 100%;
@@ -93,17 +100,18 @@
 .breed-choice:disabled { cursor: not-allowed; }
 .breed-choice:disabled .breed-choice-art { opacity: .5; }
 .breed-choice-art {
-    display: grid; place-items: center; width: 4.65rem; height: 3.65rem;
+    display: grid; place-items: center; width: 5.8rem; height: 5.55rem;
     background: radial-gradient(ellipse at 50% 80%, #9bafce26, transparent 70%);
 }
-.breed-choice-art .creature { width: 3.8rem; }
+.breed-choice-art .creature { width: 5.6rem; }
 .breed-choice-copy, .breed-choice-facts { min-width: 0; display: grid; gap: .15rem; overflow-wrap: anywhere; }
 .breed-choice-facts { font-size: .72rem; color: var(--muted); }
 .breed-choice-note { color: var(--gold); }
 .breed-controls { padding: clamp(.8rem, 3vw, 1.4rem) clamp(.8rem, 3vw, 2rem); border-top: 1px solid var(--line); }
-.breed-action { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+.breed-action { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem 1rem; }
+.breed-action .btn { min-height: 46px; }
 .breed-action > span { font-size: .85rem; }
-.breed-details { border-top: 1px solid var(--line); margin-top: .45rem; }
+.breed-details { border-top: 1px solid var(--line); margin-top: .6rem; }
 .breed-details summary { min-height: 44px; padding-block: .65rem; color: var(--muted); cursor: pointer; }
 .breed-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .breed-details p { max-width: 62ch; margin: 0 0 .45rem; }
@@ -112,10 +120,23 @@
 .breed-secondary.grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1.2rem; }
 .breed-section { min-width: 0; padding: .8rem 0; border-top: 1px solid var(--line); }
 .breed-section h3 { font-size: .95rem; margin: 1.15rem 0 .3rem; }
-.breed-offer { grid-column: 1 / -1; }
-.breed-offer h2 { scroll-margin-top: 6rem; }
-.breed-offer form { max-width: 38rem; }
-.breed-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; }
+
+.breed-offer form { gap: 1.25rem; }
+.breed-offer-stage {
+    display: grid; grid-template-columns: 35% minmax(0, 1fr); align-items: center;
+    gap: 1rem; padding: 1rem; border-radius: var(--radius); color: var(--text);
+    background: linear-gradient(to left, var(--bg-2) 25%, #0c1433dc 56%, transparent 83%),
+        url("../art/realm.webp") center 52% / cover;
+}
+.breed-offer-stage .creature { width: min(100%, 12rem); margin: auto; filter: drop-shadow(0 .55rem .7rem #091435bf); }
+.breed-offer-stage p { max-width: 45ch; }
+.breed-offer-stage strong { color: var(--gold); }
+.breed-pickers { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1rem; }
+.breed-presets { display: flex; gap: .4rem; margin-top: .4rem; flex-wrap: wrap; }
+.breed-presets .btn { flex: 1 1 auto; padding: .5rem .7rem; min-height: 44px; }
+.breed-presets .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.breed-presets .wallet-input { flex: 1 1 6rem; min-width: 4.5rem; max-width: 10rem; }
+.breed-offer .btn-row { margin: 0; }
 .breed-list { list-style: none; padding: 0; margin: .5rem 0 0; }
 .breed-list li {
     display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem;
@@ -127,15 +148,36 @@
 .breed-list .facts b { color: var(--text); font-weight: 500; }
 .breed-list .status-line { margin: 0; }
 
-@keyframes breed-arrive { from { opacity: .25; } to { opacity: 1; } }
+
+@keyframes breed-arrive { from { opacity: .25; transform: translateY(-12%) scale(.8); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+    .breed-portrait .creature, .breed-tableau[data-paired="true"] .breed-output, .breed-offer-stage .creature,
+    .breed-looks-grid li { animation: breed-arrive .36s ease-out both; }
+    .breed-looks-grid li:nth-child(2) { animation-delay: .08s; }
+    .breed-looks-grid li:nth-child(3) { animation-delay: .16s; }
+    .breed-looks-grid li:nth-child(4) { animation-delay: .24s; }
+    .breed-empty, .breed-choice-art, .breed-slot-action { transition: transform .18s ease-out; }
+    .breed-slot:hover .breed-empty, .breed-choice:hover:not(:disabled) .breed-choice-art { transform: translateY(-5%); }
+}
+@media (max-width: 790px) {
+    .breed-pickers { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 620px) {
+    .breed-head { gap: .35rem; }
+    .breed-head a { font-size: .86rem; padding-inline: .5rem; }
     .breed-looks-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .breed-tableau { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "dam sire" "egg egg"; }
-    .breed-output .egg-sprite { max-width: 7rem; margin-top: -.5rem; }
-    .breed-output::before, .breed-output::after { width: 34%; top: 3rem; }
+    .breed-tableau {
+        grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "dam sire" "egg egg";
+        --portrait-size: clamp(7rem, 29vw, 10rem);
+        background-image: linear-gradient(0deg, var(--bg-2) 1%, #101533d1 50%, transparent 85%), url("../art/wilds.webp");
+    }
+    .breed-output { grid-template-columns: auto 1fr; margin: auto; gap: 0 .25rem; }
+    .breed-output .egg-sprite { grid-row: span 2; width: 5.4rem; height: 5.4rem; }
+    .breed-output strong { align-self: end; }
+    .breed-output > span:last-child { font-size: .8rem; }
     .breed-secondary.grid.two { grid-template-columns: minmax(0, 1fr); }
     .breed-slot-action { padding-inline: .5rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .breed-portrait .creature, .breed-tableau[data-paired="true"] .breed-output { animation: none; }
+    .breed-action .btn { width: 100%; }
+    .breed-slot small, .breed-parent-info > span { font-size: .78rem; }
+    .breed-offer-stage { grid-template-columns: 32% minmax(0, 1fr); padding: .8rem; gap: .75rem; font-size: .82rem; }
 }

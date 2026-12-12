@@ -7,13 +7,47 @@
 .roster-grid .hero-tile .egg-sprite { width: min(65%, 10rem); }
 .roster-grid .hero-body { box-shadow: inset 0 1px var(--line); }
 .roster-element { color: var(--muted); font-size: .88rem; }
-.roster-sanctuary, .welcome-scene { padding: clamp(1.2rem, 4vw, 3rem); margin-bottom: 1.2rem; }
-.roster-sanctuary { min-height: 19rem; display: grid; align-content: center; justify-items: start; }
-.welcome { max-width: 59rem; }
-.welcome-scene { display: grid; align-content: center; justify-items: start; min-height: 25rem; }
-.welcome .page-disclosure form { max-width: 34rem; margin-top: .9rem; }
 
-@media (max-width: 600px) {
-    .roster-sanctuary, .welcome-scene { align-content: end; min-height: 23rem; }
-    .sanctuary-art, .welcome-art { inset: 0 0 36%; }
+.spotlight, .roster-sanctuary { position:relative; isolation:isolate; display:grid; overflow:hidden; min-height: 20rem; background: linear-gradient(90deg, transparent 10%, #0c1932aa 48%, #0b142bea 78%), url("../art/realm.webp") center 66%/cover; border: 2px solid #53688a; box-shadow: var(--shadow); border-radius:var(--radius); }
+.spotlight { grid-template-columns: minmax(0, .95fr) minmax(0,1.05fr); align-items:center; }
+.spotlight-art { display:flex; align-items:center; justify-content:space-evenly; padding: 0 .6rem; }
+.spotlight-art a { display:grid; place-items:center; width: min(80%, 24rem); animation:title-land .35s ease-out; }
+.spotlight-art .creature { width:100%; animation:champion-float 3s ease-in-out infinite; filter: drop-shadow(0 10px 8px #08112291); }
+.spotlight-art .egg-sprite { width: 68%; }
+.spotlight-art button { cursor:pointer; padding:0; flex:none; width: 2.45rem; height:3rem; background: #0c1530c9; border:1px solid #d6e0edb3; color:white; border-radius: 4px; font: 2.6rem/1 var(--font-display); }
+.spotlight-art button:hover { color:var(--gold); border-color:currentColor; }
+.spotlight-copy { padding:1.75rem 1.3rem; }
+.spotlight-copy .hud { color:var(--gold); font-size:.84rem; }
+.spotlight-copy h2, .roster-sanctuary h2 { font: clamp(2.5rem,5.8vw,5.5rem)/.95 var(--font-display); text-shadow:0 4px #0e162a; margin:.27rem 0; }
+.spotlight-copy .status-line { align-items:center; flex-wrap:wrap; font-weight:600; }
+.spotlight-links { margin-top:1.35rem; display:flex; flex-wrap:wrap; align-items:center; gap:1.25rem; }
+.spotlight-links a,.roster-share { color:#f3f5ff; font: 600 .94rem var(--font-body); cursor:pointer; background:none; border:none; padding:0; }
+.spotlight-links :is(button,a):hover { color:var(--gold); }
+.collection-bar { margin: 1.6rem 0 .85rem; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; }
+.collection-bar h2 { margin:0; font: 2rem/1 var(--font-display); }
+.collection-bar span { color: var(--muted); font-weight:600; }
+.roster-grid .hero-tile { background: radial-gradient(ellipse at 50% 70%,color-mix(in srgb,var(--tier,var(--gold)) 30%,transparent), transparent 70%), linear-gradient(#0b152d55,#0c132fb3), url("../art/wilds.webp") center/cover; }
+.roster-grid .hero-tile .creature { height:96%; transition:scale .18s; }
+.roster-item button:hover .creature { scale:1.09; }
+.roster-grid .hero-tile::after { display:none; }
+.roster-grid .hero-body { gap:.28rem; padding:.75rem; }
+.roster-grid .hero-card { border-top: 2px solid var(--tier,var(--gold)); }
+.roster-sanctuary { background: linear-gradient(90deg,#0d1932ef 8%,#0d1932a8 50%,transparent 85%), url("../art/wilds.webp") center/cover; align-content:center; padding: 2.4rem; margin-bottom:1.5rem; min-height:23rem; }
+.sanctuary-art { position:absolute; right: 9%; width:32%; top:50%; transform:translateY(-50%); display:grid; place-items:center; }
+.sanctuary-art .egg-sprite { width:min(80%, 17rem); }
+.roster-sanctuary p { max-width:32ch; color:#e4e6f4; }
+@media (max-width:740px) {
+  .roster-actions { gap:.42rem; }
+  .roster-actions .btn { padding:.5rem .65rem; }
+  .spotlight { grid-template-columns:1fr; background:linear-gradient(transparent 25%,#101833ef 67%), url("../art/realm.webp") center/cover; }
+  .spotlight-art a { width:min(67%, 16rem); }
+  .spotlight-copy { text-align:center; padding:0 .6rem 1.35rem; }
+  .spotlight-copy :is(.status-line,.btn-row),.spotlight-links { justify-content:center; }
+  .spotlight-copy .btn-row { gap:.45rem; }
+  .spotlight-copy .btn-row .btn { padding-inline:.65rem; }
+  .roster-grid.grid.cols { grid-template-columns: repeat(2, minmax(0,1fr)); gap:.65rem; }
+  .roster-grid .hero-head { flex-wrap:wrap; }
+  .roster-sanctuary { padding: 1.3rem; background: linear-gradient(transparent,#0b152dfa 65%), url("../art/wilds.webp") center/cover; }
+  .sanctuary-art { position:static; width:100%; transform:none; }
+  .sanctuary-art .egg-sprite { width:10rem; }
 }

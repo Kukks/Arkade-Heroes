@@ -182,6 +182,10 @@ function traitIndex(allele: number, trait: (typeof traits)[keyof HeroLook]): num
   return variant < availablePieceCount(tierOf(allele)) ? variant : variant % COMMON_PIECES;
 }
 
+export function frameForAllele(allele: number): number {
+  return traitIndex(allele, traits.frame);
+}
+
 export function lookForGenome(genome: Uint8Array): HeroLook {
   if (genome.length !== GENOME_BYTES) throw new RangeError("Invalid hero genome length.");
   const index = (name: keyof HeroLook) => {

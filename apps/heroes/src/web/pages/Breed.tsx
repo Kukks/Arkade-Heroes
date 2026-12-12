@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { hex } from "@scure/base";
 import { K as BREED_RULES } from "../../engine/breed.ts";
-import { ELEMENTS, LOCI, elementOf, expressed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
+import { ELEMENTS, elementOf, expressed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
 import { breed } from "../../world/actions.ts";
 import { heroBySerial } from "../../world/heroes.ts";
 import { CARRIER, breedDigest, studDigest } from "../../world/kernel.ts";
@@ -18,7 +18,7 @@ import { amountOf, anyClaimed, purseOf } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
 import { sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { Creature } from "../render/Creature.tsx";
-import { CRESTS, FRAMES, MANTLES, appearanceForAllele } from "../render/foundry/appearance.ts";
+import { CRESTS, FRAMES, MANTLES, appearanceForAllele, lookForGenome } from "../render/foundry/appearance.ts";
 import { LOCI_LABELS, serialLabel as label, tierName } from "../ui/HeroCard.tsx";
 import { EggSprite } from "../ui/Incubation.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
@@ -67,18 +67,14 @@ function ParentPortrait({ hero }: { hero: Hero | undefined }) {
   const genome = hero && genomeOf(hero);
   return (
     <>
-      <div className="breed-portrait" data-selected={!!genome}>
+      <span className="breed-portrait" data-selected={!!genome}>
         {hero && genome ? <Creature key={String(hero.serial)} genome={genome} transparent /> : <span aria-hidden="true" className="breed-empty">+</span>}
-      </div>
+      </span>
       {hero && genome && (
-        <div className="breed-parent-info">
-          <strong>{label(hero.serial)}</strong>
+        <span className="breed-parent-info">
+          <strong>{FRAMES[lookForGenome(genome).frame]!.name} {label(hero.serial)}</strong>
           <span>{ELEMENTS[elementOf(genome)]} · {String(hero.state.breedsLeft)} left</span>
-          <div className="breed-strand" aria-hidden="true">
-            {Array.from({ length: LOCI }, (_, i) => <i key={i} data-tier={tierOf(expressed(genome, i))} />)}
-            {Array.from({ length: LOCI }, (_, i) => <i key={i} data-tier={tierOf(hidden(genome, i))} />)}
-          </div>
-        </div>
+        </span>
       )}
     </>
   );
@@ -131,22 +127,30 @@ function OffspringLooks({ pair, generation, kin }: { pair: Pair; generation: num
   const sire = genomeOf(pair.sire);
   const dam = genomeOf(pair.dam);
   const examples = useMemo(() => sire && dam ? sampleOffspringLooks(sire, dam, generation, kin) : [], [sire, dam, generation, kin]);
+  const { MUT_BASE, MUT_PER_GEN, MUT_CAP, KIN_MUL, AWAKEN_FROM, PRIMAL_FROM } = BREED_RULES;
+  const mutation = Math.min(MUT_BASE + MUT_PER_GEN * generation, MUT_CAP) * (kin ? KIN_MUL : 1);
   if (!examples.length) return null;
   return (
     <section className="breed-looks" aria-labelledby="breed-looks-title">
       <div className="breed-looks-heading">
         <h2 id="breed-looks-title">Possible offspring</h2>
-        <p>These are sample looks. The hatch determines the result.</p>
+        <p>Sample looks only. Your egg rolls its own traits.</p>
       </div>
       <ul className="breed-looks-grid">
         {examples.map(({ genome, look }) => (
           <li key={Object.values(look).join("-")}>
-            <Creature genome={genome} transparent />
+            <Creature genome={genome} transparent label={`${ELEMENTS[elementOf(genome)]} offspring example`} />
             <strong>{FRAMES[look.frame]!.name}</strong>
             <small>{MANTLES[look.mantle]!.name} · {CRESTS[look.crest]!.name}</small>
           </li>
         ))}
       </ul>
+      <p className="breed-mutations">
+        <strong>{(100 * mutation / 256).toFixed(1)}% mutation chance per gene</strong>
+        <span>{generation < AWAKEN_FROM ? `Hidden traits can rise a tier from generation ${AWAKEN_FROM}.`
+          : generation < PRIMAL_FROM ? `Awakening unlocked. Primal mutations start at generation ${PRIMAL_FROM}.`
+          : "Primal mutations can give a visible trait legendary rarity."}</span>
+      </p>
     </section>
   );
 }
@@ -192,7 +196,13 @@ export function Breed({ route }: { route: string }) {
 
   return (
     <div className="breed">
-      <header className="page-head"><h1>Breed</h1></header>
+      <header className="page-head breed-head">
+        <h1>Breed</h1>
+        <nav aria-label="Breeding">
+          <a href={preset ? `#/breed?hero=${preset}` : "#/breed"} aria-current={!studView ? "page" : undefined}>Pair heroes</a>
+          <a href={`#/breed?tab=stud${preset ? `&hero=${preset}` : ""}`} aria-current={studView ? "page" : undefined}>Offer a stud</a>
+        </nav>
+      </header>
       {eggs.map((h) => <Incubating key={String(h.serial)} hero={h} parents />)}
       {hatched.map((h) => <HatchResult key={String(h.serial)} hero={h} bred />)}
       {lane ? <Breeding key={`${preset}:${studView}`} lane={lane} laneBusy={!game.lane} snap={snap} preset={preset} studView={studView} />
@@ -226,13 +236,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
   const [busy, setBusy] = useState(false);
   const reread = () => setReads((n) => n + 1);
   const pickerTitle = useRef<HTMLHeadingElement>(null);
-  const offerTitle = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    if (!studView || !snap.loaded) return;
-    offerTitle.current?.focus({ preventScroll: true });
-    offerTitle.current?.scrollIntoView({ block: "start" });
-  }, [studView, snap.loaded]);
+  const pairTitle = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -256,20 +260,30 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
   const offering = mine.find((hero) => String(hero.serial) === offerPick) ?? mine[0];
   const offerSerial = offering ? String(offering.serial) : "";
   const activePicker = picker ?? (dam ? "sire" : "dam");
+  const choosing = !pair || picker !== null;
   const unread = board === null ? "Reading the stud board…" : "none" in board ? "This world has no stud board" : "error" in board ? "The stud board could not be read" : null;
   const chooseParent = (parent: "dam" | "sire") => {
     setPicker(parent);
     requestAnimationFrame(() => pickerTitle.current?.focus());
   };
+  const reviewPair = () => {
+    setPicker(null);
+    requestAnimationFrame(() => {
+      pairTitle.current?.focus({ preventScroll: true });
+      pairTitle.current?.scrollIntoView({ block: "start" });
+    });
+  };
   const pickDam = (serial: string) => {
     setDam(serial);
     if (sirePick === `own:${serial}`) setSire("");
     if (!sire || String(sire.serial) === serial) chooseParent("sire");
+    else reviewPair();
     setStatus(null);
   };
   const selectSire = (serial: string) => {
     setSire(serial);
     if (!dam) chooseParent("dam");
+    else reviewPair();
     setStatus(null);
   };
 
@@ -358,7 +372,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
 
   const pickSire = (serial: bigint) => {
     selectSire(`stud:${serial}`);
-    document.getElementById("pair-title")?.scrollIntoView({ block: "start" });
+    if (!dam) pairTitle.current?.scrollIntoView({ block: "start" });
   };
 
   const rowStatus = (r: Row): Status => {
@@ -430,30 +444,29 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
 
   return (
     <>
-      <section className="breed-workbench" id="pair-title" aria-label="Pair two heroes">
+      {!studView && <section className="breed-workbench" id="pair-title" ref={pairTitle} tabIndex={-1} aria-label="Pair two heroes">
           <div className="breed-tableau" data-paired={!!pair}>
-            <div className="breed-slot breed-dam">
-              <strong className="breed-slot-name">Dam</strong>
-              <ParentPortrait hero={dam} />
-              <button type="button" className="btn ghost breed-slot-action" aria-label="Choose dam" aria-pressed={activePicker === "dam"}
-                aria-controls="breed-parent-picker" onClick={() => chooseParent("dam")}>{dam ? "Change dam" : "Choose dam"}</button>
-              <small>Pays from her purse and keeps the egg</small>
-            </div>
-            <div className="breed-slot breed-sire">
-              <strong className="breed-slot-name">Sire</strong>
-              <ParentPortrait hero={sire} />
-              <button type="button" className="btn ghost breed-slot-action" aria-label="Choose sire" aria-pressed={activePicker === "sire"}
-                aria-controls="breed-parent-picker" onClick={() => chooseParent("sire")}>{sire ? "Change sire" : "Choose sire"}</button>
-              <small>Use your hero or another player's stud</small>
-            </div>
+            {(["dam", "sire"] as const).map((role) => {
+              const parent = role === "dam" ? dam : sire;
+              return (
+                <button key={role} type="button" className={`breed-slot breed-${role}`} aria-label={`Choose ${role}`}
+                  aria-describedby={`breed-${role}-details`}
+                  aria-expanded={choosing && activePicker === role} aria-controls="breed-parent-picker" onClick={() => chooseParent(role)}>
+                  <ParentPortrait hero={parent} />
+                  <strong className="breed-slot-action">{parent ? "Change" : "Choose"} {role}</strong>
+                  <small id={`breed-${role}-details`}>{parent && <span className="sr-only">{label(parent.serial)}. </span>}
+                    {role === "dam" ? "Pays from its purse and keeps the egg" : "Your hero or another player’s stud"}</small>
+                </button>
+              );
+            })}
             <div key={pair && `${pair.dam.serial}:${pair.sire.serial}`} className="breed-output">
               <EggSprite />
-              <strong>{preview ? <>Generation <span data-testid="preview-generation">{preview.generation}</span> egg</> : "Egg preview"}</strong>
-              <span>{preview ? "Vitality and breeding uses revealed at hatch" : "Choose two parents"}</span>
+              <strong>{preview ? <>Generation <span data-testid="preview-generation">{preview.generation}</span> egg</> : "Pair two heroes"}</strong>
+              <span>{preview ? "Uses revealed at hatch" : `From ${sats(fee + CARRIER)}`}</span>
             </div>
           </div>
-          {pair && preview && <OffspringLooks pair={pair} generation={preview.generation} kin={preview.kin} />}
-          <div className="breed-picker" id="breed-parent-picker" role="group" aria-label={activePicker === "dam" ? "Dam choices" : "Sire choices"}>
+          <div className="breed-picker" id="breed-parent-picker" role="group" hidden={!choosing} aria-label={activePicker === "dam" ? "Dam choices" : "Sire choices"}>
+            {pair && <button className="btn ghost breed-back" type="button" onClick={reviewPair}>Keep this pair</button>}
             <h2 tabIndex={-1} ref={pickerTitle}>{activePicker === "dam" ? "Choose a dam" : "Choose a sire"}</h2>
             {activePicker === "sire" && <h3>Your heroes</h3>}
             {mine.length > 0
@@ -465,6 +478,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
                 <h3>Offered studs</h3>
                 {studChoices.length ? <HeroChoices choices={studChoices} selected={sirePick} onPick={selectSire} />
                   : <p className="muted">{unread ?? "No studs offered right now."}</p>}
+                {mine.length === 1 && dam && <a className="btn ghost" href="#/summon">Summon a partner</a>}
               </>
             )}
           </div>
@@ -477,11 +491,12 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
             <div className="breed-action">
               {mine.length === 0 && snap.loaded
                 ? <a className="btn primary" href="#/summon">Summon a hero</a>
-                : <button type="button" className="btn primary" disabled={!pair || !!refusal || busy || laneBusy} onClick={() => pair && void openBreed(pair)}>
-                  {preview ? `Breed for ${sats(preview.fee + preview.studFee + CARRIER)}` : "Breed"}
+                : pair && preview && !choosing && <button type="button" className="btn primary" disabled={!!refusal || busy || laneBusy} onClick={() => void openBreed(pair)}>
+                  Breed for {sats(preview.fee + preview.studFee + CARRIER)}
                 </button>}
-              {preview && <span className="muted">Each parent spends one breeding use and rests.</span>}
+              {preview && !choosing && <span className="muted">Each parent spends one breeding use and rests.</span>}
             </div>
+            {pair && preview && !choosing && <OffspringLooks pair={pair} generation={preview.generation} kin={preview.kin} />}
             <details className="breed-details">
               <summary>How breeding uses work</summary>
               <p className="muted">Rest lets a parent breed again if it has uses left. Spent uses are permanent. A hero with zero uses can still hunt.</p>
@@ -506,8 +521,8 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
               </>
             )}
           </div>
-      </section>
-      <div className="grid two breed-secondary">
+      </section>}
+      {!studView ? <div className="grid two breed-secondary">
         <section className="breed-section" aria-labelledby="mine-title">
           <h2 id="mine-title">Your heroes</h2>
           {!snap.loaded ? <Line s={{ tone: "wait", text: "Reading the ledger…" }} />
@@ -517,9 +532,9 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
                   const next = nextAction(world, h, now);
                   return (
                     <li key={String(h.serial)} data-testid="breeder">
-                      <b className="who"><Creature genome={h.sheet.genome as Uint8Array} transparent size={34} />
+                      <a className="who" href={`#/hero/${h.serial}`}><Creature genome={h.sheet.genome as Uint8Array} transparent size={44} />
                         <span>{label(h.serial)}<small> GEN·{String(h.sheet.generation)}</small></span>
-                      </b>
+                      </a>
                       <span className="facts"><b>{String(h.state.breedsLeft)}</b> breeds left</span>
                       <span className="facts">Purse <b>{sats(purseOf(h))}</b></span>
                       <span className="status-line"><span className={`dot ${next.tone}`} />{next.text}</span>
@@ -531,26 +546,41 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
         </section>
         <section className="breed-section" aria-labelledby="board-title">
           <h2 id="board-title">Stud board</h2>
-          <p className="muted">Other players' heroes, offered for a fee. This page checks each offer against the ledger.</p>
+          <p className="muted">Choose another player’s hero as your sire. Check their fee before breeding.</p>
           {boardBody(theirs, false)}
         </section>
+      </div> : (
         <section className="breed-section breed-offer" aria-labelledby="offer-title">
-          <h2 id="offer-title" ref={offerTitle} tabIndex={-1}>Offer a stud</h2>
-          {!offering ? <p className="muted">You need a hatched hero to offer.</p> : (
+          {!offering ? <><h2 id="offer-title">Offer a stud</h2><p className="muted">You need a hatched hero to offer.</p><a className="btn primary" href="#/summon">Summon a hero</a></> : (
             <form className="form" onSubmit={(e) => { e.preventDefault(); void openOffer(); }}>
+              <div className="breed-offer-stage">
+                <Creature key={offerSerial} genome={offering.sheet.genome as Uint8Array} transparent />
+                <div>
+                  <h2 id="offer-title">Offer {label(offering.serial)} as a stud</h2>
+                  <p>Other players can breed with your hero whenever it’s rested. You earn the fee each time. They keep the egg.</p>
+                  <strong>{String(offering.state.breedsLeft)} breeding uses left</strong>
+                </div>
+              </div>
               <div role="group" aria-label="Choose a stud">
                 <HeroChoices choices={mine.map((hero) => ownChoice(hero, "offer"))} selected={offerSerial}
                   onPick={(value) => { setOfferPick(value); setOfferStatus(null); }} />
               </div>
               <div className="breed-pickers">
-                <label className="field"><span>Stud fee in sats</span>
-                  <input className="wallet-input" inputMode="numeric" autoComplete="off" value={feeText} onChange={(e) => { setFeeText(e.target.value); setOfferStatus(null); }} />
-                </label>
-                <label className="field"><span>Open for</span>
-                  <select className="wallet-input" value={openFor} onChange={(e) => setOpenFor(e.target.value)}>
-                    {OPEN_FOR.map(([text, s]) => <option key={s} value={String(s)}>{text}</option>)}
-                  </select>
-                </label>
+                <div role="group" aria-label="Stud fee">
+                  <label htmlFor="stud-fee">Stud fee in sats</label>
+                  <div className="breed-presets">
+                    {[0n, CARRIER, 1000n].map((n) => <button key={String(n)} type="button" className="btn" aria-pressed={feeText === String(n)}
+                      onClick={() => { setFeeText(String(n)); setOfferStatus(null); }}>{n ? sats(n) : "Free"}</button>)}
+                    <input id="stud-fee" className="wallet-input" inputMode="numeric" autoComplete="off" placeholder="Custom" value={feeText} onChange={(e) => { setFeeText(e.target.value); setOfferStatus(null); }} />
+                  </div>
+                </div>
+                <div role="group" aria-label="Open for">
+                  <span>Open for</span>
+                  <div className="breed-presets">
+                    {OPEN_FOR.map(([text, s]) => <button key={s} type="button" className="btn" aria-pressed={openFor === String(s)}
+                      onClick={() => { setOpenFor(String(s)); setOfferStatus(null); }}>{text}</button>)}
+                  </div>
+                </div>
               </div>
               <div className="btn-row"><button type="submit" className="btn primary" disabled={busy || (offering.state.breedsLeft as bigint) < 1n}>Offer {label(offering.serial)} as a stud</button></div>
             </form>
@@ -559,7 +589,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
           <h3>Your stud offers</h3>
           {boardBody(ours, true)}
         </section>
-      </div>
+      )}
       {sheet?.kind === "breed" && (
         <SignSheet action="Breed" serial={sheet.pair.dam.serial} expected={sheet.expected} failed="The breeding did not go through"
           lines={breedLines(sheet.pair, sheet.preview, sheet.round, sheet.notAfter, label)}

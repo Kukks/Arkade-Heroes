@@ -9,6 +9,7 @@ import type { World } from "../../world/world.ts";
 import { dueAt, roundOf } from "../game.ts";
 import { plain } from "../plain.ts";
 import { HeroRecord } from "../ui/HeroRecord.tsx";
+import { MasteryView, useMastery } from "../ui/Mastery.tsx";
 import { History } from "./History.tsx";
 
 interface Check { readonly label: string; readonly value: string; readonly ok: boolean | null }
@@ -71,17 +72,19 @@ function Proof({ hero }: { hero: Hero }) {
   );
 }
 
-export function RecordPanel({ hero, world }: { hero: Hero; world: World }) {
+export function RecordPanel({ hero, world, owned = false }: { hero: Hero; world: World; owned?: boolean }) {
   const genome = hero.sheet.genome as Uint8Array;
   const level = levelOf(hero.state.xp as bigint);
+  const read = useMastery(world, hero.serial, hero);
   return (
     <>
+      <MasteryView world={world} serial={hero.serial} hero={hero} read={read} owned={owned} />
       <p className="hero-family-link btn-row">
         <a className="btn ghost" href={`#/family/${hero.serial}`}>View family tree</a>
         <a className="btn ghost" href={`#/compare/${hero.serial}`}>Compare heroes</a>
       </p>
       <HeroRecord genome={genome} fighter={block(genome, level)} level={level} rarity={rarity(genome).score} />
-      <History hero={hero} world={world} />
+      <History read={read} />
       {hero.sheet.generation === 0n && <details className="page-disclosure"><summary>Birth proof</summary><Proof hero={hero} /></details>}
     </>
   );

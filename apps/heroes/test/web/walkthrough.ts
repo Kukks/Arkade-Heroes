@@ -134,7 +134,7 @@ async function pageChecks() {
       for (const [p, phrase] of [[second, held], [first, entered]] as const) {
         await p.getByText("Restore a wallet", { exact: true }).click();
         await p.getByLabel("Recovery phrase").fill(phrase);
-        await p.getByRole("button", { name: "Restore" }).click();
+        await p.getByRole("button", { name: "Restore", exact: true }).click();
       }
       await first.getByText("This browser already holds a wallet").waitFor(SHORT);
       assert.equal(await first.evaluate(() => localStorage.getItem("heroes.phrase")), held);
@@ -157,7 +157,7 @@ async function restoreIn(page: Page, phrase: string) {
   await page.goto(base);
   await page.getByText("Restore a wallet", { exact: true }).click();
   await page.getByLabel("Recovery phrase").fill(phrase);
-  await page.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
   await page.locator('nav[aria-label="Main"]').waitFor(LONG);
 }
 
@@ -273,7 +273,7 @@ async function restore(name: string, origin: string, phrase: string) {
   await page.goto(origin);
   await page.getByText("Restore a wallet", { exact: true }).click();
   await page.getByLabel("Recovery phrase").fill(phrase);
-  await page.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
   return { ctx, page };
 }
 
@@ -360,7 +360,7 @@ try {
   await pageChecks();
   const { page: a } = await context("A");
   await a.goto(base);
-  await a.getByRole("heading", { name: "Breed heroes. Challenge players.", exact: true }).waitFor(LONG);
+  await a.getByRole("heading", { name: "Arkade Heroes", exact: true }).waitFor(LONG);
   await shot(a, "welcome");
   await createWallet(a);
   await shot(a, "A-roster-empty");
@@ -535,7 +535,7 @@ try {
   assert.deepEqual((await liveCheck(world, [], true)).busy, new Set([manifest.lanes[0]!.id]));
   const { page: v } = await context("visitor");
   await v.goto(base);
-  await v.getByRole("heading", { name: "Breed heroes. Challenge players.", exact: true }).waitFor(LONG);
+  await v.getByRole("button", { name: "Start playing online", exact: true }).waitFor(LONG);
   assert.deepEqual(await pending(manifest.operator, ctrl), []);
   await audit(world);
   await a.context().unroute("**/v1/tx/finalize");

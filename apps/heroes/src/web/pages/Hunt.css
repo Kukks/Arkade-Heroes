@@ -1,74 +1,111 @@
-.hunt-lead { max-width: 62ch; }
+.hunt-change { margin-inline-start: auto; font-size: .9rem; }
+.hunt-trailhead {
+    display: grid; align-content: end; min-height: clamp(11rem, 19vw, 15rem);
+    background: linear-gradient(90deg, #030c1dee, #020a1744), url("../art/wilds.webp") center 60% / cover;
+    border-radius: var(--radius); padding: clamp(1.25rem, 3vw, 2rem); margin-bottom: 1.4rem;
+}
+.hunt-trailhead h2 { font: 400 clamp(2.2rem, 4vw, 3.3rem)/1.1 var(--font-display, var(--font-body)); color: var(--gold); margin: 0 0 .45rem; }
+.hunt-trailhead p { margin: 0; max-width: 41ch; }
+.hunt-pick { display: grid; gap: .55rem; }
+.hunt-pick h2, .hunt-empty h2 { margin: 0 0 .2rem; }
+.hunt-pick button {
+    display: grid; grid-template-columns: minmax(3.75rem, 7rem) minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center; gap: clamp(.55rem, 2vw, 1.35rem);
+    cursor: pointer; text-align: left; color: var(--muted); font: 500 .87rem/1.5 var(--font-body);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--wild-zone) 19%, transparent), transparent 49%), var(--surface);
+    border: 1px solid var(--line); border-left: 3px solid var(--wild-zone); border-radius: var(--radius-sm);
+    padding: .15rem 1rem .15rem .35rem; transition: border-color .2s, background-color .2s;
+}
+.hunt-pick button .creature { width: 100%; }
+.hunt-pick button span { overflow-wrap: anywhere; }
+.hunt-pick button span:last-child { color: var(--wild-zone); font-size: 1.9rem; }
+.hunt-pick button b { display: block; color: var(--text); font-size: 1rem; }
+.hunt-pick button span:first-of-type b { color: var(--wild-zone); }
+.hunt-pick button:hover { border-color: var(--wild-zone); background-color: var(--surface-2); }
+.hunt-pick button:is(:hover, :focus-visible) .creature { animation: wilds-idle .68s steps(3) infinite; }
+
 .hunt-camp { min-width: 0; }
 .hunt-hero {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1rem; padding: 0 0 .65rem;
-    color: var(--muted); font-size: .86rem;
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1rem; padding: 0 0 .8rem;
+    color: var(--muted); font-size: .9rem;
 }
 .hunt-hero a { margin-right: auto; }
 .hunt-hero b { color: var(--text); }
 .hunt-body { display: grid; gap: 1.1rem; min-width: 0; }
 .hunt-body > .card { margin: 0; }
-.hunt-planner { border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; overflow: hidden; background: var(--surface); }
-.scouting-field {
-    position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center;
-    min-height: 12.5rem; gap: 1rem; padding: .8rem clamp(.8rem, 3vw, 2rem); overflow: hidden;
-    border-bottom: 1px solid color-mix(in srgb, var(--wild-zone) 42%, var(--line));
-    background:
-        radial-gradient(ellipse at 68% 46%, color-mix(in srgb, var(--wild-zone) 22%, transparent), transparent 49%),
-        radial-gradient(ellipse at 20% 60%, #25324d, transparent 70%),
-        linear-gradient(160deg, #101c30, #0d1421 78%);
-    transition: background-color .22s ease, border-color .22s ease;
+.hunt-planner {
+    display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); min-width: 0; overflow: hidden;
+    background: var(--surface); border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow);
 }
-.scouting-field::before, .scouting-field::after {
-    content: ""; z-index: -1; position: absolute; inset: auto -6% 0; height: 72%; pointer-events: none;
-    background: color-mix(in srgb, var(--wild-zone) 20%, #09121e);
-    clip-path: polygon(0 100%, 0 51%, 9% 67%, 26% 17%, 35% 45%, 43% 43%, 50% 62%, 64% 9%, 82% 58%, 92% 23%, 100% 52%, 100% 100%);
+.hunt-target { display: flex; flex-direction: column; background: var(--bg-2); }
+.hunt-target .scouting-field { flex: 1; }
+.hunt-planner form { padding: clamp(1rem, 2vw, 1.75rem); align-self: center; }
+.hunt-planner .wilds-start { flex: 1 1 9rem; padding-inline: .5rem; }
+.hunt-stakes {
+    display: grid; gap: .8rem; align-items: center; padding: clamp(1rem, 2vw, 1.75rem);
+    background: linear-gradient(160deg, color-mix(in srgb, var(--wild-zone) 9%, transparent), transparent);
 }
-.scouting-field::after {
-    height: 51%; background: #101c2c;
-    clip-path: polygon(0 100%, 0 41%, 12% 66%, 24% 20%, 39% 57%, 52% 38%, 66% 64%, 81% 32%, 93% 59%, 100% 42%, 100% 100%);
+.hunt-stakes > div {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    gap: .18rem .6rem; color: var(--muted); font-size: .93rem;
 }
-.scouting-portrait { position: relative; min-width: 0; display: grid; justify-items: center; }
-.scouting-portrait::before {
-    content: ""; position: absolute; inset: auto 16% 12%; height: 14%; border-radius: 50%;
-    background: radial-gradient(ellipse, #060b15 10%, transparent 70%);
-}
-.scouting-portrait .creature { position: relative; width: min(100%, 11rem); filter: drop-shadow(0 1px 0 #b8dbfb66); }
-.scouting-zone h2 { margin: 0; color: var(--wild-zone); font-size: clamp(1.3rem, 4vw, 2.45rem); line-height: 1.1; }
-.scouting-zone p { margin: .45rem 0 .6rem; color: #d3ddf2; font-size: .88rem; }
-.hunt-planner form { padding: .8rem clamp(.8rem, 3vw, 2rem) 1rem; }
-.hunt-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .6rem 2rem; align-items: start; }
-.hunt-choice .kv { margin: 0; }
-.hunt-choice .kv > .hunt-chance { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .55rem; }
-.hunt-odds { width: 100%; height: .55rem; grid-column: 1 / -1; }
+.hunt-stakes b { color: var(--text); font-size: 1rem; }
+.hunt-stakes [data-testid="loot"] { color: var(--gold); animation: wilds-arrive .25s ease-out; }
+.hunt-stakes .hunt-chance b { font-size: 1.3rem; line-height: 1; color: var(--wild-zone); }
+.hunt-odds { width: 100%; height: 1rem; accent-color: var(--wild-zone); }
+.hunt-odds::-webkit-meter-bar { background: var(--line); border: 0; border-radius: 0; }
 .hunt-odds::-webkit-meter-optimum-value { background: var(--wild-zone); }
-.hunt-terms { font-size: .86rem; }
+.hunt-stakes strong { color: var(--ok); font-size: .92rem; }
+.hunt-terms { font-size: .85rem; margin-block: .7rem 0; }
+.hunt-dungeons { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem; }
+.hunt-dungeons .btn { min-height: 44px; overflow-wrap: anywhere; }
+.hunt-dungeons .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
-.round-track { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; margin: .2rem 0 .9rem; }
-.round-track i { display: block; height: 100%; background: var(--gold); transition: width 1s linear; }
+.hunt-session { min-width: 0; }
+.hunt-session h2 { margin-bottom: .75rem; }
 .hunt-waiting {
-    display: grid; grid-template-columns: minmax(4rem, 8rem) minmax(0, 1fr); align-items: center; gap: .6rem;
-    padding: .45rem .65rem; border-radius: var(--radius-sm);
-    background: radial-gradient(ellipse at 8% 60%, #233d53, transparent 75%), #111b2b;
+    display: grid; grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr); align-items: center;
+    gap: .65rem; min-height: 15rem; overflow: hidden; padding: 1.2rem 1.3rem 1.2rem .25rem; border-radius: var(--radius);
+    background: linear-gradient(90deg, #050d191f, #060d20d9 42%, #070d21e3), url("../art/wilds.webp") center 73% / cover;
 }
-.hunt-waiting .creature { width: 100%; filter: drop-shadow(0 1px 0 #b6d2fb60); }
+.hunt-waiting .creature { width: 100%; max-width: 18rem; margin-inline: auto; animation: wilds-idle 1.5s steps(5) infinite; }
 .hunt-waiting p { margin: .25rem 0; }
-.hunt-waiting .round-track { margin: .45rem 0; }
-.hunt-log { list-style: none; padding: 0; margin: .45rem 0; font-size: .87rem; }
-.hunt-log:empty { display: none; }
-.hunt-verdict { color: var(--muted); font-size: .88rem; max-width: 72ch; }
+.hunt-waiting .muted { color: #c5d2f6; font-size: .92rem; }
+.hunt-waiting .status-line { font-size: 1rem; font-weight: 700; }
+.round-track { height: .6rem; background: var(--line-soft); overflow: hidden; margin: .8rem 0; }
+.round-track i { display: block; height: 100%; background: var(--gold); transition: width 1s linear; }
+.hunt-spoils {
+    display: flex; gap: .55rem; flex-wrap: wrap; align-items: center;
+    font: 700 clamp(.86rem, 2.1vw, 1.1rem) var(--font-hud); color: var(--gold);
+}
+.hunt-spoils strong {
+    padding: .55rem .75rem; border-bottom: 2px solid currentColor;
+    background: color-mix(in srgb, currentColor 12%, transparent); animation: wilds-arrive .35s ease-out both;
+}
+.hunt-spoils strong:first-child { color: var(--ok); }
+.hunt-spoils strong:nth-child(2) { animation-delay: .1s; }
+.hunt-spoils strong:nth-child(3) { animation-delay: .2s; }
 .hunt-result { font-size: .9rem; }
 .hunt-result.won { color: var(--ok); }
 .hunt-result.lost { color: var(--danger); }
 .hunt-proof summary { cursor: pointer; font-size: .82rem; color: var(--accent); margin-top: .4rem; }
+.hunt-version { display: block; margin-top: .7rem; color: var(--muted); font: .73rem var(--font-hud); overflow-wrap: anywhere; }
 
-@media (max-width: 640px) {
-    .scouting-field { min-height: 9.5rem; }
-    .scouting-zone p { font-size: .73rem; }
+@media (max-width: 785px) {
+    .hunt-planner { grid-template-columns: 100%; }
+    .hunt-target .scouting-portrait .creature { max-width: 10rem; }
+    .hunt-stakes { gap: .3rem; padding-block: .7rem; }
+    .hunt-stakes b { font-size: .89rem; }
+    .hunt-planner form { padding-top: .8rem; }
+    .hunt-planner .wilds-start { flex-basis: 8rem; padding-inline: .5rem; }
+    .hunt-planner .btn-row { margin-top: .55rem; }
+    .hunt-pick button { grid-template-columns: 18% minmax(0, 1fr) minmax(0, 1fr) auto; }
+    .hunt-pick button b { font-size: .94rem; }
+}
+@media (max-width: 360px) {
+    .hunt-planner .wilds-start.primary { font-size: 1.25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .round-track i, .scouting-field { transition: none; }
+    .round-track i, .hunt-pick button { transition: none; }
+    .hunt-spoils strong, .hunt-waiting .creature, .hunt-pick button:is(:hover, :focus-visible) .creature, .hunt-stakes [data-testid="loot"] { animation: none; }
 }
-.hunt-dungeons { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem; }
-.hunt-dungeons .btn { min-height: 44px; overflow-wrap: anywhere; }
-.hunt-dungeons .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

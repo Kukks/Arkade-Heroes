@@ -19,6 +19,7 @@ import type { World } from "../world/world.ts";
 import { OfferRegistration } from "./coordination.ts";
 import { concession } from "./duels.ts";
 import { finishForges } from "./forges.ts";
+import { isEgg } from "./hero-genome.ts";
 import { HeroRenewals } from "./hero-renewal.ts";
 import { MarketLedger } from "./market.ts";
 import { moveChoice, type MoveLane, type MoveSource } from "./move.ts";
@@ -53,7 +54,7 @@ const RETRY_MS = 30_000, RETRY_MAX_MS = 600_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const nowSeconds = () => Math.floor(Date.now() / 1000);
-export const isEgg = (h: Hero) => h.state.mode === Mode.EGG;
+export { isEgg };
 export const roundOf = (h: Hero) => Number(h.state.modeRound);
 export const dueAt = (round: number) => timeOfRound(round, EVMNET);
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

@@ -39,14 +39,13 @@ export function ArenaDeath({ route }: { route: string }) {
 
   return (
     <div className="death-board">
-      <header className="page-head"><h1>Death match</h1></header>
-      <div className="arena-mode"><ArenaTabs kind="deathMatch" preferredHero={arena.preferredHero} /></div>
+      <div className="arena-mode"><h1>Death match</h1><ArenaTabs kind="deathMatch" preferredHero={arena.preferredHero} /></div>
       <p className="arena-intro death-warning">
-        <strong>The losing hero is destroyed.</strong> Both heroes stake the same sats. The winner takes the stake, and {DEATH_ABSORB}.
+        <strong>The losing hero is destroyed, even with no stake.</strong> If you stake sats, both heroes risk the same amount. The winner takes the stake, and {DEATH_ABSORB}.
         Entry requires at most {BAG_KINDS} kinds of assets in the hero’s bag besides HERO.
       </p>
 
-      <ArenaBoard arena={arena} post={deathPostRefusal} chip={PERMANENT}
+      <ArenaBoard key={route} arena={arena} post={deathPostRefusal} chip={PERMANENT}
         onAccept={(a) => setSheet({ kind: "accept", ...a })} onPost={(p) => setSheet({ kind: "post", ...p })} />
 
       {sheet?.kind === "post" && (() => {

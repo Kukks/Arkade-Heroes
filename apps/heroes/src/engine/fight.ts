@@ -2,6 +2,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { ELEMENTS, GENOME_BYTES, Locus, elementOf, expressed, gen0Genome, tierOf, variantOf } from "./genome.ts";
 
+export const MAX_REPLAY_ROUNDS = 20;
+
 export const K = {
   LEVEL_DIV: 25, LEVEL_CAP: 98, LEVEL_SQRT_BIT: 64,
   APT_BASE: 20, APT_TIER: 8, APT_VAR_DIV: 4, GROW_BASE: 8, GROW_TIER: 2, GROW_DIV: 16,
@@ -226,6 +228,13 @@ export function ringPct(att: Pick<FighterBlock, "elem" | "elemTier">, def: Pick<
   return K.PERCENT;
 }
 
+/** Damage before the variance roll, critical hit, shield and minimum damage. */
+export function hitPower(me: FighterBlock, foe: FighterBlock, art: Art, pct = ringPct(me, foe)): number {
+  const stat = art.flags & F.MAG ? me.mag : me.atk;
+  const raw = div(div(stat * art.power, K.PERCENT) * stat, stat + foe.def);
+  return div(raw * pct, K.PERCENT);
+}
+
 interface Fighter extends FighterBlock {
   side: Side;
   crit: number;
@@ -249,10 +258,7 @@ function act(
     events.push(ev);
     return;
   }
-  const stat = a.flags & F.MAG ? me.mag : me.atk;
-  let dmg = div(div(stat * a.power, K.PERCENT) * stat, stat + foe.def);
-  dmg = div(dmg * pct, K.PERCENT);
-  dmg = div(dmg * (K.VAR_LOW + (r[k + 1]! % K.VAR_SPAN)), K.PERCENT);
+  let dmg = div(hitPower(me, foe, a, pct) * (K.VAR_LOW + (r[k + 1]! % K.VAR_SPAN)), K.PERCENT);
   if (r[k + 2]! < Math.min(K.CRIT_ROLL_CAP, me.crit + a.crit)) {
     dmg = div(dmg * K.CRIT_NUM, K.CRIT_DEN);
     ev.crit = true;

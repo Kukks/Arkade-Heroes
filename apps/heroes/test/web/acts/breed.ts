@@ -71,7 +71,14 @@ const act: Act = async (kit) => {
   await page.getByRole("button", { name: "Choose dam", exact: true }).click();
   assert.equal(await choice(page, "Dam choices", damSerial).getAttribute("aria-pressed"), "true");
   await page.getByRole("button", { name: "Choose sire", exact: true }).click();
+  assert.ok(await choice(page, "Sire choices", damSerial).isDisabled(), "the dam cannot also be the sire");
   await choice(page, "Sire choices", sireSerial).click();
+  await page.getByRole("region", { name: "Possible offspring" }).getByRole("img").first().waitFor(SHORT);
+  await page.getByText("1.2% mutation chance per gene", { exact: true }).waitFor(SHORT);
+  await page.getByRole("button", { name: "Choose dam", exact: true }).click();
+  assert.equal(await page.getByRole("button", { name: /^Breed for / }).count(), 0, "editing parents hides the old price action");
+  await page.getByRole("button", { name: "Keep this pair" }).click();
+  await page.getByRole("button", { name: "Breed for 5,330 sat" }).waitFor(SHORT);
   assert.deepEqual(await preview(page), { generation: "1", kin: "No", fee: "5,000 sat", stud: "None", purse: "6,000 sat", after: "670 sat" });
   await kit.shot(page, "own-pair");
   let sheet = await confirmBreed(page, dam, sire);
@@ -106,6 +113,9 @@ const act: Act = async (kit) => {
   await reveal.locator(".opening-shell").waitFor({ state: "attached", ...SHORT });
   await reveal.evaluate(async (el) => { await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)); });
   await reveal.getByRole("img", { name: `Hero ${label(egg.serial)}`, exact: true }).waitFor(SHORT);
+  await hatched.getByRole("button", { name: "Share hatch" }).waitFor(SHORT);
+  assert.equal(await hatched.getByRole("link", { name: "Family tree" }).getAttribute("href"), `#/family/${egg.serial}`);
+  assert.equal(await hatched.getByRole("link", { name: "Go hunting" }).getAttribute("href"), `#/hunt?hero=${egg.serial}`);
   await kit.shot(page, "hatched");
   const child = await read(kit, egg.serial);
   assert.ok(child.state.mode === Mode.IDLE && (child.state.breedsLeft as bigint) >= 1n, "the child hatched with breeds of its own");
@@ -121,6 +131,11 @@ const act: Act = async (kit) => {
   const studChoice = choice(b.page, "Choose a stud", studSerial);
   await studChoice.locator(".creature").waitFor(LONG);
   assert.equal(await studChoice.getAttribute("aria-pressed"), "true");
+  await b.page.getByRole("button", { name: "1,000 sat", exact: true }).click();
+  assert.equal(await b.page.getByLabel("Stud fee in sats").inputValue(), "1000");
+  await b.page.getByRole("button", { name: "1 hour", exact: true }).click();
+  assert.equal(await b.page.getByRole("button", { name: "1 hour", exact: true }).getAttribute("aria-pressed"), "true");
+  await b.page.getByRole("button", { name: "1 day", exact: true }).click();
   await b.page.getByLabel("Stud fee in sats").fill("330");
   await b.page.getByRole("button", { name: `Offer ${s} as a stud` }).click();
   const offer = b.page.getByRole("dialog", { name: `Offer breeding with hero ${s}` });

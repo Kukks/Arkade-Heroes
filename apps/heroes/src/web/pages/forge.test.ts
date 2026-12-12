@@ -9,6 +9,8 @@ import { base64, hex } from "@scure/base";
 import { SigHash } from "@scure/btc-signer";
 import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { CSVMultisigTapscript, DefaultVtxo, Extension, SingleKey, Transaction, arkade, asset, type ExtendedVirtualCoin } from "@arkade-os/sdk";
+import { FIRST_DUEL_ROUND_CAP, rating } from "../../engine/duel.ts";
+import { GEAR, K, block, equip, levelOf } from "../../engine/fight.ts";
 import { p2tr } from "../../world/address.ts";
 import type { Destination } from "../../world/card.ts";
 import { FORGE_COINS, MAX_BUYER_COINS, MAX_GROUPS, buildForge, forgeItem, forgeSpec, kindId, signForge, type Forging } from "../../world/forge.ts";
@@ -19,12 +21,13 @@ import { CATALOG, planManifest } from "../../world/genesis.ts";
 import type { Coin } from "../../world/ledger.ts";
 import { openWorld, type Deps, type World } from "../../world/world.ts";
 import { finishForges, keepForge, startedForges } from "../forges.ts";
+import { acceptorChance } from "../duels.ts";
 import { Game } from "../game.ts";
 import { plain } from "../plain.ts";
 import { assetLabel, type Player } from "../wallet.ts";
 import {
   ANSWER_DIFFERS, BUSY, CLOSED, COIN_DIFFERS, FORGE_FLOOR, NOT_SIGNED, NO_FORGE, blocked, chooseCoins, digestIdentity, effectOf, forgeDigests, forgeLines, forgeNotice, forgeRefusal,
-  forgeState, forgeWhat, readForge, rowsOf,
+  forgeState, forgeWhat, gearPreview, mirrorWins, readForge, rowsOf, TRIAL_COUNT,
 } from "./forge.ts";
 
 const opSeed = new Uint8Array(32).fill(1);
@@ -76,6 +79,35 @@ test("each kind's effect is its entry in the engine's GEAR table, in words", () 
   assert.deepEqual([1, 2, 3, 4].map((k) => effectOf(k)), ["attack +4%", "defence +8%", "initiative +2", "fortune +2"]);
   assert.equal(effectOf(1, [{ stat: "atk", pct: 4, flat: 2 }]), "attack +4% and +2");
   for (const k of [0, 5, 1.5]) assert.equal(effectOf(k), "no effect");
+});
+
+test("the fitting shows actual rounded stats, rating and the first level that changes a bonus", () => {
+  const genome = new Uint8Array(32);
+  assert.deepEqual(gearPreview(genome, 0n, 1).next, { level: 10, bonus: 1 });
+  for (const xp of [0n, 2_499n, 2_500n, 50_000n, 240_100n]) {
+    const level = levelOf(xp), bare = block(genome, level);
+    for (const [i, { stat }] of GEAR.entries()) {
+      const next = equip(bare, i + 1), view = gearPreview(genome, xp, i + 1);
+      assert.deepEqual([view.before, view.after, view.rating, view.equipped], [bare[stat], next[stat], rating(bare), rating(next)]);
+      for (let l = level + 1; l <= K.LEVEL_CAP; l++) {
+        const base = block(genome, l);
+        const gain = equip(base, i + 1)[stat] - base[stat];
+        if (gain === view.after - view.before) continue;
+        assert.deepEqual(view.next, { level: l, bonus: gain });
+        break;
+      }
+      if (level === K.LEVEL_CAP || !GEAR[i]!.pct) assert.equal(view.next, undefined);
+    }
+  }
+});
+
+test("the mirror trial matches the Arena acceptor for every item and its bare baseline", () => {
+  const genome = new Uint8Array(32), xp = 0n;
+  const hero = { serial: 1n, slot: 0, coin: listed({ script: "", ctrl: gearCtrl }), sheet: { genome }, state: { xp } };
+  const wins = mirrorWins(genome, levelOf(xp));
+  assert.equal(wins.length, GEAR.length + 1);
+  assert.equal(wins[0], wins[1], "the 4% attack boost rounds to zero for this hero");
+  wins.forEach((n, kind) => assert.equal(n, acceptorChance(hero, hero, FIRST_DUEL_ROUND_CAP, 0, kind) * TRIAL_COUNT));
 });
 
 test("the buyer's coins are the fewest that hold the price, largest first; too little names what is missing; more than MAX_BUYER_COINS is refused", () => {

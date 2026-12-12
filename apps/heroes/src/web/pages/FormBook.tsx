@@ -1,0 +1,130 @@
+import { useMemo, useState } from "react";
+import { ELEMENTS, GENOME_BYTES, elementOf } from "../../engine/genome.ts";
+import type { Hero } from "../../world/ledger.ts";
+import { hiddenParents, rosterForms } from "../forms.ts";
+import { nextAction } from "../modules.ts";
+import { Creature } from "../render/Creature.tsx";
+import { FRAMES, availablePieceCount, lookForGenome, pieceTier } from "../render/foundry/appearance.ts";
+import { useGame, useNow, useSnapshot } from "../state.ts";
+import { Icon, Sparks, chime } from "../ui/GameHud.tsx";
+import { serialLabel, tierName } from "../ui/HeroCard.tsx";
+import { STARTERS, frameStyle, lookHref } from "./Gallery.tsx";
+import "./FormBook.css";
+
+const PREVIEW = new Uint8Array(GENOME_BYTES);
+const common = availablePieceCount(0);
+const chapters = [
+  { title: "Common", start: 0, end: common },
+  { title: "Uncommon +", start: common, end: FRAMES.length },
+];
+const folio = (frame: number) => String(frame + 1).padStart(2, "0");
+
+export function FormBook({ heroId }: { heroId: string | null }) {
+  const snap = useSnapshot(useGame());
+  if (!snap.loaded) return <p role="status">Reading your roster…</p>;
+  return <Album heroes={snap.heroes} heroId={heroId} />;
+}
+
+function Album({ heroes, heroId }: { heroes: readonly Hero[]; heroId: string | null }) {
+  const game = useGame();
+  const now = useNow();
+  const forms = useMemo(() => rosterForms(heroes), [heroes]);
+  const parents = hiddenParents(heroes, h => nextAction(game.world, h, now).tone === "ok");
+  const owned = Array.from(forms.keys()).sort((a, b) => a - b);
+  const [frame, setFrame] = useState(() =>
+    owned.find(i => forms.get(i)!.some(h => String(h.serial) === heroId)) ?? forms.keys().next().value ?? 0);
+  const [serial, setSerial] = useState(heroId);
+  const chapter = chapters[frame < common ? 0 : 1]!;
+  const matches = forms.get(frame) ?? [];
+  const hero = matches.find(h => String(h.serial) === serial) ?? matches[0];
+  const parent = parents.get(frame);
+  const genome = hero?.sheet.genome as Uint8Array | undefined;
+  const look = useMemo(() => genome ? lookForGenome(genome) : STARTERS[frame]!, [genome, frame]);
+  const form = FRAMES[frame]!;
+  const tier = tierName(pieceTier(frame));
+  const next = owned.find(i => i > frame) ?? owned[0];
+  const choose = (index: number) => {
+    chime("pick");
+    setFrame(index);
+    setSerial(null);
+  };
+
+  return <div className="form-book">
+    <header className="page-head book-head">
+      <a href="#/">‹ Roster</a>
+      <h1>Form book</h1>
+      <a href="#/gallery">Hero gallery ›</a>
+    </header>
+    <div className="book-spread">
+      <section className="book-entry" aria-label="Selected form">
+        <div className="book-scene" data-rare={frame >= common}>
+          <Sparks />
+          <div className="book-portrait" key={hero ? String(hero.serial) : form.name}>
+            <Creature genome={genome ?? PREVIEW} look={look} transparent />
+          </div>
+          <span className="book-number">№ {folio(frame)}</span>
+          <span className={`book-grade tag-${tier.toLowerCase()}`}>{tier} body</span>
+          <div className="book-caption" aria-live="polite" aria-atomic="true">
+            <h2>{form.name}</h2>
+            <p>{form.role} · {hero && genome
+              ? `${serialLabel(hero.serial)} · ${ELEMENTS[elementOf(genome)]}`
+              : "Missing from roster"}</p>
+          </div>
+        </div>
+        {matches.length > 1 && <div className="book-matches" role="group" aria-label={`Your ${form.name} heroes`}>
+          {matches.map(h => <button key={String(h.serial)} type="button" className="btn"
+            aria-pressed={hero === h} onClick={() => { chime("pick"); setSerial(String(h.serial)); }}>
+            <Creature genome={h.sheet.genome as Uint8Array} size={36} transparent />{serialLabel(h.serial)}
+          </button>)}
+        </div>}
+        <p className="book-lore">{hero ? form.description : parent
+          ? <><strong>◆ {serialLabel(parent.serial)}</strong> carries this hidden gene. Its offspring could take this form.</>
+          : frame < common
+          ? "A summoned egg can hatch with this body. Each draw is random."
+          : `Breed for a chance at this form. Minimum body gene rarity is ${tier.toLowerCase()}.`}</p>
+        <div className="btn-row">
+          {hero ? <>
+            <a className="btn primary" href={`#/hero/${hero.serial}`}>View {serialLabel(hero.serial)}</a>
+            <a className="btn" href={`#/compare/${hero.serial}`}>Compare</a>
+          </> : parent
+            ? <a className="btn primary" href={`#/breed?hero=${parent.serial}`}>Preview pair with {serialLabel(parent.serial)}</a>
+            : frame < common
+            ? <a className="btn primary" href="#/summon">Visit hatchery</a>
+            : <a className="btn primary" href="#/breed">Explore breeding</a>}
+          <a className="btn ghost" href={lookHref(look)}>Remix look</a>
+        </div>
+      </section>
+      <section className="book-index" aria-label="Forms in your roster">
+        <div className="book-total">
+          <h2><Icon name="book" /> {forms.size}/{FRAMES.length} in roster</h2>
+          {next !== undefined && next !== frame && <button className="btn ghost" type="button" onClick={() => choose(next)}>Next owned ›</button>}
+        </div>
+        <div className="book-tabs" role="group" aria-label="Body rarity">
+          {chapters.map(c => {
+            const filled = owned.filter(i => i >= c.start && i < c.end);
+            return <button key={c.start} type="button" aria-pressed={chapter === c}
+              onClick={() => { if (chapter !== c) choose(filled[0] ?? c.start); }}>
+              {c.title} <small>{filled.length}/{c.end - c.start}</small>
+            </button>;
+          })}
+        </div>
+        <div className="book-grid" key={chapter.start}>
+          {FRAMES.slice(chapter.start, chapter.end).map(({ name }, offset) => {
+            const i = chapter.start + offset;
+            const inRoster = forms.has(i);
+            const carried = !inRoster && parents.has(i);
+            return <button key={name} type="button" title={name} aria-pressed={i === frame} data-owned={inRoster}
+              aria-label={`${folio(i)} ${name}, ${tierName(pieceTier(i))} body, ${inRoster ? "in roster" : carried ? "missing, hidden gene" : "missing"}`}
+              onClick={() => { if (i !== frame) choose(i); }}>
+              <span className="gallery-piece-art" aria-hidden="true" style={frameStyle(i)} />
+              <small aria-hidden="true">{inRoster ? "✓" : folio(i)}</small>
+              {carried && <b aria-hidden="true">◆</b>}
+            </button>;
+          })}
+        </div>
+        <p>Each body in your roster fills one spot. Tap a shadow to see the full form.
+          {Array.from(parents.keys()).some(i => !forms.has(i)) && <> <strong>◆</strong> A ready parent carries this hidden gene.</>}</p>
+      </section>
+    </div>
+  </div>;
+}

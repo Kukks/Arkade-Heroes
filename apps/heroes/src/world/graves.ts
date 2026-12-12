@@ -40,6 +40,7 @@ export type Ended =
   | {
     readonly kind: "duel" | "deathMatch"; readonly against: bigint; readonly stake: bigint;
     readonly how: "fight" | "forfeit" | "concession"; readonly won: boolean | undefined; readonly fight: Fought | undefined;
+    readonly challenger: boolean; readonly rivalKey?: string;
   }
   | { readonly kind: "breed"; readonly role: "dam" | "sire"; readonly mate: bigint; readonly egg: bigint }
   | { readonly kind: "freed"; readonly session: Session | undefined };
@@ -50,6 +51,7 @@ export interface History {
   readonly outings: readonly Outing[];
   /** The walk stopped before the hero's first coin. */
   readonly older: boolean;
+  readonly cursor?: string;
 }
 
 /** The most transactions one history walk reads, beside the listing of the hero's coins. */
@@ -149,14 +151,18 @@ function recordsIn(pk: Record<number, Uint8Array>, serial: bigint): Pick<Hero, "
 }
 
 /** The duel or death match `h`'s coin is in, from the records beside it once revealed, each side with the item the module applied. */
-async function sessionFight(world: World, h: Hero, roundCap: number): Promise<Fought | undefined> {
+async function sessionFight(world: World, h: Hero, roundCap: number): Promise<{ fight: Fought; rivalKey?: string } | undefined> {
   const data = h.roll?.data as Uint8Array | undefined;
   if (!data || h.roll?.stage === 0n) return undefined;
   const other = recordsIn(await packetsOf(world.manifest.operator, h.coin.txid), h.state.partner as bigint);
   if (hex.encode(other.state.sessionId as Uint8Array) !== hex.encode(h.state.sessionId as Uint8Array)) throw new Error(`hero ${h.serial}'s partner is in another session`);
   const mine = fighter(h, encode(Roll, h.roll!)), theirs = fighter(other, other.roll);
   const [a, b] = data[0] === 0 ? [mine, theirs] : [theirs, mine];
-  return { seed: data.slice(32, 64), a, b, rounds: roundCap };
+  const rivalKey = hex.encode(other.sheet.ownerKey as Uint8Array);
+  return {
+    fight: { seed: data.slice(32, 64), a, b, rounds: roundCap },
+    ...(rivalKey !== hex.encode(h.sheet.ownerKey as Uint8Array) && { rivalKey }),
+  };
 }
 
 function byFight(fought: Fought | undefined, challenger: boolean, roundCap: number): boolean | undefined {
@@ -192,7 +198,7 @@ export async function fateOf(world: World, serial: bigint): Promise<Fate | undef
   if (!outputs(tx).some((v) => unitsAt(tx, world.assets.hero, v) === by && hex.encode(tx.getOutput(v).script!) === hex.encode(world.heroScript(by)))) {
     throw new Error(`${txid} does not keep hero ${by}, the partner in hero ${serial}'s records`);
   }
-  const fought = await sessionFight(world, last, fightRoundCap(world, last.state.sessionModule as Uint8Array));
+  const fought = (await sessionFight(world, last, fightRoundCap(world, last.state.sessionModule as Uint8Array)))?.fight;
   if (!fought) throw new Error(`hero ${serial} was buried before its fight was revealed`);
   return { kind: "buried", txid, at, last, by, fight: fought };
 }
@@ -220,15 +226,16 @@ async function outingOf(world: World, lead: Lead | undefined, tx: Transaction, b
   const paid = BigInt(before.coin.value) - BigInt(after.coin.value);
   const challenger = (before.roll?.data as Uint8Array | undefined)?.[0] === 0;
   const roundCap = fightRoundCap(world, before.state.sessionModule as Uint8Array);
-  const fought = await sessionFight(world, before, roundCap);
+  const match = await sessionFight(world, before, roundCap);
+  const fought = match?.fight;
   const how = lead.endsWith(".forfeit") ? "forfeit" : lead === "duel.concede" ? "concession" : "fight";
   // With no stake nothing moves, so the fight, or a forfeit's rule that the challenger wins, says who won.
   const won = lead === "deathMatch.bury" ? true : paid > 0n ? false : stake > 0n ? true : how === "forfeit" ? challenger : how === "fight" ? byFight(fought, challenger, roundCap) : undefined;
-  return { kind, against: before.state.partner as bigint, stake, how, won, fight: fought };
+  return { kind, against: before.state.partner as bigint, stake, how, won, fight: fought, challenger, ...(match?.rivalKey && { rivalKey: match.rivalKey }) };
 }
 
 /** The hero's latest outings, newest first, from at most `HISTORY_READS` transactions. */
-export async function historyOf(world: World, serial: bigint, limit = 10): Promise<History> {
+export async function historyOf(world: World, serial: bigint, limit = 10, cursor?: string): Promise<History> {
   const coins = await coinsOf(world, serial);
   const url = world.manifest.operator, table = leads(world, serial);
   const bySpender = new Map(coins.filter((c) => c.arkTxId !== "").map((c) => [c.arkTxId, c]));
@@ -241,7 +248,8 @@ export async function historyOf(world: World, serial: bigint, limit = 10): Promi
   while (cur) {
     const prev = bySpender.get(cur.txid);
     const linked = prev !== undefined && left.has(prev);
-    if (linked) {
+    if (cur.txid === cursor) cursor = undefined;
+    if (linked && cursor === undefined) {
       if (outings.length >= limit || new Set([...read, cur.txid, prev.txid]).size > HISTORY_READS) break;
       read.add(cur.txid).add(prev.txid);
       const [before, after, tx] = await Promise.all([readHero(world, prev), readHero(world, cur), virtualTx(url, cur.txid)]);
@@ -251,5 +259,6 @@ export async function historyOf(world: World, serial: bigint, limit = 10): Promi
     left.delete(cur);
     cur = linked ? prev : newest();
   }
-  return { outings, older: cur !== undefined };
+  if (cursor !== undefined) throw new Error("The earlier history is no longer listed");
+  return { outings, older: cur !== undefined, ...(cur && { cursor: cur.txid }) };
 }

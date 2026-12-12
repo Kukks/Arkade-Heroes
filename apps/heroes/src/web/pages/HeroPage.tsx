@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { ELEMENTS, elementOf } from "../../engine/genome.ts";
-import { levelOf } from "../../engine/fight.ts";
+import { K, levelOf } from "../../engine/fight.ts";
 import { rarity } from "../../engine/traits.ts";
 import { ENERGY_CAP, XP_PER_ENERGY, energyAt } from "../../world/kernel.ts";
 import { HUNT_ENERGY } from "../../world/wilds.ts";
@@ -16,6 +16,10 @@ import { Purse } from "../panels/Purse.tsx";
 import { Retire } from "../panels/Retire.tsx";
 import { Revoke } from "../panels/Revoke.tsx";
 import { useGame, useNow, useSnapshot } from "../state.ts";
+import { MasteryView, useMastery } from "../ui/Mastery.tsx";
+import type { Hero } from "../../world/ledger.ts";
+import { ShareButton } from "../ui/ShareButton.tsx";
+import { FRAMES, lookForGenome } from "../render/foundry/appearance.ts";
 import { EggSprite, HatchPortrait } from "../ui/Incubation.tsx";
 import { Problem, serialLabel, tierName } from "../ui/HeroCard.tsx";
 import { PracticeCard } from "../ui/PracticeCard.tsx";
@@ -24,9 +28,15 @@ import { PublicHero } from "./PublicHero.tsx";
 import { EggClock } from "./Summon.tsx";
 import "./HeroPage.css";
 
+function Goals({ hero }: { hero: Hero }) {
+  const { world } = useGame();
+  const read = useMastery(world, hero.serial, hero);
+  return <MasteryView world={world} serial={hero.serial} hero={hero} read={read} owned />;
+}
+
 const PANELS = [["play", "Play"], ["kit", "Kit"], ["record", "Record"], ["manage", "Manage"]] as const;
 
-export function HeroPage({ serial, panel }: { serial: bigint; panel: string | null }) {
+export function HeroPage({ serial, panel, item }: { serial: bigint; panel: string | null; item?: string | null }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const now = useNow();
@@ -69,6 +79,8 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
   const status = nextAction(game.world, hero, now);
   const xp = hero.state.xp as bigint;
   const level = levelOf(xp);
+  const floor = level * level * K.LEVEL_DIV;
+  const target = (level + 1) ** 2 * K.LEVEL_DIV;
   const energy = energyAt(hero.state, now);
   const breedsLeft = hero.state.breedsLeft as bigint;
   const fertileAt = hero.state.fertileAt as bigint;
@@ -87,9 +99,12 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
             <h1>Hero {serialLabel(serial)}</h1>
             <span className={`tier tag-${tierName(r.tier).toLowerCase()}`}>{tierName(r.tier)}</span>
           </div>
-          <p className="hero-identity">{ELEMENTS[elementOf(genome)]} <span>Generation {generation}</span></p>
+          <p className="hero-identity">{FRAMES[lookForGenome(genome).frame]!.name} · {ELEMENTS[elementOf(genome)]} <span>Generation {generation}</span></p>
           <div className="hero-meters">
-            <div><span>Level</span><b>{level}</b><small>{xp.toLocaleString("en-US")} XP</small></div>
+            <div className="xp-gauge"><span>Level</span><b>{level}</b>
+              <progress max={target - floor} value={level === K.LEVEL_CAP ? target - floor : Number(xp) - floor} aria-label="Level progress" />
+              <small>{xp.toLocaleString("en-US")} XP · {level === K.LEVEL_CAP ? "Max level" : `${target - Number(xp)} to go`}</small>
+            </div>
             <div className="energy-gauge">
               <span>Energy</span><b>{String(energy)} <small>/ {String(ENERGY_CAP)}</small></b>
               <progress max={Number(ENERGY_CAP)} value={Number(energy)} aria-label="Energy" />
@@ -97,6 +112,7 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
           </div>
           <p className="status-line"><span className={`dot ${status.tone}`} />{status.text}</p>
           {problem && <Problem text={problem} />}
+          <div className="btn-row hero-social"><a className="btn sm" href={`#/family/${serial}`}>Lineage</a><a className="btn sm" href={`#/compare/${serial}`}>Compare</a><ShareButton href={href("record")} label="Share hero" title={`Hero ${serialLabel(serial)} · Arkade Heroes`}/></div>
         </div>
       </section>
       <nav className="hero-nav" aria-label="Hero sections">
@@ -106,6 +122,7 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
         {session && !session.module && <p className="status-line" role="status">In a session. This page does not know its rules.</p>}
         {!practice && !session && (
           <>
+            <Goals hero={hero} />
             <div className="hero-core">
               <section className="hero-core-card hero-core-breeding" aria-labelledby="hero-breeding-title">
                 <div className="hero-core-copy">
@@ -151,11 +168,11 @@ export function HeroPage({ serial, panel }: { serial: bigint; panel: string | nu
         {practice && <p className="hero-play-link"><a href={href("play")}>Back to Play</a></p>}
       </div>}
       {tab === "kit" && <div className="hero-section">
+        <Bag hero={hero} item={item ?? null} />
         <Purse hero={hero} />
-        <Bag hero={hero} />
       </div>}
       {tab === "record" && <div className="hero-section hero-record">
-        <RecordPanel hero={hero} world={game.world} />
+        <RecordPanel hero={hero} world={game.world} owned />
       </div>}
       {tab === "manage" && <div className="hero-section">
         <Give hero={hero} />

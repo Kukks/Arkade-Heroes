@@ -5,6 +5,7 @@ import type { Signer } from "../../world/tx.ts";
 import { ANY, engageInBackground, entryRefusal, postRefusal, setAutoConcede, when } from "../duels.ts";
 import { nowSeconds } from "../game.ts";
 import { go, sats } from "../state.ts";
+import { Icon } from "../ui/GameHud.tsx";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import { ArenaBoard, ArenaTabs, ItemChoice, useArena, type Posting } from "./ArenaBoard.tsx";
@@ -41,17 +42,24 @@ export function Arena({ route }: { route: string }) {
 
   return (
     <>
-      <header className="page-head"><h1>Arena</h1></header>
       <div className="arena-mode">
+        <h1>Arena</h1>
         <ArenaTabs kind="duel" preferredHero={arena.preferredHero} />
         <label className="check accept-auto">
           <input type="checkbox" checked={acceptAuto} onChange={(e) => setAcceptAuto(e.target.checked)} />
           Auto-concede in duels I accept
         </label>
       </div>
-      <p className="muted arena-intro">Heroes survive duels. If both stake sats, the winner takes the opponent’s stake.</p>
-
-      <ArenaBoard arena={arena} post={postRefusal}
+      <p className="muted arena-intro">Both heroes survive. Stakes are optional. The winner takes the rival’s stake.</p>
+      <ArenaBoard key={route} arena={arena} post={postRefusal}
+        tip={(
+          <div className="arena-mastery">
+            <Icon name="trials" />
+            <span><b>Earn mastery</b> by beating a new rival at 90% of your rating or higher. Both players should turn off auto-concede. No stake needed.</span>
+            {auto || acceptAuto ? <button className="btn sm" type="button" onClick={() => { setAuto(false); setAcceptAuto(false); }}>Play full duels</button>
+              : <strong role="status">Auto-concede off</strong>}
+          </div>
+        )}
         extra={(
           <label className="check">
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />

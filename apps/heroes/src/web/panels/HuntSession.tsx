@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { hex } from "@scure/base";
 import { fetchRound } from "@arkade/beacon";
 import { ELEMENTS } from "../../engine/genome.ts";
@@ -6,12 +6,12 @@ import { CARRIER, XP_PER_ENERGY } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { HUNT_ENERGY, huntSeed } from "../../world/wilds.ts";
 import { fightPath, type FightLink } from "../fight-link.ts";
-import { PACE, replay } from "../fight-replay.ts";
 import { dueAt } from "../game.ts";
-import { FightStage } from "../pages/Fight.tsx";
+import { BattlePlayer } from "../pages/Fight.tsx";
 import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
 import { sats, useGame, useNow } from "../state.ts";
+import { ShareButton } from "../ui/ShareButton.tsx";
 import { fightOf, follow, followed, nonceOf, proofOf, readHuntEnding, type Check, type Entry, type Hunt, type Outcome, type Tracked } from "./hunt.ts";
 import "../pages/Hunt.css";
 
@@ -85,9 +85,8 @@ function HuntCard({ hunt, onNext }: { hunt: Hunt; onNext?: (() => void) | undefi
   const reading = hunt.kind === "reading" && <p className="status-line" role="status"><span className="dot wait" />Reading the hunt result…</p>;
   const next = onNext && <div className="btn-row"><button type="button" className="btn primary" onClick={onNext}>Plan another hunt</button></div>;
   return (
-    <section className="card hunt-session" aria-labelledby="hunt-session-title">
+    <section className="hunt-session" aria-labelledby="hunt-session-title">
       <h2 id="hunt-session-title">{hunt.kind === "running" ? "Hunting" : "Hunt"} in the {ELEMENTS[t.element]} zone, depth {t.depth}</h2>
-      <p className="muted">{t.version}</p>
       {hunt.kind === "freed" ? (
         <p className="status-line hunt-result" data-testid="hunt-result">
           <span className="dot info" />
@@ -95,13 +94,14 @@ function HuntCard({ hunt, onNext }: { hunt: Hunt; onNext?: (() => void) | undefi
           {" "}You earned {HUNT_XP.toString()} XP on entry and returned without loot.
         </p>
       ) : link ? (
-        <FightLog key={fightPath(link)} link={link} play={play}>
+        <BattlePlayer link={link} autoPlay={play} hunt>
           {hunt.kind === "settled"
             ? <Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} />
             : reading || <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
-        </FightLog>
+        </BattlePlayer>
       ) : reading || <Waiting t={t} now={now} error={beacon?.error} />}
       {hunt.kind !== "running" && next}
+      <small className="hunt-version">{t.version}</small>
     </section>
   );
 }
@@ -127,47 +127,24 @@ function Waiting({ t, now, error }: { t: Tracked; now: number; error: string | u
   );
 }
 
-function FightLog({ link, play, children }: { link: FightLink; play: boolean; children: ReactNode }) {
-  const path = fightPath(link);
-  const { r, lines } = useMemo(() => {
-    const r = replay(link);
-    return { r, lines: r.rounds.flatMap((round) => round.lines.map((line) => ({ round: round.round, line }))) };
-  }, [path]);
-  const [still] = useState(() => !play || matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [shown, setShown] = useState(still ? lines.length + 1 : 0);
-  const [between, setBetween] = useState(false);
-  useEffect(() => {
-    if (shown > lines.length) return;
-    const t = shown && !between
-      ? setTimeout(() => setBetween(true), PACE[lines[shown - 1]!.line.kind])
-      : setTimeout(() => { setBetween(false); setShown(shown + 1); }, shown ? 120 : 0);
-    return () => clearTimeout(t);
-  }, [shown, between, lines]);
-  const done = shown > lines.length;
-  const latest = lines[Math.min(shown, lines.length) - 1];
-  const round = (latest?.round ?? -1) + 1;
-  return (
-    <>
-      <FightStage r={r} frame={shown} round={done ? `Finished after round ${round}` : round ? `Round ${round} of ${r.rounds.length}` : "Before round 1"}
-        hp={latest?.line.hp} beat={!still && !done && !between ? latest?.line : undefined} closing={done}
-        outcome={done ? { headline: r.winner === 0 ? "Hunt won" : "Hunt lost", you: r.winner === 0 ? "won" : "lost" } : undefined} />
-      <ol className="hunt-log" role="log" aria-label="The fight" aria-live="polite">
-        {latest && <li key={shown}>{latest.line.text}</li>}
-      </ol>
-      {done && <><p className="hunt-verdict">{r.verdict}</p>{children}</>}
-    </>
-  );
-}
-
 function Settled({ t, outcome, sig, link }: { t: Tracked; outcome: Outcome; sig: Uint8Array | undefined; link: FightLink }) {
+  const { world } = useGame();
   return (
     <>
+      <div className="hunt-spoils" aria-hidden="true">
+        <strong>+{String(HUNT_XP)} XP</strong>
+        {outcome.won && <><strong>+{String(outcome.reward)} TROPHY</strong><strong>+{sats(CARRIER)}</strong></>}
+      </div>
       <p className={`status-line hunt-result ${outcome.won ? "won" : "lost"}`} data-testid="hunt-result">
         <span className={`dot ${outcome.won ? "ok" : "bad"}`} />
         {outcome.won ? `Won. ${sats(CARRIER)} and ${outcome.reward} TROPHY went to your wallet.` : "Lost. Loot requires a win."}
         {" "}You earned {HUNT_XP.toString()} XP on entry.
       </p>
-      <div className="btn-row"><a className="btn" href={`#${fightPath(link)}`}>Replay the fight</a></div>
+      <div className="btn-row">
+        {outcome.won && world.manifest.gear && <a className="btn" href="#/forge">Visit the forge</a>}
+        <a className="btn" href={`#${fightPath(link)}`}>Replay the fight</a>
+        <ShareButton href={`#${fightPath(link)}`} title={`My ${ELEMENTS[t.element]} hunt · Depth ${t.depth}`} label="Share replay" />
+      </div>
       {sig ? <Proof round={t.round} checks={proofOf(t, outcome, sig)} />
         : <p className="status-line" role="status"><span className="dot wait" />Fetching drand round {t.round} to check the outcome…</p>}
     </>

@@ -1,0 +1,97 @@
+.scout-trigger {
+  display: flex; align-items: center; justify-content: space-between; gap: .45rem;
+  padding: .3rem .6rem; min-height: 2.8rem; cursor: pointer;
+  background: #0c1932; border: 1px solid #375575; border-radius: 4px;
+  color: #e0e9fb; text-align: left; font: 600 .86rem/1.26 var(--font-body);
+}
+.scout-trigger:hover { border-color: var(--accent); }
+.scout-trigger strong { flex: none; display: flex; align-items: center; gap: .38rem; color: var(--accent); }
+.scout-trigger .hud-icon { width: 1.05rem; }
+.remix-rack .scout-trigger { width: min(100%, 29rem); margin: 0 auto .65rem; }
+.trial-launch .scout-trigger { flex: 1 1 13rem; }
+body:has(.scout[open]) { overflow: hidden; }
+dialog.scout {
+  width: min(96vw, 41rem); max-width: 96vw; max-height: 94dvh;
+  padding: 0 1.1rem .85rem; text-align: left; color: var(--text);
+  border: 2px solid #637797; border-radius: var(--radius); background: #0c1730;
+  box-shadow: 0 18px 48px #02061dcc; overscroll-behavior: contain;
+}
+.scout::backdrop { background: #04091ecc; }
+.scout header, .scout-first > div, .scout-dodge { display: flex; align-items: center; justify-content: space-between; gap: .35rem; }
+.scout header { position: sticky; top: 0; z-index: 1; background: #0c1730; padding: .7rem 0; }
+.scout header h2 { font: 2.5rem/1 var(--font-display); color: var(--gold); margin: 0; }
+.scout header .btn { width: auto; min-width: 5rem; min-height: 44px; }
+.scout-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.scout-side { --side: var(--accent); }
+.scout-side + .scout-side { --side: #ffa78f; }
+.scout-hero {
+  display: flex; align-items: center; gap: .35rem; padding: .45rem;
+  background: linear-gradient(90deg, #11244475, #0d162df5 70%), url("../art/realm.webp") center / cover;
+  border-bottom: 2px solid var(--side); text-shadow: 0 2px 3px #02081d;
+}
+.scout-hero .creature { width: 32%; }
+.scout-hero small { color: var(--side); font-weight: 700; }
+.scout-hero h3 { margin: .15rem 0; font: 1.75rem/.95 var(--font-display); }
+.scout-hero span { font-size: .82rem; font-weight: 600; }
+.scout-order > div {
+  display: grid; align-items: baseline; grid-template-columns: 1fr auto; gap: .14rem;
+  padding: .5rem .3rem; border-bottom: 1px solid var(--line); font-size: .88rem;
+}
+.scout-order strong { font-size: 1rem; }
+.scout-order span { color: var(--muted); }
+.scout-order span:nth-child(even) { text-align: right; }
+.scout-order i { color: var(--side); font: .86rem var(--font-hud); padding-right: .4rem; }
+.scout [data-edge="1"] { color: var(--accent); }
+.scout [data-edge="-1"] { color: #ffab90; }
+.scout s { color: var(--muted); font-weight: 400; }
+.scout-dodge { color: var(--muted); font-size: .86rem; padding: .55rem .3rem; }
+.scout-dodge b { color: var(--text); }
+.scout-first { padding: .4rem 0 .85rem; font-size: .9rem; }
+.scout-first strong { color: var(--accent); }
+.scout-first strong:last-child { color: #ffab90; }
+.scout-meter { margin-top: .42rem; background: #fb8e78; height: .5rem; }
+.scout-meter div { background: var(--accent); height: 100%; }
+.scout-swap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; }
+.scout-swap button {
+  color: var(--text); font: 700 .88rem var(--font-body); cursor: pointer; border: 1px solid var(--line);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: .35rem .1rem; gap: .12rem; border-radius: 4px; background: #152341;
+}
+.scout-swap button[aria-pressed=true] { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); background: #423139; }
+.scout-swap button:disabled { cursor: default; opacity: .63; }
+.scout-swap button:enabled:hover { border-color: white; }
+.scout-swap .gear-glyph { width: 2.15rem; }
+.scout .scout-hint { color: var(--gold); text-align: center; font-weight: 700; margin: .7rem 0; }
+.scout .scout-note { font-size: .82rem; color: var(--muted); margin: .45rem 0 0; }
+@media (max-width: 740px) {
+  .trial-launch .scout-trigger { flex-basis: 100%; }
+  .scout-trigger { font-size: .8rem; min-height: 2.55rem; }
+}
+@media (max-width: 535px) {
+  dialog.scout { padding-inline: .62rem; }
+  .scout header h2 { font-size: 2rem; }
+  .scout-sides { gap: .5rem; }
+  .scout-hero { text-align: center; flex-direction: column; padding: .28rem 0 .4rem; gap: 0;
+    background-image: linear-gradient(transparent, #071226e8 63%), url("../art/realm.webp"); }
+  .scout-hero .creature { width: min(80%, 5rem); }
+  .scout-hero h3 { font-size: 1.42rem; }
+  .scout-hero span, .scout-hero small { font-size: .72rem; }
+  .scout-order > div { padding: .4rem .1rem; font-size: .75rem; }
+  .scout-order strong { grid-column: 1/-1; font-size: .86rem; }
+  .scout-order span:nth-child(2) { position: absolute; clip-path: inset(50%); }
+  .scout-dodge, .scout-first { padding-inline: .12rem; font-size: .78rem; }
+  .scout-swap { gap: .25rem; }
+  .scout-swap .gear-glyph { width: 1.8rem; }
+  .scout-swap button { font-size: .74rem; }
+  .scout .scout-hint { font-size: .86rem; }
+  .scout .scout-note { font-size: .76rem; }
+}
+@media (min-width: 370px) and (max-width: 535px) {
+  .scout-order strong { grid-column: auto; }
+  .scout-order span:nth-child(2) { position: static; clip-path: none; font-size: .65rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scout[open] { animation: page-in .18s ease-out; }
+  .scout-meter div { transition: width .22s ease-out; }
+  .scout-swap [aria-pressed=true] .gear-glyph { animation: title-land .18s ease-out; }
+}

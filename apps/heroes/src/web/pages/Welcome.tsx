@@ -1,59 +1,84 @@
-import { useState, type FormEvent } from "react";
-import { gen0Genome } from "../../engine/genome.ts";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Creature } from "../render/Creature.tsx";
-import { EggSprite } from "../ui/Incubation.tsx";
-import { isPhrase, newPhrase, normalPhrase } from "../wallet.ts";
+import { CHAMPIONS, GATES, trialSkin, trialUrl } from "../trials.ts";
+import { useDailyTrial } from "../trial-save.ts";
+import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
+import { ShareButton } from "../ui/ShareButton.tsx";
+import { isPhrase, newPhrase, normalPhrase } from "../wallet-local.ts";
 import { useWorldContent } from "../world-content.ts";
-import "./Roster.css";
 import "./Welcome.css";
 
-const WELCOME_PARENTS = [127, 211].map((seed) => gen0Genome(new Uint8Array(32).fill(seed)));
-
-export function Welcome({ onEnter }: { onEnter: (phrase: string) => void }) {
+export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: string) => void; offline?: ReactNode; invite?: boolean }) {
   const { lore } = useWorldContent();
   const [restore, setRestore] = useState("");
   const [error, setError] = useState<string | null>(null);
-
+  const trial = useDailyTrial();
+  const [picked, setPicked] = useState<number>();
+  const hero = picked ?? trial.hero;
+  const { current, best, cleared } = trial;
+  const score = current ?? best;
   const restoreIt = (e: FormEvent) => {
     e.preventDefault();
-    if (isPhrase(restore)) onEnter(normalPhrase(restore));
+    if (isPhrase(restore)) onEnter?.(normalPhrase(restore));
     else setError("That is not a valid recovery phrase. Check the words and the spaces between them.");
   };
-
-  return (
-    <div className="welcome">
-      <section className="welcome-scene" aria-labelledby="welcome-title">
-        <div className="welcome-art" aria-hidden="true" />
-        <div className="welcome-lineup" aria-hidden="true">
-          <Creature genome={WELCOME_PARENTS[0]!} transparent />
-          <EggSprite />
-          <Creature genome={WELCOME_PARENTS[1]!} transparent />
+  return <div className="welcome">
+    <section className="title-screen" aria-labelledby="welcome-title">
+      <Sparks />
+      <h1 className="title-logo" id="welcome-title" aria-label="Arkade Heroes">
+        <span className="title-crest"><Icon name="crown" /></span>
+        <span className="title-arkade">Arkade</span>
+        <span className="title-heroes">Heroes</span>
+      </h1>
+      <div className="start-party" role="group" aria-label="Choose a trial hero">
+        {CHAMPIONS.map(({ name }, i) => <button key={i} type="button" aria-pressed={hero === i} onClick={() => { setPicked(i); chime("pick"); }}>
+          <span className="hero-marker" aria-hidden="true" />
+          <Creature genome={trialSkin(trial.marks, i)} transparent />
+          <span className="start-name">{name}</span>
+        </button>)}
+      </div>
+      <div className="start-menu">
+        {invite && <p className="welcome-invite">Arena invitation · Open a wallet to review your challenge before signing.</p>}
+        <div className="start-actions">
+          <a className="btn primary" href={`${trialUrl(trial.day)}&hero=${hero}`} onClick={() => chime("fight")}>
+            <Icon name={cleared === GATES.length ? "trials" : "arrow"} /> {trial.action ?? "Play daily trials"}
+          </a>
+          {onEnter && <button className="btn start-world" type="button" onClick={() => onEnter(newPhrase())}>
+            <Icon name="play" /> Start playing online
+          </button>}
         </div>
-        <div className="welcome-copy">
-          <h1 id="welcome-title"><span>Breed heroes.</span>{" "}<span>Challenge players.</span></h1>
-          <p>Hatch your first hero to start a bloodline and enter the Arena.</p>
-          <div className="btn-row">
-            <button type="button" className="btn primary" onClick={() => onEnter(newPhrase())}>Start playing</button>
-            <a className="btn ghost" href="#/gallery">Hero gallery</a>
-          </div>
+        {score && <div className="start-progress" role="status">
+          <span className="start-gates" aria-hidden="true">{GATES.map((gate, i) =>
+            <i key={gate} data-cleared={i < cleared} data-next={i === cleared}><Icon name="star" /></i>)}</span>
+          <span>{current ? GATES[cleared] ?? "Sky champion" : "Personal best"}</span>
+          <b>{score.score} pts</b>
+        </div>}
+        {(onEnter || !best) && <p className="start-hint">{onEnter ? "Trials are free. Online play creates a wallet in this browser." : "Five fights. A fresh challenge every day. Free to play."}</p>}
+        <nav className="title-links" aria-label="Explore">
+          <a href="#/gallery"><Icon name="book" />Hero gallery</a>
+          <ShareButton href={trial.challenge} title="Sky Trials · Arkade Heroes"
+            text={score ? `I cleared ${score.picks.length}/${GATES.length} gates with ${score.score} points. Can you beat me?` : "Can you clear all five Sky Trials?"}
+            label={best ? "Challenge a friend" : "Invite a friend"} className="title-invite"/>
+          {onEnter && <button type="button" onClick={() => (document.getElementById("restore-wallet") as HTMLDialogElement).showModal()}>Restore a wallet</button>}
+        </nav>
+      </div>
+    </section>
+    {offline && <div className="offline-info">{offline}</div>}
+    {lore && <details className="page-disclosure"><summary>World lore</summary><p style={{ whiteSpace: "pre-line" }}>{lore}</p></details>}
+    {onEnter && <dialog className="restore-wallet" id="restore-wallet" aria-labelledby="restore-title" onClose={() => {setRestore("");setError(null);}}>
+      <form className="form" onSubmit={restoreIt}>
+        <h2 id="restore-title">Recover your roster</h2>
+        <label className="field">
+          <span>Recovery phrase</span>
+          <textarea className="wallet-input" rows={3} autoComplete="off" spellCheck={false} value={restore}
+            onChange={(e) => { setRestore(e.target.value); setError(null); }} />
+        </label>
+        {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
+        <div className="btn-row">
+          <button type="submit" className="btn primary" disabled={!restore.trim()}>Restore</button>
+          <button type="button" className="btn" onClick={e => e.currentTarget.closest("dialog")?.close()}>Cancel</button>
         </div>
-      </section>
-      {lore && <section className="card" aria-labelledby="world-lore">
-        <h2 id="world-lore">World lore</h2>
-        <p style={{ whiteSpace: "pre-line" }}>{lore}</p>
-      </section>}
-      <details className="page-disclosure">
-        <summary>Restore a wallet</summary>
-        <form className="form" onSubmit={restoreIt}>
-          <label className="field">
-            <span>Recovery phrase</span>
-            <textarea className="wallet-input" rows={3} autoComplete="off" spellCheck={false} value={restore}
-              onChange={(e) => { setRestore(e.target.value); setError(null); }} />
-          </label>
-          {error && <p className="status-line" role="alert"><span className="dot bad" />{error}</p>}
-          <div className="btn-row"><button type="submit" className="btn" disabled={!restore.trim()}>Restore</button></div>
-        </form>
-      </details>
-    </div>
-  );
+      </form>
+    </dialog>}
+  </div>;
 }

@@ -1,6 +1,5 @@
 import { hex } from "@scure/base";
-import { MAX_REPLAY_ROUNDS } from "../engine/duel.ts";
-import { GEAR, K, levelOf } from "../engine/fight.ts";
+import { GEAR, K, MAX_REPLAY_ROUNDS, levelOf } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
 
 export const MAX_ROUNDS = MAX_REPLAY_ROUNDS;

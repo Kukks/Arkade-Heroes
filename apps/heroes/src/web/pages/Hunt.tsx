@@ -2,9 +2,9 @@ import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { hex } from "@scure/base";
 import { Mode } from "@arkade/packet-state";
 import { levelOf } from "../../engine/fight.ts";
-import { ELEMENTS } from "../../engine/genome.ts";
+import { ELEMENTS, elementOf } from "../../engine/genome.ts";
 import { heroBySerial } from "../../world/heroes.ts";
-import { CARRIER, ENERGY_CAP, XP_PER_ENERGY, energyAt, enterDigest } from "../../world/kernel.ts";
+import { CARRIER, ENERGY_CAP, ENERGY_RATE, XP_PER_ENERGY, energyAt, enterDigest } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import type { Signer } from "../../world/tx.ts";
 import { HUNT_ENERGY, HUNT_LEAD, MAX_DEPTH, enterHunt, huntTerms, stockCoins } from "../../world/wilds.ts";
@@ -16,28 +16,29 @@ import { anyClaimed } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
 import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
-import { HeroCard, Problem, serialLabel } from "../ui/HeroCard.tsx";
+import { Problem, serialLabel } from "../ui/HeroCard.tsx";
+import { PracticeButton } from "../ui/PracticeCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
-import { WildsControls, ZONE_LIGHT } from "../ui/WildsControls.tsx";
+import { WildsControls, WildsSite, ZONE_LIGHT } from "../ui/WildsControls.tsx";
 import { useWorldContent } from "../world-content.ts";
 import { genomeOf } from "./Summon.tsx";
 import "./Hunt.css";
 
-const heroIn = (route: string) => {
-  const v = new URLSearchParams(route.split("?")[1] ?? "").get("hero");
-  return v && /^\d+$/.test(v) ? BigInt(v) : undefined;
-};
+const selection = (value: string | null, max: number) =>
+  value && /^(0|[1-9]\d*)$/.test(value) && Number(value) <= max ? Number(value) : 0;
 const clock = (unix: bigint) => new Date(Number(unix) * 1000).toLocaleTimeString("en-GB");
 const HUNT_XP = HUNT_ENERGY * XP_PER_ENERGY;
 
 export function Hunt({ route }: { route: string }) {
-  const serial = heroIn(route);
+  const query = new URLSearchParams(route.split("?")[1]);
+  const serial = query.get("hero");
   return (
     <>
       <header className="page-head">
         <h1>Hunt</h1>
+        {serial && <a className="hunt-change" href="#/hunt">Change hero</a>}
       </header>
-      {serial === undefined ? <Pick /> : <HuntWith key={serial.toString()} serial={serial} />}
+      {serial && /^\d+$/.test(serial) ? <HuntWith key={route} serial={BigInt(serial)} query={query} /> : <Pick />}
     </>
   );
 }
@@ -54,21 +55,35 @@ function Pick() {
   const hatched = snap.heroes.filter((h) => !isEgg(h));
   return (
     <>
-      <p className="muted hunt-lead">Pick a hero to hunt for loot. Every hunt spends {HUNT_ENERGY.toString()} energy and earns {HUNT_XP.toString()} XP.</p>
+      <div className="hunt-trailhead">
+        <h2>Into the Wilds</h2>
+        <p>Win TROPHY for the forge. Each hunt costs {String(HUNT_ENERGY)} energy and earns {String(HUNT_XP)} XP.</p>
+      </div>
       {hatched.length === 0 ? (
-        <section className="card narrow">
+        <section className="hunt-empty">
           <h2>No hero can hunt yet</h2>
-          <p className="muted">{snap.heroes.length ? "Your egg has not hatched yet." : "Summon a hero first."}</p>
-          {snap.heroes.length === 0 && <div className="btn-row"><button type="button" className="btn primary" onClick={() => go("/summon")}>Summon a hero</button></div>}
+          <div className="btn-row">
+            {snap.heroes[0]
+              ? <a className="btn primary" href={`#/hero/${snap.heroes[0].serial}`}>Watch the egg</a>
+              : <a className="btn primary" href="#/summon">Summon a hero</a>}
+            <a className="btn" href="#/trials">Play the trials</a>
+          </div>
         </section>
       ) : (
-        <div className="grid cols" data-testid="hunt-pick">
-          {hatched.map((h) => (
-            <div key={h.serial.toString()} className="roster-item">
-              <HeroCard serial={h.serial} generation={Number(h.sheet.generation)} genome={genomeOf(h)}
-                onOpen={() => go(`/hunt?hero=${h.serial}`)} next={nextAction(game.world, h, now)} />
-            </div>
-          ))}
+        <div className="hunt-pick" data-testid="hunt-pick">
+          <h2>Choose your hunter</h2>
+          {hatched.map((h) => {
+            const genome = genomeOf(h)!;
+            const zone = elementOf(genome);
+            return (
+              <button type="button" key={h.serial.toString()} onClick={() => go(`/hunt?hero=${h.serial}`)} style={{ "--wild-zone": ZONE_LIGHT[zone] } as CSSProperties}>
+                <Creature genome={genome} transparent />
+                <span><b>{ELEMENTS[zone]} {serialLabel(h.serial)}</b>Level {levelOf(h.state.xp as bigint)}</span>
+                <span><b>{String(energyAt(h.state, now))} energy</b>{nextAction(game.world, h, now)?.text}</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </>
@@ -84,12 +99,12 @@ interface Terms {
   readonly expected: Uint8Array;
 }
 
-function HuntWith({ serial }: { serial: bigint }) {
+function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const now = useNow();
-  const [element, setElement] = useState(0);
-  const [depth, setDepth] = useState(0);
+  const [element, setElement] = useState(() => selection(query.get("element"), ELEMENTS.length - 1));
+  const [depth, setDepth] = useState(() => selection(query.get("depth"), MAX_DEPTH));
   const [dungeon, setDungeon] = useState("");
   const { dungeons } = useWorldContent();
   const [checking, setChecking] = useState(false);
@@ -161,6 +176,10 @@ function HuntWith({ serial }: { serial: bigint }) {
   };
 
   const label = serialLabel(serial);
+  const level = levelOf(hero.state.xp as bigint);
+  const huntLevel = levelOf((hero.state.xp as bigint) + HUNT_XP);
+  const readyAt = (hero.state.energyAt as bigint) + HUNT_ENERGY * ENERGY_RATE + 2n;
+  const waiting = readyAt > BigInt(now);
   const sent = entry?.kind === "sent" && nonceOf(hero) === from;
   const problem = snap.problems.get(serial);
   const canPlan = hero.state.mode === Mode.IDLE && !sent;
@@ -171,7 +190,7 @@ function HuntWith({ serial }: { serial: bigint }) {
       <div className="hunt-camp">
         <div className="hunt-hero">
           <a href={`#/hero/${serial}`}>Open hero {label}</a>
-          <span>Level <b>{levelOf(hero.state.xp as bigint)}</b></span>
+          <span>Level <b>{level}</b></span>
           <span>Energy <b data-testid="energy">{energyAt(hero.state, now).toString()} of {ENERGY_CAP.toString()}</b></span>
         </div>
         {problem && <Problem text={problem} />}
@@ -180,12 +199,17 @@ function HuntWith({ serial }: { serial: bigint }) {
           {!genome ? <section className="card"><p className="muted">This hero has not hatched yet.</p></section>
             : !canPlan ? !sent && !huntOf(game.world, hero) && <section className="card"><p className="status-line"><span className="dot wait" />{BUSY}</p></section>
             : (!watching || planning) && (
-              <section className="hunt-planner" aria-labelledby="hunt-form-title" style={{ "--wild-zone": ZONE_LIGHT[element] } as CSSProperties}>
-                <div className="scouting-field">
-                  <div className="scouting-portrait"><Creature genome={genome} label={`Hero ${label}`} transparent /></div>
-                  <div className="scouting-zone">
-                    <h2 id="hunt-form-title">{preset?.name ?? `${ELEMENTS[element]} Wilds`}</h2>
-                    <p>{preset?.lore || "The draw reveals the creature."}</p>
+              <section className="hunt-planner" aria-label="Plan your hunt" style={{ "--wild-zone": ZONE_LIGHT[element] } as CSSProperties}>
+                <div className="hunt-target">
+                  <WildsSite genome={genome} element={element} depth={depth} title={preset?.name ?? `${ELEMENTS[element]} Wilds`} lore={preset?.lore} />
+                  <div className="hunt-stakes">
+                    <div className="hunt-chance">
+                      <span>Estimated win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b>
+                      <meter className="hunt-odds" min={0} max={1} value={odds ?? 0} aria-label="Estimated win chance" title="Based on 256 practice fights" />
+                    </div>
+                    <div><span>Victory loot</span><b key={depth} data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
+                    <div><span>Entry</span><b>{HUNT_ENERGY.toString()} energy for +{HUNT_XP.toString()} XP</b></div>
+                    {level < huntLevel && <strong>Level up on entry · {level} → {huntLevel}</strong>}
                   </div>
                 </div>
                 <form onSubmit={(e) => void check(e)}>
@@ -197,24 +221,16 @@ function HuntWith({ serial }: { serial: bigint }) {
                       </button>
                     ))}
                   </div>}
-                  <div className="hunt-choice">
-                    <WildsControls genome={genome} element={element} depth={depth} maxDepth={MAX_DEPTH} disabled={checking}
-                      onElement={(value) => { setElement(value); setDungeon(""); setRefused(null); }}
-                      onDepth={(value) => { setDepth(value); setDungeon(""); setRefused(null); }} />
-                    <div className="kv">
-                      <div className="hunt-chance">
-                        <span>Estimated win chance</span><b className="mono" data-testid="odds">{odds === null ? "…" : `${Math.round(odds * 100)}%`}</b>
-                        <meter className="hunt-odds" min={0} max={1} value={odds ?? 0} aria-label="Estimated win chance" title="Based on 256 practice fights" />
-                      </div>
-                      <div><span>A win pays</span><b data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
-                      <div><span>Entry</span><b>{HUNT_ENERGY.toString()} energy for +{HUNT_XP.toString()} XP</b></div>
-                    </div>
-                  </div>
+                  <WildsControls genome={genome} element={element} depth={depth} level={huntLevel} maxDepth={MAX_DEPTH} disabled={checking}
+                    onElement={(value) => { setElement(value); setDungeon(""); setRefused(null); }}
+                    onDepth={(value) => { setDepth(value); setDungeon(""); setRefused(null); }} />
                   {refused && <p className="status-line" role="alert"><span className="dot bad" />{refused}</p>}
+                  {waiting && <p className="status-line" role="status">Resting until {clock(readyAt)}. Scout for free while you wait.</p>}
                   <div className="btn-row">
-                    <button type="submit" className="btn primary wilds-start" disabled={checking}>{checking ? "Checking…" : "Start the hunt"}</button>
-                    <span className="muted hunt-terms">Keep the XP whether you win or lose. Your hero returns alive.</span>
+                    <button type="submit" className="btn primary wilds-start" disabled={checking || waiting}>{checking ? "Checking…" : "Start the hunt"}</button>
+                    <PracticeButton genome={genome} level={huntLevel} element={element} depth={depth} scout disabled={checking} />
                   </div>
+                  <p className="muted hunt-terms">Win or lose, your hero returns alive and keeps the XP.</p>
                 </form>
               </section>
             )}

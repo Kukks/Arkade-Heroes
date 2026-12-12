@@ -5,6 +5,7 @@ import { GEAR, K, block, equip, levelOf } from "../engine/fight.ts";
 import vectors from "../engine/fight-vectors.json" with { type: "json" };
 import { MAX_ROUNDS, fightPath, parseFightLink, practicePath, type FightLink } from "./fight-link.ts";
 import { PACE, outcome, replay, verdict, type Kind } from "./fight-replay.ts";
+import { fightReview, moveBadge } from "./fight-review.ts";
 
 const SEED = "fcaf9c836c88fcf20e6bf083a8a0fed475832d086ca319ff2ecda5a1a640b6cd";
 const GENOME = "8de8cd75798aab2cec56bcc45f463021a916a8accad171eecdf06718ef09eefb";
@@ -116,6 +117,57 @@ const fromVector = (i: number, rounds: number): FightLink => {
   const b = "element" in v.b ? { element: v.b.element!, depth: v.b.depth! } : { genome: hex.decode(v.b.genome), level: v.b.level };
   return { seed: hex.decode(v.seed), a: { genome: hex.decode(v.a.genome), level: v.a.level }, b, rounds };
 };
+
+test("review snapshots retain every event and highlight the first zero HP, even before a final burn", () => {
+  for (const i of vectors.keys()) {
+    const r = replay(fromVector(i, 6));
+    const { moves, index, label } = fightReview(r);
+    assert.deepEqual(moves[0]!.share, [100, 100]);
+    assert.deepEqual(moves.slice(1).map(m => m.line), r.rounds.flatMap(round => round.lines));
+    assert.deepEqual(moves.at(-1)!.hp, r.rounds.at(-1)!.state.map(f => f.hp));
+    assert.equal(label, "Final blow");
+    assert.ok(!moves[index - 1]!.hp.includes(0));
+    assert.equal(moves[index]!.hp[1 - r.winner], 0);
+    for (const m of moves.slice(1)) {
+      assert.equal(m.hp, m.line!.hp);
+      assert.ok(r.rounds[m.round - 1]!.lines.includes(m.line!));
+    }
+  }
+  const { moves, index } = fightReview(replay(fromVector(6, 6)));
+  assert.equal(index, 6);
+  assert.deepEqual(moves[index]!.hp, [0, 200]);
+  assert.deepEqual(moves[index + 1]!.hp, [0, 185]);
+});
+
+test("review highlights a lasting HP share reversal and handles a tie or no reversal", () => {
+  const fight = replay(fromVector(16, 4));
+  const { moves, index, label } = fightReview(fight);
+  assert.equal(index, 4);
+  assert.equal(label, "Lead change");
+  assert.ok(moves[index - 1]!.edge > 0);
+  assert.ok(moves.slice(index).every(m => m.edge < 0));
+  assert.equal(fightReview(replay(fromVector(16, 1))).label, "At the bell");
+  const round = fight.rounds[0]!;
+  const tied = { ...round.lines[0]!, hp: [85, 113] as const };
+  assert.equal(fightReview({ ...fight, rounds: [{ ...round, lines: [tied] }] }).label, "Tied at the bell");
+});
+
+test("move badges follow the affected side and distinguish damage dealt from remaining HP lost", () => {
+  function badges(vector: number, at: number) {
+    const { moves } = fightReview(replay(fromVector(vector, 6)));
+    return ([0, 1] as const).map(s => moveBadge(moves[at]!.line!, s, moves[at - 1]!.hp));
+  }
+  assert.deepEqual(badges(4, 1), ["Shield up", "−34 HP"]);
+  assert.deepEqual(badges(4, 2), ["−47 HP", ""]);
+  assert.deepEqual(badges(32, 1), ["", "Dodge"]);
+  assert.deepEqual(badges(32, 7), ["", "−23 HP · Stun"]);
+  assert.deepEqual(badges(32, 8), ["", "Turn lost"]);
+  assert.deepEqual(badges(14, 8), ["1 HP left", ""]);
+  assert.deepEqual(badges(16, 6), ["", "−13 HP · Burn"]);
+  assert.deepEqual(badges(16, 8), ["−10 HP", ""]);
+  assert.deepEqual(badges(16, 9), ["", "−14 HP"]);
+  assert.deepEqual(badges(19, 7), ["−4 HP", "+13 HP"]);
+});
 
 test("the pacing per event: K.O. 1500 ms, decision 1400, critical hit 1000, damage 760, the rest 640 to 720", () => {
   assert.deepEqual([PACE.ko, PACE.decision, PACE.crit, PACE.hit], [1500, 1400, 1000, 760]);

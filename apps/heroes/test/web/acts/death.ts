@@ -82,6 +82,7 @@ async function post(kit: Kit, p: Player, serial: bigint, stake: number, item?: s
   });
   await go(kit, p, "/arena?mode=death");
   await p.page.getByText("It stays open for up to 24 hours, as long as the hero's coin allows.").waitFor();
+  await p.page.getByRole("button", { name: "Custom stake" }).click();
   await p.page.getByLabel("Stake in sats").fill(String(stake));
   if (item) await p.page.getByRole("combobox", { name: /^Item/ }).selectOption({ label: item });
   await p.page.getByRole("button", { name: "Post challenge" }).click();

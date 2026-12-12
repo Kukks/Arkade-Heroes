@@ -1,0 +1,44 @@
+.arena-stage {
+    position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--bg-2); overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius);
+}
+.arena-stage::before {
+    content: ""; position: absolute; z-index: -1; inset: 0;
+    background: linear-gradient(transparent 62%, #091326c9 80%, #091326 100%), url("../art/arena.webp") center bottom / cover;
+}
+.death-board .arena-stage::before { filter: brightness(.58) sepia(.42) hue-rotate(320deg) saturate(1.7); }
+.arena-fighter {
+    position: relative; display: grid; grid-template-rows: 1fr auto auto; justify-items: center;
+    min-width: 0; align-items: end; padding: 1rem .25rem .9rem; text-align: center;
+    text-shadow: 0 2px 2px #071326; animation: arena-entrance .32s ease-out;
+}
+.arena-fighter > b { font-size: clamp(1.15rem, 2.4vw, 1.65rem); line-height: 1.1; color: var(--text); }
+.arena-fighter > small { color: #d6e5f7; font-size: clamp(.74rem, 1.35vw, .95rem); margin-top: .2rem; }
+.arena-fighter .creature, .arena-fighter .egg-sprite, .arena-fighter .arena-blank {
+    width: min(94%, 21rem); aspect-ratio: 96/90; margin: 0 auto -6%;
+    filter: drop-shadow(0 2px 0 #ffe4a8) drop-shadow(0 5px 5px #1f0c20a6);
+}
+.arena-unknown .creature {
+    scale: -1 1; filter: brightness(0) opacity(.87) drop-shadow(2px 2px 0 #fff0c7) drop-shadow(-2px -2px 0 #fff0c7);
+}
+.arena-unknown:has(.creature)::before, .arena-blank {
+    color: #fff3cc; font: 900 clamp(2.5rem, 7vw, 5rem)/1 var(--font-hud);
+    text-shadow: 0 3px #7f432e, 0 5px #161026; text-align: center;
+}
+.arena-unknown:has(.creature)::before {
+    position: absolute; content: "?"; left: 50%; top: 48%; translate: -50% -50%; z-index: 1;
+    animation: arena-question 2s ease-in-out infinite;
+}
+.arena-blank { display: grid; place-items: center; }
+.arena-versus {
+    position: absolute; z-index: 1; top: 46%; left: 50%; translate: -50% -50%; rotate: -9deg;
+    font: italic 400 clamp(2.4rem, 6vw, 5rem)/.95 var(--font-display, var(--font-body));
+    letter-spacing: .01em; color: #ffdd6d; -webkit-text-stroke: .095em #301329; paint-order: stroke fill;
+    text-shadow: .02em .08em #ce4931, .02em .13em #301329; animation: arena-vs .46s cubic-bezier(.15,.83,.5,1.3);
+}
+@keyframes arena-vs { from { transform: scale(2.2); opacity: 0; } }
+@keyframes arena-entrance { from { transform: translateY(-12%); opacity: .25; } }
+@keyframes arena-question { 50% { transform: translateY(-9%); } }
+@media (prefers-reduced-motion: reduce) {
+    .arena-unknown:has(.creature)::before, .arena-fighter, .arena-versus { animation: none; }
+}

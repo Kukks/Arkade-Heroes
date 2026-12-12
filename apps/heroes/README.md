@@ -181,6 +181,39 @@ In the world layer, `orderDuel`, `acceptDuel`, `orderDeathMatch` and `acceptDeat
 
 The page lets a player declare an item, and predicts what the modules apply. The post form of either arena tab and the accept sheet each offer No item, the default, then each kind the hero's own coin holds, with its effect from `GEAR`; a hero that holds none is told to stash one from its bag, and a world without gear offers no choice. The sign sheet names the declared item and says it counts only while the hero still holds one when the fight is revealed, and a kind the hero no longer holds is refused before anything is signed (`ITEM_GONE`). Each board row names its order's declared item and rates the challenger with it while held, and the accept sheet's chance fights the challenger's held item against the acceptor's choice, changing with it. The duel and death match panels show each side's item, held or no longer held (`declaredOf`, `itemLine`). `decided` names the loser from `wielded`, `inBand` and `revealed` before the reveal, and from the records the modules wrote after it, so auto-concede signs only for a hero that loses with the items applied. `liveOf`, `settledOf` and the death panel's `deathLive` take the world and rate the acceptor equipped against the challenger's band; the board's practice fights give a challenger its held item (`acceptorChance`); `itemsOf` reads each side's item and `replayOf` puts it in the fight link. `itemIn` in `src/world/graves.ts` reads the item a stage record's equipped block holds, so a zero-stake duel's winner is replayed with the items the module applied, and the History and Grave replay links carry them. A fight link's hero side is `genome.level`, or `genome.level.item` with an item from 1 to 4, and the replay equips that corner and names the item's effect in its title.
 
+### Sky Trials
+
+Open `#/trials` to play a five-gate daily challenge without a wallet or operator. The date in UTC determines opponents and combat rolls. Pick one of three champions and a relic before each fight. Every relic gives up one stat to improve another and rests for one gate after a win. A loss lets you change your choices. The [course generator](src/web/trials.ts) checks that every gate has winning combinations with at least two different relics.
+
+After a defeat, the coach suggests a different relic based on the fight you just watched. Equip it to preview the new stats or change your own loadout. The tab remembers which combinations lost at the current gate across reloads. Replaying a loss leaves your score, collection and cooldowns alone. Clearing the gate erases those notes.
+
+The title screen and Play map resume today’s run at the next gate. The last winning hero starts selected and you can change heroes before entering. Choose **View victory** to replay any cleared gate from the podium without changing scores or rewards. **Beat your best** starts another run and tracks your pace against the previous clear. A friend’s challenge takes priority over that comparison.
+
+Clear more gates, then maximize remaining HP and rounds saved. The browser stores the current run, personal best and a collection of 12 champion and relic marks. Winning with all four relics on a champion unlocks its gilded appearance. Shared challenge links encode winning choices. The recipient’s game replays them to calculate the target score and show who leads after each gate. This is friendly competition, with no identity check, online rewards or wallet changes.
+
+### Practice and fight review
+
+After an arena replay, choose **Free rematch at level 10** to play either side with one borrowed item. The original fighters keep their positions and rolls for up to four rounds. Win to share a challenge. The recipient’s browser checks the chosen side and item, replays the fight and calculates the score. Practice leaves XP, inventory and stakes untouched.
+
+Before a rematch or a Sky Trials fight, **Scout** compares move order, damage, critical hits and initiative with and without gear. The odds cover all possible initiative rolls. Retrying the same matchup keeps its rolls.
+
+After any fight, **Review moves** opens at the knockout or the last change of lead when there was one. Tap or drag the HP chart, use the arrows or press Home and End to inspect individual moves. The chart compares remaining HP as a percentage of each fighter’s starting health. The badge shows HP actually lost, so a finishing blow can deal more damage than the badge shows.
+
+### Mastery
+
+The hero record and comparison view calculate [Mastery](src/web/mastery.ts) from XP and the hero's past outings in this world. A title follows the hero when it changes hands. Titles leave combat stats, Forge prices, signed orders and the XP awarded on entry unchanged.
+
+| Track | Points | How to earn them |
+|---|---:|---|
+| Training | 20 | Reach level 1 for the first point and level 98 for the last. Levels still require 25 × level² XP. |
+| Wilds | 32 | Each element has four marks at depths 1, 8, 18 and 32. The deepest win earns every mark it clears. |
+| Arena | 28 | Earn seven points per rival for up to four distinct heroes from four other wallets. Win a duel against at least 90% of your equipped rating. |
+| Equipment | 20 | Earn five points for each different item that affected your stats in a qualifying win, up to one credit per distinct rival. |
+
+Both duelists should turn off auto-concede so the fight runs to completion. A friendly duel with zero stake counts. Concessions, forfeits, death matches and practice fights earn no mastery. Two heroes using the same owner key cannot earn points against one another. Different keys can belong to one person. In worlds without gear, depth 4 is an extra Wilds mark and each rival earns ten points.
+
+[History](src/world/graves.ts) reads up to ten outings and thirty transactions per page. **Check older fights** extends the score and history together. A partial score is a lower bound. Checked pages stay in memory while browsing recent heroes. Reloading or visiting a shared link can require checking older pages again.
+
 ### Item offers
 
 The world layer fills an item offer whole, and only with an item offer of its own, funded first, so no wallet coin is ever an input of a fill. [`src/world/items.ts`](src/world/items.ts) builds them: `itemOffer` makes the contract with `world.ts`'s `program` from the eight `ItemTerms`, with `NO_ASSET` on a side that moves sats only, and refuses the terms `itemTermsRefusal` names; `itemFunding` is the payment that funds an offer with exactly the units it gives; `mirror` gives the offer that fills another and the sats its coin must hold; `fillItems` spends two crossed offers and pays each maker exactly what it wants, refusing two offers that pay one program and a coin that holds other units than it gives (`holds`) or is too near its expiry or its offer's `notAfter` (`itemNearFloor`, with `ITEM_FLOOR` at 7,200 seconds); `cancelItemOffer` takes a coin back whole to its maker; and `itemTermsJson` and `decodeItemTerms` are the terms' wire form. The coordination server watches each registered item offer's address and lists its coins on `GET /api/items`. `test/vm/market_items_test.go` runs the honest fill, each side of the mirror, a refusal at each `require`, the cancel and the exit path on the VM; `test/e2e/market-items.e2e.ts` fills an ask with its mirror bid, has a payment one sat short refused and cancels a second ask on the operator; and `src/world/items.test.ts` and `src/server/items.test.ts` are the unit tests.
@@ -224,6 +257,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:e2e:ln` | The Lightning end-to-end test, `test/e2e/*.ln.ts`. | as `test:e2e`, and `HEROES_E2E_LN_STACK` |
 | `test:web` | The two-player browser walkthrough. | a regtest operator, `docker`, Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE` |
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
+| `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |
 | `test:web:act` | Runs the named acts in `test/web/acts` or all acts with no names. | as `test:web`, `HEROES_E2E_LN_STACK` for `ln` and `wallet`, `HEROES_E2E_EXECUTOR` for `renewal` and `keep`, and `HEROES_E2E_EXECUTOR_ADMIN` to register the keep template |
 
@@ -249,8 +283,8 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | `VITE_SOLVER`, `VITE_SOLVER_CARD` | the page | A swap solver's URL and its signed card as JSON. Set both to pin the solver. Public worlds without a pin use registry discovery. Regtest shows Lightning only with a pin. |
 | `VITE_WORLD` | the page | The SHA-256, in hex, of the exact bytes of `/world.json`; with it the page opens only that world (see [The page](#the-page)). |
 | `VITE_EXECUTOR` | the page | An executor's public base URL for automatic wallet and hero renewal while the page is closed. |
-| `HEROES_E2E_STACK` | `test:e2e`, `test:e2e:ln`, every `test:web*` script | Path to the [stack file](#the-stack-file) of a regtest operator. |
-| `HEROES_E2E_EVIDENCE` | the same | Directory for the logs, screenshots and worlds a run creates. The `test:web*` scripts require it; the end-to-end suite falls back to `heroes-e2e` in the system's temporary directory. |
+| `HEROES_E2E_STACK` | `test:e2e`, `test:e2e:ln`, every `test:web*` script except `test:web:trials` | Path to the [stack file](#the-stack-file) of a regtest operator. |
+| `HEROES_E2E_EVIDENCE` | the same | Directory for the logs, screenshots and worlds a run creates. The `test:web*` scripts except `test:web:trials` require it; the end-to-end suite falls back to `heroes-e2e` in the system's temporary directory. |
 | `HEROES_E2E_LN_STACK` | `test:e2e:ln`, the `ln` and `wallet` acts | Path to the [Lightning stack file](#the-lightning-stack-file). |
 | `HEROES_E2E_EXECUTOR` | `executor.e2e.ts`, both keep executor tests, the `renewal` and `keep` acts | The public base URL of an executor on the stack's operator. Without it `executor.e2e.ts` skips its tests. The other listed checks require it. |
 | `HEROES_E2E_EXECUTOR_ADMIN` | both keep executor tests and the `keep` act | The executor admin base URL for `POST /v1/artifact` and `POST /v1/template`, for example `http://127.0.0.1:44191` on the local stack or `http://localhost:7281` in CI. |
@@ -394,6 +428,7 @@ After building the app, set `HEROES_ADMIN_WEB=dist-operator`. The console has no
   HEROES_FUZZ="$out/cases.jsonl" HEROES_FUZZ_OUT="$out/disagree.txt" go test ./apps/heroes/test/vm -run TestFuzz -count=1 -v
   ```
 
+- **Sky Trials** runs in Chrome with `pnpm --filter @heroes/app test:web:trials`. No operator, stack file or evidence directory is required.
 - **Fight replay**: `pnpm --filter @heroes/app test:web:replay` needs Google Chrome and the two `HEROES_E2E_*` variables above, but no operator: it reads the stack file only for its URLs.
 - **Everything CI runs**: `pnpm gate`.
 

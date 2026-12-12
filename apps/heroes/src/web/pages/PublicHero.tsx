@@ -9,6 +9,7 @@ import type { World } from "../../world/world.ts";
 import { isEgg, roundOf } from "../game.ts";
 import { RecordPanel } from "../panels/Record.tsx";
 import { plain } from "../plain.ts";
+import { ShareButton } from "../ui/ShareButton.tsx";
 import { serialLabel, tierName } from "../ui/HeroCard.tsx";
 import { EggSprite, HatchPortrait } from "../ui/Incubation.tsx";
 import { APART, GraveRecord, leftTheWorld } from "./Grave.tsx";
@@ -77,6 +78,7 @@ export function PublicHero({ world, serial, program }: { world: World; serial: b
               <div><span>Level</span><b>{levelOf(xp)}</b><small>{xp.toLocaleString("en-US")} XP</small></div>
             </div>
           ) : <p className="muted">Awaiting hatch · drand round {roundOf(hero)}</p>}
+          <ShareButton href={`#/hero/${serial}`} title={`Hero ${label} · Arkade Heroes`} label="Share hero" />
           {status && <p className="status-line"><span className="dot info" />{status}</p>}
         </div>
       </section>

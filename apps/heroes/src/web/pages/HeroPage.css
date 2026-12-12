@@ -83,3 +83,51 @@
     .hero-page[data-panel="play"] .hero-portrait { min-height: 0; }
     .hero-page[data-panel="play"] .hero-readout { padding-block: .9rem; }
 }
+
+.hero-page { margin: auto; }
+.hero-page .hero-stage { isolation:isolate; background:linear-gradient(95deg,transparent 11%,#0e1929cd 47%,#101a31f5 75%),url("../art/realm.webp") center 68%/cover; border: 2px solid #465d83; }
+.hero-page .hero-portrait { background:none; }
+.hero-page .hero-portrait::before { display:none; }
+.hero-page .hero-portrait .creature { animation: champion-float 3.5s ease-in-out infinite; filter: drop-shadow(0 7px 10px #080f2780); }
+.hero-page .hero-readout h1 { font-family: var(--font-display); letter-spacing:.01em; }
+.hero-page .hero-identity span, .hero-page .hero-meters :is(span,small) { color:#d5ddf0; }
+.hero-meters { grid-template-columns:1fr 1fr; }
+.hero-meters > div { min-width:0; }
+.hero-meters progress { width:100%; height:.73rem; margin-top:.26rem; }
+.xp-gauge progress { accent-color: var(--gold); }
+.hero-nav { gap: .75rem; }
+.hero-nav a { font:1.55rem/1 var(--font-display); }
+.hero-nav a[aria-current] { color:var(--gold); border-color:var(--gold); }
+.hero-section { max-width: none; }
+.hero-core { margin-top:1rem; }
+.hero-core-card { min-height:12.4rem; background:linear-gradient(88deg,#0c132cf0 4%,#0d152f88 75%),var(--location) 50%/cover; }
+.hero-core-breeding { --location: url("../art/wilds.webp"); }
+.hero-core-arena { --location: url("../art/arena.webp"); }
+.hero-core-copy h2 { font: 2.25rem/1 var(--font-display); color:var(--text); text-shadow:0 3px #0b142a; }
+.hero-core-copy p, .hero-side-link span { color:#d4dfef; }
+.hero-core-actions .btn.ghost { background:#0f1933eb; }
+.hero-side-link { padding:.95rem; min-height: 5.35rem; }
+.hero-side-link b { font: 1.72rem/1 var(--font-display); }
+.hero-side-link:hover { background:#171f36; }
+@media(max-width:600px) {
+  .hero-page .hero-stage { background:linear-gradient(90deg,#0c153444,#0c1534e8 43%), url("../art/realm.webp") 48% center/cover; }
+  .hero-page .hero-stage .hero-readout { padding:.85rem .55rem; }
+  .hero-meters { gap:.35rem; }
+  .hero-meters progress { min-width:0; }
+  .hero-social { gap:.32rem; margin-top:.65rem; }
+  .hero-social .btn { padding:.4rem .52rem; }
+  .hero-nav { gap:.16rem; }
+  .hero-identity span { margin-left:.25rem; }
+  .hero-page .hero-heading h1 { font-size:2rem; }
+  .hero-page .hero-heading { gap:.3rem; }
+  .hero-page .hero-portrait { overflow:hidden; }
+  .hero-page .hero-readout .status-line { margin-top:.45rem; }
+}
+
+.hero-page .hero-portrait .hatch-portrait[data-reveal=true] .creature { animation: hatch-enter 1.25s ease-out both; }
+@media (max-width:560px) {
+  .hero-page:is([data-panel=play],[data-panel=record]) .hero-stage { grid-template-columns: minmax(0, .66fr) minmax(0, 1fr); }
+  .hero-page .hero-portrait .hatch-portrait { width: 124%; }
+  .hero-page .hero-portrait .creature { width:100%; }
+  .hero-page .hero-meters small { overflow-wrap:anywhere; }
+}

@@ -48,7 +48,7 @@ p { margin: 0 0 .7rem; }
 .grid.two > .card { margin-bottom: 0; }
 .grid + .card, .card + .grid { margin-top: 1.1rem; }
 
-.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary { background: linear-gradient(#ffe785, #ffbf3f 74%); color: #381d13; border-color: #fff1ad; box-shadow: inset 0 -3px #d68a2b, 0 3px #77411c, 0 5px #090e20; }
 .btn.ghost { background: transparent; }
 .btn.danger { background: var(--danger); color: #160809; border-color: var(--danger); }
 .btn.sm { padding: .45rem .7rem; font-size: .66rem; }
@@ -130,4 +130,55 @@ p { margin: 0 0 .7rem; }
 }
 @media (prefers-reduced-motion: reduce) {
     .dot.wait { animation: none; }
+}
+
+.hud-icon { flex: none; vertical-align: middle; }
+.topbar { background: #0c142aec; padding: .65rem max(1.4rem, calc((100% - 1100px) / 2)); gap: .75rem; border-bottom: 2px solid #35466a; }
+.brand { font: 1.85rem/.85 var(--font-display); color: var(--gold); text-transform: uppercase; text-shadow: 0 2px #6b331b; }
+.brand:hover { text-decoration: none; }
+.brand svg { height: 1.65rem; width: 1.65rem; }
+.nav a, .sound-toggle, .btn { display: inline-flex; align-items: center; justify-content: center; gap: .48rem; }
+.nav a { font: 1.47rem/1 var(--font-display); padding: .62rem 1rem; color: #ccd6eb; }
+.nav a .hud-icon { width: .79em; }
+.nav a.active { color: var(--gold); border-color: #926538; background: #ffcb5212; box-shadow: inset 0 -2px #ffcf59; }
+.sound-toggle { height: 2.6rem; width: 2.6rem; padding: 0; cursor: pointer; color: var(--text); background: #101933da; border: 1px solid #8296b8; border-radius: 6px; }
+.sound-toggle:hover,.sound-toggle[aria-pressed=true] { border-color: var(--gold); color: var(--gold); }
+.page-arrival { min-width: 0; animation: page-in .24s ease-out; }
+@keyframes page-in { from { opacity: .25; transform: translateY(7px); } }
+.page-head h1, .hero-page h1, .market-header h1, h1 { font: clamp(2.4rem, 5vw, 3.65rem)/.95 var(--font-display); letter-spacing: .005em; text-shadow: 0 3px #070d21; }
+h2 { font-size: 1.22rem; }
+.btn { min-height: 2.7rem; font-size: .96rem; border-radius: 5px; background: linear-gradient(#293d5d, #1a2a46); border-color: #465e83; box-shadow: inset 0 -2px #162139, 0 2px #090e20; line-height: 1.25; text-align: center; }
+.btn:hover { text-decoration: none; }
+.btn.sm { font-size: .83rem; min-height: 2.3rem; }
+.btn.primary { font: 1.55rem/.95 var(--font-display); padding: .7rem 1.35rem; letter-spacing: .015em; }
+.btn.primary.sm { font-size: 1.32rem; padding: .44rem .9rem; }
+.btn.primary:not(:disabled):hover { filter: brightness(1.1); transform: translateY(-2px); }
+.btn:not(:disabled):active { transform: translateY(2px); box-shadow: none; }
+.btn.ghost { box-shadow: none; color: var(--text); }
+.btn.ghost:hover { background-color: #253456; }
+:where(a,button,summary,input,textarea,select):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.scene-sparks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.scene-sparks i { width: 4px; height: 4px; background: #fffce5; box-shadow: 0 0 5px 2px #ffbb31, 0 0 12px 3px #ffb5396e; position: absolute; opacity: 0; animation: firefly 6s ease-in-out infinite; }
+@keyframes firefly { 0% { opacity: 0; transform: translate(0,0); } 35% { opacity: .9; } 60% { transform: translate(-18px,-42px); opacity: .5; } 100% { transform: translate(7px,-100px); opacity: 0; } }
+@media (max-width: 890px) {
+  .topbar { padding: .5rem 1rem; gap: .5rem; }
+  .topbar .nav { order: 2; width: 100%; margin: 0; gap: .25rem; }
+  .topbar .nav a { flex: 1; padding: .45rem .25rem; font-size: 1.35rem; }
+  .brand { font-size: 1.6rem; }
+  .topbar .chip.net { font-size: .63rem; padding: .2rem .32rem; letter-spacing: 0; }
+}
+@media (max-width: 490px) {
+  .topbar:not(.title-bar) { padding: .45rem .6rem; gap: .38rem; }
+  .topbar .nav a { gap: .27rem; font-size: 1.22rem; }
+  .brand { font-size: 1.38rem; gap: .32rem; }
+  .brand svg { width: 1.16rem; }
+  .pill { font-size: .68rem; padding: .4rem; letter-spacing: 0; }
+  .sound-toggle { width: 2.25rem; height: 2.25rem; }
+}
+@media (max-width: 380px) {
+  .topbar .nav a .hud-icon { display: none; }
+  .brand { max-width: 5.3rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }

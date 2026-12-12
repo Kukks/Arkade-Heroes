@@ -1,33 +1,5 @@
 .gear-glyph {
-    --gear-light: #ffe196;
-    --gear-shade: #946241;
-    --gear-shape: polygon(36% 5%,64% 5%,64% 16%,86% 16%,86% 36%,96% 36%,96% 60%,77% 60%,77% 76%,63% 76%,63% 88%,76% 88%,76% 99%,24% 99%,24% 88%,37% 88%,37% 76%,23% 76%,23% 60%,4% 60%,4% 36%,14% 36%,14% 16%,36% 16%);
-    position: relative; display: inline-grid; flex: none; place-items: center;
+    display: inline-flex; flex: none; align-items: center; justify-content: center;
     width: 3rem; aspect-ratio: 1;
 }
-.gear-glyph i {
-    display: block; width: 76%; aspect-ratio: 1;
-    background: linear-gradient(128deg, var(--gear-shade) 4%, var(--gear-light) 29% 42%, var(--gear-shade) 48% 58%, var(--gear-light) 67%, var(--gear-shade) 86%);
-    clip-path: var(--gear-shape);
-}
-.gear-glyph[data-kind="1"] {
-    --gear-light: #d3ecf8; --gear-shade: #517d9a;
-    --gear-shape: polygon(85% 4%,99% 4%,99% 22%,53% 67%,66% 80%,58% 88%,46% 77%,28% 96%,17% 96%,8% 87%,8% 77%,26% 59%,14% 47%,24% 37%,37% 50%);
-}
-.gear-glyph[data-kind="2"] {
-    --gear-light: #d6dab1; --gear-shade: #666b42;
-    --gear-shape: polygon(16% 9%,84% 9%,84% 17%,96% 17%,96% 48%,87% 48%,87% 65%,77% 65%,77% 80%,63% 80%,63% 93%,37% 93%,37% 80%,23% 80%,23% 65%,13% 65%,13% 48%,4% 48%,4% 17%,16% 17%);
-}
-.gear-glyph[data-kind="2"] i {
-    background:
-        linear-gradient(90deg, transparent 46%, #b59866 46% 54%, transparent 54%),
-        linear-gradient(170deg, #d6dab1 0 23%, #5a6547 23% 76%, #a1a580 76%);
-}
-.gear-glyph[data-kind="3"] {
-    --gear-light: #b0dbc9; --gear-shade: #47656c;
-    --gear-shape: polygon(4% 14%,37% 14%,37% 52%,48% 52%,48% 67%,55% 67%,55% 84%,4% 84%,4% 71%,12% 71%,12% 48%,4% 48%,4% 14%,59% 6%,87% 6%,87% 49%,96% 49%,96% 64%,100% 64%,100% 79%,60% 79%,60% 64%,54% 64%,54% 41%,59% 41%,59% 6%);
-}
-.gear-glyph[data-kind="4"] {
-    --gear-light: #edccf9; --gear-shade: #8d5698;
-    --gear-shape: polygon(40% 4%,60% 4%,60% 24%,76% 24%,76% 39%,96% 39%,96% 61%,76% 61%,76% 76%,60% 76%,60% 96%,40% 96%,40% 76%,24% 76%,24% 61%,4% 61%,4% 39%,24% 39%,24% 24%,40% 24%);
-}
+.gear-glyph > svg { width: 100%; height: auto; filter: drop-shadow(0 2px 0 #07091d77); }

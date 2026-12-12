@@ -1,0 +1,8 @@
+.gear-preview dl { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0; }
+.gear-preview dl > div { display: flex; align-items: baseline; gap: .45rem; }
+.gear-preview dt { font-size: .85rem; text-transform: capitalize; }
+.gear-preview dd { margin: 0; font: bold .95rem var(--font-hud); color: var(--muted); }
+.gear-preview b { color: var(--ok); }
+.gear-preview p { margin: .35rem 0 0; color: var(--muted); font-size: .86rem; }
+.gear-preview strong { color: var(--gold); }
+.gear-preview span { color: var(--text); white-space: normal; }

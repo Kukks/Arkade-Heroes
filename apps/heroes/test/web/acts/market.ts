@@ -49,10 +49,11 @@ async function coordinatorSees(kit: Kit, serial: bigint) {
 async function listHero(kit: Kit, p: Player, serial: bigint, price: number) {
   await coordinatorSees(kit, serial);
   await marketView(p, "Sell a hero");
+  await p.page.getByRole("button", { name: `Hero ${label(serial)}`, exact: true }).click(LONG);
   const form = p.page.locator("form").filter({ has: p.page.getByRole("button", { name: "List hero", exact: true }) });
-  await form.getByRole("combobox", { name: /^Hero\b/ }).selectOption(String(serial), LONG);
+  await form.getByRole("group", { name: "Price in sats" }).getByRole("button", { name: "Custom" }).click();
   await form.getByLabel("Price in sats").fill(String(price));
-  await form.getByLabel("Ends in").selectOption({ label: "1 hour" });
+  await form.getByRole("button", { name: "1 hour" }).click();
   await form.getByRole("button", { name: "List hero", exact: true }).click();
   const name = `List hero ${label(serial)}`;
   await dialog(p, name).locator(".allows").filter({ hasText: sats(price) }).waitFor(LONG);
@@ -99,11 +100,12 @@ async function itemWallet(kit: Kit, address: string, assetId: string, quantity: 
 async function askForSats(p: Player, item: string, price: number) {
   await marketView(p, "Make an offer");
   const form = p.page.locator("form").filter({ has: p.page.getByRole("button", { name: "Make offer", exact: true }) });
-  await form.getByLabel("You give").selectOption({ label: item }, LONG);
-  await form.getByLabel("Give amount").fill("1");
-  await form.getByLabel("You want").selectOption({ label: "Sats" });
+  await form.getByRole("group", { name: "You give" }).getByRole("button", { name: item, exact: true }).click(LONG);
+  await form.getByRole("group", { name: "Give amount" }).getByRole("button", { name: "1", exact: true }).click();
+  await form.getByRole("group", { name: "You want" }).getByRole("button", { name: "Sats", exact: true }).click();
+  await form.getByRole("group", { name: "Want amount" }).getByRole("button", { name: "Custom" }).click();
   await form.getByLabel("Want amount").fill(String(price));
-  await form.getByLabel("Ends in").selectOption({ label: "1 hour" });
+  await form.getByRole("button", { name: "1 hour" }).click();
   await form.getByRole("button", { name: "Make offer", exact: true }).click();
   const name = "Fund offer";
   await dialog(p, name).locator(".allows").filter({ hasText: item }).filter({ hasText: sats(price) }).waitFor(LONG);

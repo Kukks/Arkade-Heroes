@@ -75,6 +75,9 @@ test("a registration is a 402 until the operator lists an unspent coin holding e
 });
 
 test("a registration a minute from notAfter, or whose coins are all near expiry, is a 409 and watches nothing", async (t) => {
+  // The API reads the clock before fetch. Keep the mocked response on that same second at the exact cutoff.
+  const instant = Date.now();
+  t.mock.method(Date, "now", () => instant);
   const { items, register, asked, operator } = registrar(t);
   assert.equal((await register({ ...ask, notAfter: BigInt(now() + 60) })).status, 409);
   assert.deepEqual(asked, []);

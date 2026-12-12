@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { Mode } from "@arkade/packet-state";
+import { levelOf } from "../../engine/fight.ts";
 import type { BidTerms } from "../../world/actions.ts";
 import { kindId } from "../../world/forge.ts";
 import { NO_ASSET, itemLapsed, itemTermsRefusal, mirror, type ItemCoin, type ItemTerms } from "../../world/items.ts";
 import { CARRIER, listingDigest } from "../../world/kernel.ts";
+import type { Hero } from "../../world/ledger.ts";
 import type { Signer } from "../../world/tx.ts";
 import type { World } from "../../world/world.ts";
 import { worldServer } from "../coordination.ts";
 import { when } from "../duels.ts";
 import { nowSeconds } from "../game.ts";
 import { bidEnd, canBid, readItemBoard, readListings, sameKey, type BidRow, type ItemRow, type ListedHero, type MarketStatus, type SaleRow } from "../market.ts";
-import { count, liveHero, useAct, type Status } from "../panels/hero.ts";
-import { amountOf } from "../panels/purse.ts";
+import { bagOf, count, liveHero, useAct, type Status } from "../panels/hero.ts";
+import { amountOf, purseOf } from "../panels/purse.ts";
 import { plain } from "../plain.ts";
+import { Creature } from "../render/Creature.tsx";
+import { FRAMES, lookForGenome } from "../render/foundry/appearance.ts";
 import { sats, useGame, useNow, useSnapshot } from "../state.ts";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
+import { Sparks, chime } from "../ui/GameHud.tsx";
 import { HeroCard, serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import { assetLabel, walletAssets } from "../wallet.ts";
@@ -102,14 +107,39 @@ function MarketBoard<T>({ read, served, retry, children }: {
 }
 
 function EndsIn({ value, onChange }: { value: number; onChange: (seconds: number) => void }) {
+  return <fieldset className="market-choice">
+    <legend>Ends in</legend>
+    <div>{OPEN_FOR.map(([label, seconds]) =>
+      <button key={seconds} type="button" className="btn sm" aria-pressed={seconds === value} onClick={() => onChange(seconds)}>{label}</button>)}
+    </div>
+  </fieldset>;
+}
+
+function Amount({ label, money, value, onChange, base = 0n, available }: {
+  label: string; money: boolean; value: string; onChange: (next: string) => void; base?: bigint; available?: bigint | undefined;
+}) {
+  const presets = money ? [1_000n, 2_500n, 5_000n].map(n => n + base) : [1n, 2n, 5n];
+  const [custom, setCustom] = useState(() => !!value && !presets.some(n => String(n) === value));
   return (
-    <label className="field"><span>Ends in</span>
-      <select className="wallet-input" value={value} onChange={(e) => onChange(Number(e.target.value))}>
-        {OPEN_FOR.map(([label, seconds]) => <option key={seconds} value={seconds}>{label}</option>)}
-      </select>
-    </label>
+    <fieldset className="market-choice">
+      <legend>{label}</legend>
+      <div>
+        {presets.map(n => <button key={String(n)} type="button" className="btn sm" aria-pressed={!custom && value === String(n)} disabled={available !== undefined && n > available}
+          onClick={() => { setCustom(false); onChange(String(n)); }}>{money ? sats(n) : count(n)}</button>)}
+        <button type="button" className="btn sm" aria-pressed={custom} onClick={() => setCustom(true)}>Custom</button>
+      </div>
+      {custom && <input className="wallet-input" aria-label={label} inputMode="numeric" value={value} placeholder={money ? `At least ${sats(CARRIER)}` : "Quantity"}
+        onChange={(e) => onChange(e.target.value)} />}
+    </fieldset>
   );
 }
+
+function cargo(world: World, hero: Hero) {
+  return [`${sats(purseOf(hero))} in the purse + ${sats(CARRIER)} carrier`, ...bagOf(world, hero).map(([id, n]) => `${count(n)} ${assetLabel(world, id)}`)].join(" · ");
+}
+
+const lowPrice = (hero: Hero, price: bigint) => price < BigInt(hero.coin.value)
+  ? `This price is ${sats(BigInt(hero.coin.value) - price)} below the sats you transfer with the hero.` : null;
 
 function EntryState({ row }: { row: BidRow | ItemRow }) {
   const done = row.status === "filled" || row.status === "cancelled";
@@ -169,6 +199,7 @@ export function Market({ route }: { route: string }) {
   return (
     <div className="market">
       <header className="market-header">
+        <Sparks />
         <h1>Market</h1>
         <nav className="market-tabs" aria-label="Market boards">
           <a href={marketHref(false)} aria-current={!items ? "page" : undefined}>Heroes</a>
@@ -234,23 +265,28 @@ function Heroes({ view, served, version, retry, open, busy, onCancel, bids, sale
   const load = useCallback(() => readListings(world), [world]);
   const board = useRead(load, "Could not read the hero board", version, served === true && view === "browse");
   const idle = snap.heroes.filter((h) => h.state.mode === Mode.IDLE);
-  const selected = idle.find((h) => String(h.serial) === pick) ?? idle[0];
+  const selected = idle.find((h) => String(h.serial) === pick);
   const serial = selected?.serial.toString() ?? "";
+  const price = amountOf(priceText);
+  const warning = selected && price ? lowPrice(selected, price) : null;
 
   const sell = (e: FormEvent) => {
     e.preventDefault();
+    if (!selected) return;
     void open(async () => {
-      const price = amountOf(priceText);
       if (price === undefined || price < CARRIER || price > MAX_SATS) return `Enter a whole number of sats from ${count(CARRIER)} to ${count(MAX_SATS)}.`;
       const hero = await liveHero(game, BigInt(serial));
       if (typeof hero === "string") return hero;
       const notAfter = BigInt(nowSeconds() + duration);
       const epoch = hero.state.epoch as bigint;
+      const liveWarning = lowPrice(hero, price);
       return {
         action: "List", failed: "Could not post this listing", serial: hero.serial,
         expected: listingDigest({ worldId: world.worldId, serial: hero.serial, epoch, price, notAfter }),
         lines: [
           `Sell hero ${serialLabel(hero.serial)} and everything it carries for ${sats(price)}.`,
+          `Currently carrying ${cargo(world, hero)}.`,
+          ...(liveWarning ? [<strong className="market-warning">{liveWarning}</strong>] : []),
           `The listing is for epoch ${epoch}. It ends ${sheetTime(notAfter)} or when the hero’s epoch moves.`,
           "A bid that covers your price can buy the hero. The market sends the sats to your wallet.",
         ],
@@ -301,8 +337,12 @@ function Heroes({ view, served, version, retry, open, busy, onCancel, bids, sale
             const yours = sameKey(hero.sheet.ownerKey as Uint8Array, player.key);
             return (
               <li className="market-listing" key={String(listing.serial)} data-testid="market-listing">
-                <HeroCard serial={hero.serial} generation={Number(hero.sheet.generation)} genome={genomeOf(hero)} />
+                <HeroCard serial={hero.serial} generation={Number(hero.sheet.generation)} genome={genomeOf(hero)} compact />
                 <div className="market-listing-terms">
+                  <div className="market-price-row">
+                    <a href={`#/hero/${hero.serial}?panel=record`}>Level {levelOf(hero.state.xp as bigint)} · Record</a>
+                    <a href={`#/compare/${hero.serial}`}>Compare</a>
+                  </div>
                   <div className="market-price-row">
                     <b className="mono market-price">{sats(listing.price)}</b>
                     {canBid(row, player.key) && <button className="btn primary sm" type="button" disabled={busy || !!snap.halted} onClick={() => bid(row)}>Bid</button>}
@@ -318,7 +358,8 @@ function Heroes({ view, served, version, retry, open, busy, onCancel, bids, sale
           })}
         </ul> : <div className="market-empty">
           <p>No heroes are for sale right now.</p>
-          <a href={marketHref(false, "post")}>Sell a hero</a>
+          <a className="btn primary" href={marketHref(false, "post")}>Sell a hero</a>
+          <a className="btn ghost" href={marketHref(true)}>Shop for items</a>
         </div>;
       }}</MarketBoard>
     </section>
@@ -328,22 +369,33 @@ function Heroes({ view, served, version, retry, open, busy, onCancel, bids, sale
     <section className="market-compose" aria-labelledby="market-sell-title">
       <h2 id="market-sell-title">Sell a hero</h2>
       {served === false && <p className="muted">This world has no market server.</p>}
-      {selected ? <div className="market-compose-layout">
-        <HeroCard serial={selected.serial} generation={Number(selected.sheet.generation)} genome={genomeOf(selected)} />
-        <form className="form" onSubmit={sell}>
-          <label className="field"><span>Hero</span>
-            <select className="wallet-input" value={serial} onChange={(e) => setPick(e.target.value)}>
-              {idle.map((h) => <option key={String(h.serial)} value={String(h.serial)}>{serialLabel(h.serial)} · Generation {String(h.sheet.generation)}</option>)}
-            </select>
-          </label>
-          <label className="field"><span>Price in sats</span>
-            <input className="wallet-input" inputMode="numeric" value={priceText} onChange={(e) => setPrice(e.target.value)} />
-          </label>
-          <EndsIn value={duration} onChange={setDuration} />
-          <p className="muted">A sale transfers the hero and everything it carries.</p>
-          <button type="submit" className="btn primary" disabled={served !== true || busy || !!snap.halted}>List hero</button>
-        </form>
-      </div> : <div className="market-empty">
+      {idle.length ? <form className="form" onSubmit={sell}>
+        <fieldset className="market-choice market-pick">
+          <legend>Choose an idle hero</legend>
+          <div>{idle.map(h => {
+            const genome = h.sheet.genome as Uint8Array;
+            return <button type="button" key={String(h.serial)} aria-label={`Hero ${serialLabel(h.serial)}`} aria-pressed={h === selected}
+              onClick={() => { if (h !== selected) { setPick(String(h.serial)); setPrice(""); chime("pick"); } }}>
+              <Creature genome={genome} transparent />
+              <span>{FRAMES[lookForGenome(genome).frame]!.name}<small>{serialLabel(h.serial)} · Lv {levelOf(h.state.xp as bigint)}</small></span>
+            </button>;
+          })}</div>
+        </fieldset>
+        {selected && <div key={serial} className="market-compose-layout">
+          <HeroCard serial={selected.serial} generation={Number(selected.sheet.generation)} genome={genomeOf(selected)} compact />
+          <div className="form">
+            <Amount label="Price in sats" money base={BigInt(Math.ceil(selected.coin.value / 1_000)) * 1_000n} value={priceText} onChange={setPrice} />
+            <EndsIn value={duration} onChange={setDuration} />
+            <div className="market-cargo">
+              <strong>A sale transfers the hero and everything it carries.</strong>
+              <span>{cargo(world, selected)}</span>
+              {warning && <strong role="status" className="market-warning">{warning}</strong>}
+              <a href={`#/hero/${serial}?panel=kit`}>Manage gear and purse</a>
+            </div>
+            <button type="submit" className="btn primary" disabled={!priceText || served !== true || busy || !!snap.halted}>List hero</button>
+          </div>
+        </div>}
+      </form> : <div className="market-empty">
         <p>{snap.loaded ? "An idle hero in your roster can be listed here." : "Reading your heroes…"}</p>
         {snap.loaded && <a href="#/">Open your roster</a>}
       </div>}
@@ -418,16 +470,29 @@ function Items({ view, served, version, retry, open, busy, onCancel, offers }: T
   const board = useRead(loadBoard, "Could not read the item board", version, served === true && view === "browse");
   const wallet = useRead(loadWallet, "Could not read the items in your wallet", version, view !== "trades");
   const holdings = wallet && "data" in wallet ? wallet.data : undefined;
-  const [pickedGive, setGive] = useState(NO_ASSET);
-  const [pickedWant, setWant] = useState(trophy);
+  const [give, setGive] = useState(NO_ASSET);
+  const [want, setWant] = useState(trophy);
   const [given, setGiven] = useState("");
   const [wanted, setWanted] = useState("");
   const [duration, setDuration] = useState(DAY);
   const giveOptions = assets.filter((id) => id === NO_ASSET || (holdings?.get(id) ?? 0n) > 0n);
-  const give = giveOptions.includes(pickedGive) ? pickedGive : NO_ASSET;
   const wantOptions = assets.filter((id) => id !== give);
-  const want = wantOptions.includes(pickedWant) ? pickedWant : wantOptions[0]!;
   const name = (id: string) => id === NO_ASSET ? "Sats" : assetLabel(world, id);
+  const chooseGive = (id: string) => {
+    if (give === id) return;
+    if (id === want) setWant(give);
+    setGive(id);
+    setGiven("");
+    setWanted("");
+  };
+  const assetPicker = (label: string, options: string[], selected: string, choose: (asset: string) => void) =>
+    <fieldset className="market-choice market-assets">
+      <legend>{label}</legend>
+      <div>{options.map(id => <button key={id} type="button" aria-pressed={selected === id} onClick={() => { choose(id); chime("pick"); }}>
+        <AssetArt world={world} asset={id} />
+        <span>{name(id)}</span>
+      </button>)}</div>
+    </fieldset>;
   const walletProblem = wallet && "error" in wallet && <div className="market-feedback">
     <Line status={{ tone: "bad", text: wallet.error }} />
     <button type="button" className="btn sm" onClick={retry}>Try reading your wallet again</button>
@@ -521,7 +586,8 @@ function Items({ view, served, version, retry, open, busy, onCancel, offers }: T
         })}
       </ul> : <div className="market-empty">
         <p>No item offers are open right now.</p>
-        <a href={marketHref(true, "post")}>Make an offer</a>
+        <a className="btn primary" href={marketHref(true, "post")}>Make an offer</a>
+        {gear && <a className="btn ghost" href="#/forge">Visit the forge</a>}
       </div>}</MarketBoard>
       {walletProblem}
     </section>
@@ -531,36 +597,26 @@ function Items({ view, served, version, retry, open, busy, onCancel, offers }: T
     <section className="market-compose" aria-labelledby="market-make-title">
       <h2 id="market-make-title">Make an offer</h2>
       {served === false && <p className="muted">This world has no market server.</p>}
-      {holdings && <div className="market-holdings"><span className="muted">In your wallet</span>{assets.filter((id) => id === trophy || (holdings.get(id) ?? 0n) > 0n)
+      {holdings && <div className="market-holdings"><span className="muted">In your wallet</span>{balance !== null && <b>{sats(balance)}</b>}{assets.filter((id) => id === trophy || (holdings.get(id) ?? 0n) > 0n)
         .map((id) => <span key={id}><b>{count(holdings.get(id) ?? 0n)}</b> {name(id)}</span>)}</div>}
       {walletProblem}
       <form className="form" onSubmit={make}>
         <div className="market-compose-layout market-compose-swap">
           <div className="market-form-side">
-            <AssetArt world={world} asset={give} />
-            <label className="field"><span>You give</span>
-              <select className="wallet-input" value={give} onChange={(e) => setGive(e.target.value)}>
-                {giveOptions.map((id) => <option key={id} value={id}>{name(id)}</option>)}
-              </select>
-            </label>
-            <label className="field"><span>Give amount</span>
-              <input className="wallet-input" inputMode="numeric" value={given} onChange={(e) => setGiven(e.target.value)} />
-            </label>
+            {assetPicker("You give", giveOptions, give, chooseGive)}
+            {!giveOptions.includes(give) && <p role="status">{name(give)} is unavailable. Choose another asset.</p>}
+            <Amount key={give} label="Give amount" money={give === NO_ASSET} value={given} onChange={setGiven}
+              available={give === NO_ASSET ? (balance === null ? undefined : BigInt(balance)) : holdings?.get(give)} />
+            {give !== NO_ASSET && <small className="muted">You also send {sats(CARRIER)} with the items.</small>}
           </div>
           <div className="market-form-side">
-            <AssetArt world={world} asset={want} />
-            <label className="field"><span>You want</span>
-              <select className="wallet-input" value={want} onChange={(e) => setWant(e.target.value)}>
-                {wantOptions.map((id) => <option key={id} value={id}>{name(id)}</option>)}
-              </select>
-            </label>
-            <label className="field"><span>Want amount</span>
-              <input className="wallet-input" inputMode="numeric" value={wanted} onChange={(e) => setWanted(e.target.value)} />
-            </label>
+            {assetPicker("You want", wantOptions, want, id => { if (id !== want) { setWant(id); setWanted(""); } })}
+            <Amount key={want} label="Want amount" money={want === NO_ASSET} value={wanted} onChange={setWanted} />
+            {want !== NO_ASSET && <small className="muted">You also receive {sats(CARRIER)} with the items.</small>}
           </div>
         </div>
         <EndsIn value={duration} onChange={setDuration} />
-        <button type="submit" className="btn primary" disabled={served !== true || busy || !!halted}>Make offer</button>
+        <button type="submit" className="btn primary" disabled={!giveOptions.includes(give) || !given || !wanted || served !== true || busy || !!halted}>Make offer</button>
       </form>
     </section>
   );

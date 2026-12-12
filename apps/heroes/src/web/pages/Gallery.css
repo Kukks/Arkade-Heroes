@@ -150,3 +150,10 @@
     .gallery-paints { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .gallery-archetypes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.hero-gallery .gallery-workbench .gallery-stage {
+    background: linear-gradient(transparent 65%, #0c19344d), url("../art/realm.webp") center / cover;
+}
+.gallery-stage .creature { filter: drop-shadow(0 10px 6px #0e143099); animation: champion-float 2.8s ease-in-out infinite; }
+.gallery-share { margin: 0 0 .65rem; }
+.gallery-caption strong { font: 2rem/1 var(--font-display); letter-spacing: 0; }

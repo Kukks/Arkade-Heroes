@@ -1,0 +1,4 @@
+.share-trigger { display: inline-flex; align-items: center; justify-content: center; gap: .45em; }
+.share-trigger svg { width: 1.15em; height: 1.15em; flex: none; }
+.share-copied { font-size: .85rem; color: var(--ok); }
+.share-manual { display: grid; gap: .25rem; flex: 1 0 100%; min-width: 0; font-size: .85rem; color: var(--muted); }

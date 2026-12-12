@@ -1,13 +1,13 @@
-.wallet-page { max-width: 62rem; }
+.wallet-page { max-width: 62rem; margin-inline: auto; }
 .wallet-head h1 { margin: 0 0 .85rem; font-size: clamp(2rem, 5vw, 3rem); line-height: 1; }
 .wallet-balance {
     display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 2rem;
-    padding: 1.15rem; border: 1px solid var(--line); border-left: 3px solid var(--accent);
-    background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 10%, var(--bg-2)), var(--bg-2) 58%);
+    padding: 1.15rem; border: 1px solid var(--line); border-left: 3px solid var(--gold);
+    background: linear-gradient(105deg, #0d142bf5, #0d142ba6 48%, #0d142bf0), url("../art/map.webp") center 66%/cover;
 }
 .wallet-balance p { margin: 0; }
 .wallet-amount { color: var(--text); font-weight: 700; font-size: clamp(1.65rem, 5vw, 2.7rem); overflow-wrap: anywhere; }
-.wallet-balance-tools { font-size: .82rem; display: grid; gap: .3rem; }
+.wallet-balance-tools { color: var(--text); font-size: .85rem; display: grid; gap: .3rem; }
 .wallet-transfers {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1.4rem; margin-top: 1.25rem;
 }

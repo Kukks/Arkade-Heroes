@@ -3,18 +3,20 @@ import { Script, SigHash } from "@scure/btc-signer";
 import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import type { ExtendedVirtualCoin, Identity } from "@arkade-os/sdk";
-import { GEAR } from "../../engine/fight.ts";
+import { FIRST_DUEL_ROUND_CAP, rating } from "../../engine/duel.ts";
+import { GEAR, K, block, equip, fight, levelOf } from "../../engine/fight.ts";
 import { FORGE_COINS, MAX_BUYER_COINS, MAX_GROUPS, buildForge, forgeSpec, isForgeCoin, itemsOf, kindId, type Forging } from "../../world/forge.ts";
 import { holders, type Coin } from "../../world/ledger.ts";
 import type { GearSection } from "../../world/manifest.ts";
 import type { Signer } from "../../world/tx.ts";
 import type { World } from "../../world/world.ts";
+import { winChance } from "../odds.ts";
 import { count } from "../panels/hero.ts";
 import { sats } from "../state.ts";
 import { assetLabel, type Player } from "../wallet.ts";
 
 export const NO_FORGE = "This world has no Forge.";
-export const ITEMS_IN_FIGHTS = "Items count in duels and death matches, for a hero that holds one and declares it when it posts or accepts. Hunts are fought as if no hero carried one.";
+export const ITEMS_IN_FIGHTS = "Stash gear in a hero’s bag. Pick one item when you challenge or accept in duels and death matches. Keep it in the bag until the fight. Gear has no effect on hunts.";
 export const BUSY = "The Forge is busy. Try again shortly.";
 export const CLOSED = "The Forge is closed. Items you hold stay in your wallet.";
 export const HALTED = "No item can be forged until this world passes its audit again.";
@@ -38,6 +40,41 @@ export const forgeWhat = (world: Pick<World, "manifest">) =>
 export const FORGE_FLOOR = 3_600;
 
 const STAT = { atk: "attack", def: "defence", init: "initiative", fortune: "fortune" } as const;
+
+const TACTIC = {
+  atk: "Hits harder with physical arts and strikes. Magic uses its own stat.",
+  def: "Softens both physical and magic hits.",
+  init: "Improves the chance of acting first each round.",
+  fortune: "Boosts your chance of a critical hit and cuts your rival’s.",
+};
+
+export function gearPreview(genome: Uint8Array, xp: bigint, kind: number) {
+  const { stat, pct } = GEAR[kind - 1]!;
+  const level = levelOf(xp), base = block(genome, level), withItem = equip(base, kind);
+  const gain = withItem[stat] - base[stat];
+  let next;
+  for (let l = level + 1; pct && l <= K.LEVEL_CAP; l++) {
+    const future = block(genome, l);
+    const bonus = equip(future, kind)[stat] - future[stat];
+    if (bonus > gain) {
+      next = { level: l, bonus };
+      break;
+    }
+  }
+  return {
+    stat: STAT[stat], before: base[stat], after: withItem[stat], tactic: TACTIC[stat], next,
+    rating: rating(base), equipped: rating(withItem),
+  };
+}
+
+export const TRIAL_COUNT = 256;
+export function mirrorWins(genome: Uint8Array, level: number) {
+  const bare = block(genome, level);
+  return Array.from({ length: GEAR.length + 1 }, (_, kind) => {
+    const player = equip(bare, kind);
+    return TRIAL_COUNT * winChance((seed) => fight(seed, bare, player, FIRST_DUEL_ROUND_CAP).winner === 1, TRIAL_COUNT);
+  });
+}
 
 export function effectOf(kind: number, table: typeof GEAR = GEAR): string {
   const g = Number.isInteger(kind) ? table[kind - 1] : undefined;

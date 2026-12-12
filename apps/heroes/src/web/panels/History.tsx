@@ -1,11 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ELEMENTS } from "../../engine/genome.ts";
-import { historyOf, type Outing } from "../../world/graves.ts";
-import type { Hero } from "../../world/ledger.ts";
-import type { World } from "../../world/world.ts";
+import type { Outing } from "../../world/graves.ts";
 import { fightPath } from "../fight-link.ts";
 import { timeOf } from "../pages/Grave.tsx";
-import { plain } from "../plain.ts";
+import type { MasteryRead } from "../ui/Mastery.tsx";
 import { sats } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import "./History.css";
@@ -28,27 +26,14 @@ function told(o: Outing): ReactNode {
 
 const replayOf = (o: Outing) => (o.kind === "hunt" ? o.fight : (o.kind === "duel" || o.kind === "deathMatch") && o.how === "fight" ? o.fight : undefined);
 
-export function History({ hero, world }: { hero: Hero; world: World }) {
-  const [read, setRead] = useState<Awaited<ReturnType<typeof historyOf>> | { error: string } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const { serial } = hero, coin = hero.coin.txid;
-  useEffect(() => {
-    let live = true;
-    setRead(null);
-    historyOf(world, serial).then(
-      (h) => live && setRead(h),
-      (e: unknown) => live && setRead({ error: plain("Could not read this hero's history", e) }),
-    );
-    return () => { live = false; };
-  }, [world, serial, coin, attempt]);
-
+export function History({ read: { history: read, error, retry, busy } }: { read: MasteryRead }) {
   let body;
-  if (!read) body = <p className="status-line"><span className="dot wait" />Reading its outings…</p>;
-  else if ("error" in read) {
+  if (!read && !error) body = <p className="status-line"><span className="dot wait" />Reading its outings…</p>;
+  else if (!read) {
     body = (
       <>
-        <p className="status-line" role="alert"><span className="dot bad" />{read.error}.</p>
-        <div className="btn-row"><button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
+        <p className="status-line" role="alert"><span className="dot bad" />{error}.</p>
+        <div className="btn-row"><button type="button" className="btn" onClick={retry}>Try again</button></div>
       </>
     );
   } else {
@@ -69,8 +54,10 @@ export function History({ hero, world }: { hero: Hero; world: World }) {
               );
             })}
           </ol>
-        ) : <p className="muted">No hunts, duels, death matches or breedings yet.</p>}
-        {read.older && <p className="muted">Older outings not shown.</p>}
+        ) : <p className="muted">{read.older ? "No outings in the transactions checked." : "No hunts, duels, death matches or breedings yet."}</p>}
+        {read.older && <button type="button" className="btn ghost" onClick={retry} disabled={busy}>
+          {busy ? "Reading…" : error ? "Retry earlier history" : "Show older outings"}
+        </button>}
       </>
     );
   }

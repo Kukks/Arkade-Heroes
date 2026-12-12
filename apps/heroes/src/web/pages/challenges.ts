@@ -7,7 +7,7 @@ import type { Hero } from "../../world/ledger.ts";
 import { decodeOrder, orderRules, type OrderEntry, type OrderKind, type PostedOrder } from "../../world/orders.ts";
 import { moduleAt, type World } from "../../world/world.ts";
 import { listOrders } from "../boards.ts";
-import { acceptorChance, challenge, itemName, kindOf, ratingOf } from "../duels.ts";
+import { ANY, acceptorChance, challenge, itemName, kindOf, ratingOf } from "../duels.ts";
 import { nowSeconds } from "../game.ts";
 import { plain } from "../plain.ts";
 import { effectOf } from "./forge.ts";
@@ -23,6 +23,10 @@ export function lengthsOf(entry: OrderEntry): number[] {
 export const clock = (unix: bigint | number) => new Date(Number(unix) * 1000).toLocaleTimeString("en-GB");
 export const hours = (seconds: bigint | number) => `${Number(seconds) / 3_600} h`;
 export const pct = (share: number) => `${Math.round(share * 100)}%`;
+export function matchedRange(rating: number) {
+  const delta = Math.floor(rating / 10);
+  return { low: Math.max(ANY.low, rating - delta), high: Math.min(ANY.high, rating + delta) };
+}
 export const ownedBy = (h: Hero | undefined, key: Uint8Array) => h !== undefined && hex.encode(h.sheet.ownerKey as Uint8Array) === hex.encode(key);
 
 export type Kind = OrderKind;

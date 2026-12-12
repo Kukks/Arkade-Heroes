@@ -1,0 +1,154 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { utf8ToBytes } from "@noble/hashes/utils.js";
+import { F, K, block, fight, type FighterBlock } from "../engine/fight.ts";
+import { COMMON, Locus, gen0Genome } from "../engine/genome.ts";
+import { battle, type Corner, type FightReplay } from "./fight-replay.ts";
+
+const digest = (s: string) => sha256(utf8ToBytes("sky-trials/1/" + s));
+export const today = () => new Date().toISOString().slice(0, 10);
+export function trialDay(day: string | null) {
+  if (day && /^20\d\d-\d\d-\d\d$/.test(day) && Number.isFinite(Date.parse(day)) &&
+    new Date(day).toISOString().slice(0, 10) === day && day <= today()) return day;
+  return today();
+}
+
+function champion(name: string, look: number, element: number, arts: [number, number], stats: number[], pattern: number) {
+  const genome = gen0Genome(digest(name));
+  for (const locus of [Locus.BODY, Locus.PATTERN, Locus.CREST]) genome[2 * locus] = look;
+  for (const locus of [Locus.EYES, Locus.AURA, Locus.PALETTE]) genome[2 * locus] = 0;
+  [...stats, element, pattern, ...arts].forEach((value, i) => { genome[2 * (Locus.MIGHT + i)] = value; });
+  return { name, genome };
+}
+
+export const CHAMPIONS = [
+  champion("Grove Ranger", 4, 1, [6, 2], [36, 16, 48, 12, 44], 0),
+  champion("Ember Guard", 0, 0, [0, 5], [46, 48, 16, 20, 20], 0),
+  champion("Rift Mage", 9, 7, [11, 12], [12, 24, 24, 51, 36], 2),
+];
+
+export const RELICS = [
+  { name: "Sunblade", gain: "+10 attack", cost: "−6 defence", atk: 10, def: -6 },
+  { name: "Aegis", gain: "+12 defence", cost: "−7 initiative", def: 12, init: -7 },
+  { name: "Windstep", gain: "+12 initiative", cost: "−10 HP", init: 12, hp: -10 },
+  { name: "Nightglass", gain: "+10 magic", cost: "−5 defence", mag: 10, def: -5 },
+];
+export const GATES = ["Greenway", "Moonwell", "Cinder Pass", "Storm Peak", "Sky Throne"];
+const ROUNDS = 5;
+const HEROES = CHAMPIONS.length;
+const ITEMS = RELICS.length;
+const PLAYS = HEROES * ITEMS;
+
+function build(hero: number, item: number, level: number): Corner {
+  const { name, genome } = CHAMPIONS[hero]!;
+  const relic = RELICS[item]!;
+  const stats = block(genome, level);
+  for (const key of ["hp", "atk", "def", "init", "mag"] as const) stats[key] += relic[key] ?? 0;
+  return { name, genome, level, title: relic.name, block: stats };
+}
+
+export const choice = (hero: number, item: number) => hero * ITEMS + item;
+export const heroOf = (pick: number) => Math.floor(pick / ITEMS);
+export const itemOf = (pick: number) => pick % ITEMS;
+export const encodeRun = (run: readonly number[]) => run.map(n => n.toString(16)).join("");
+
+interface Gate { seed: Uint8Array; opponent: Corner; builds: Corner[] }
+
+function wins(seed: Uint8Array, player: FighterBlock, opponent: FighterBlock) {
+  return fight(seed, player, opponent, ROUNDS).winner === 0;
+}
+
+export function gateFor(day: string, index: number): Gate {
+  const level = 4 + index * 6;
+  const builds = Array.from({ length: PLAYS }, (_, i) => build(heroOf(i), itemOf(i), level));
+  // Every gate must have solutions with multiple relics, even with one on cooldown.
+  for (let roll = 0; roll < 96; roll++) {
+    const seed = digest(`${day}/${index}/${roll}`);
+    const genome = gen0Genome(digest(`foe/${day}/${index}/${roll}`));
+    const foeLevel = level + index * 2;
+    const opponent = { name: ["Scout", "Seer", "Sentinel", "Warden", "Sky King"][index]!, genome,
+      level: foeLevel, title: GATES[index]!, block: block(genome, foeLevel) };
+    const solutions = builds.map((b, i) => wins(seed, b.block, opponent.block) ? i : -1).filter(i => i >= 0);
+    if (new Set(solutions.map(itemOf)).size < 2) continue;
+    if (roll < 88 && (solutions.length > 10 - index || solutions.length < 6 - index)) continue;
+    return { seed, opponent, builds };
+  }
+  // The reference course has a tested solution at every gate.
+  if (day === "2026-03-15") throw new Error("Unplayable reference course");
+  return gateFor("2026-03-15", index);
+}
+
+export const trialBattle = (gate: Gate, pick: number) => battle(gate.seed, [gate.builds[pick]!, gate.opponent], ROUNDS);
+
+export function points(gate: Gate, pick: number): number {
+  const hero = gate.builds[pick]!.block;
+  const r = fight(gate.seed, hero, gate.opponent.block, ROUNDS);
+  return r.winner === 0 ? 100 + Math.floor(100 * r.state[0].hp / hero.hp) + (ROUNDS - r.rounds) * 10 : 0;
+}
+
+// Losses are notes about a single gate. They never enter a run, a cooldown or a challenge link.
+export function readLosses(gate: Gate, code: string) {
+  if (!/^[0-9ab]{1,12}$/.test(code)) return [];
+  return [...new Set([...code].map(c => parseInt(c, 16)))].filter(pick => points(gate, pick) === 0);
+}
+
+// Coach from the finished fight only. Don't run the other builds to find a winning answer.
+export function retryAdvice(bout: FightReplay, pick: number, cooling: number, losses: readonly number[]) {
+  const [me, foe] = bout.corners;
+  const last = bout.rounds.at(-1)!;
+  const hp = last.state[1].hp;
+  const first = bout.rounds.filter(r => r.first === 1).length;
+  const magic = me.block.arts.some(a => a.flags & F.MAG);
+  const relic = (stat: "mag" | "atk" | "init" | "def") => RELICS.findIndex(r => r[stat] && r[stat] > 0);
+  const power = relic(magic ? "mag" : "atk"), speed = relic("init"), guard = relic("def");
+  const close = hp * 4 <= foe.block.hp;
+  const early = bout.over && bout.rounds.length < ROUNDS;
+  const order = close ? [power, speed, guard] : early ? [guard, speed, power] : [speed, power, guard];
+  const item = order.find(i => {
+    if (i === cooling || i === itemOf(pick) || losses.includes(choice(heroOf(pick), i))) return false;
+    if (i !== speed) return true;
+    const init = me.block.init - (RELICS[itemOf(pick)]!.init ?? 0) + RELICS[i]!.init!;
+    return first > 0 && init + K.INIT_SPREAD - 1 >= foe.block.init;
+  });
+  const headline = bout.over ? `${foe.name} survived with ${hp} HP` : "Lost on HP percentage";
+  let tip = "Switch heroes to try a different pair of arts.";
+  if (item === power) tip = `Boost ${magic ? "magic" : "attack"} to hit harder with ${me.block.arts[1].name}.`;
+  if (item === guard) tip = "Trade initiative for defence to soften incoming hits.";
+  if (item === speed) tip = `${foe.name} won initiative in ${first} of ${bout.rounds.length} rounds. Try a faster build.`;
+  return { headline, tip, item };
+}
+
+export function readRun(day: string, code: string) {
+  if (!/^[0-9ab]{1,5}$/.test(code)) return null;
+  const picks = [...code].map(c => parseInt(c, 16));
+  let score = 0;
+  const splits: number[] = [];
+  for (const [i, pick] of picks.entries()) {
+    if (i && itemOf(pick) === itemOf(picks[i - 1]!)) return null;
+    const value = points(gateFor(day, i), pick);
+    if (!value) return null;
+    score += value;
+    splits.push(score);
+  }
+  return { picks, score, splits };
+}
+
+export function marksFor(earned: string, hero: number) {
+  return RELICS.map((_, i) => earned.includes(encodeRun([choice(hero, i)])));
+}
+
+export function winMark(earned: string, pick: number) {
+  return Array.from(new Set(earned + encodeRun([pick]))).sort().join("");
+}
+
+export function trialSkin(earned: string, hero: number) {
+  const champ = CHAMPIONS[hero]!;
+  if (!marksFor(earned, hero).every(Boolean)) return champ.genome;
+  const skin = champ.genome.slice();
+  skin[2 * Locus.PATTERN] = 4 * COMMON + [45, 42, 44][hero]!;
+  skin[2 * Locus.AURA] = 2;
+  skin[2 * Locus.EYES] = 0;
+  return skin;
+}
+
+export const trialUrl = (day: string, run: readonly number[] = []) =>
+  `#/trials?day=${day}${run.length ? "&rival=" + encodeRun(run) : ""}`;

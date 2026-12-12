@@ -20,6 +20,7 @@ import type { Coin, Hero } from "../../src/world/ledger.ts";
 import type { Manifest } from "../../src/world/manifest.ts";
 import { kindId } from "../../src/world/forge.ts";
 import { assetIds } from "../../src/world/world.ts";
+import { listing } from "../listing.ts";
 import { fightPath } from "../../src/web/fight-link.ts";
 import { type Game, type Snapshot, isEgg, nowSeconds } from "../../src/web/game.ts";
 import { Arena } from "../../src/web/pages/Arena.tsx";
@@ -29,11 +30,15 @@ import { CompareHeroesView, type CompareRecord } from "../../src/web/pages/Compa
 import { FamilyTreeView, type FamilyMember } from "../../src/web/pages/FamilyTree.tsx";
 import { Fight } from "../../src/web/pages/Fight.tsx";
 import { Forge } from "../../src/web/pages/Forge.tsx";
+import { FormBook } from "../../src/web/pages/FormBook.tsx";
 import { HeroPage } from "../../src/web/pages/HeroPage.tsx";
 import { Hunt } from "../../src/web/pages/Hunt.tsx";
 import { Play } from "../../src/web/pages/Play.tsx";
 import { Roster } from "../../src/web/pages/Roster.tsx";
 import { Summon } from "../../src/web/pages/Summon.tsx";
+import { Trials } from "../../src/web/pages/Trials.tsx";
+import { Gallery } from "../../src/web/pages/Gallery.tsx";
+import { Icon, SoundToggle } from "../../src/web/ui/GameHud.tsx";
 import { Welcome } from "../../src/web/pages/Welcome.tsx";
 import { GameContext, sats } from "../../src/web/state.ts";
 import { MockMarket, mockMarketClient, mockMarketDestination, mockMarketFetch, mockMarketState } from "./mock-market.tsx";
@@ -59,7 +64,10 @@ const compareRoute = `/compare/${featuredHero}?with=${serialOf(0n, 12n)}`;
 const SCREENS = [
   { label: "Play", route: "/play" },
   { label: "Welcome", route: "/welcome" },
+  { label: "Sky Trials", route: "/trials" },
+  { label: "Gallery", route: "/gallery" },
   { label: "Roster", route: "/" },
+  { label: "Form book", route: "/collection" },
   { label: "Hero", route: heroRoute },
   { label: "Hero record", route: recordRoute },
   { label: "Family tree", route: familyRoute },
@@ -156,10 +164,12 @@ const demoContract = {
 };
 const fixture = {
   lane, cost: lane.price + CARRIER, dest: mockMarketDestination, market: mockMarketState,
-  world: {
-    manifest, assets, worldId: key, sources: [], modules: new Map(), client: mockMarketClient,
+  world: listing({
+    manifest, assets, worldId: key, sources: [], client: mockMarketClient,
+    duel: { ...demoContract, pkScript: hex.decode(program("0f")) },
+    deathMatch: { ...demoContract, pkScript: hex.decode(program("10")) },
     heroScript: () => hex.decode(program("0c")), hero: () => demoContract, fund: () => demoContract,
-  },
+  }),
   player: {
     key, program: key,
     wallet: { getSpendableVtxos: async () => [walletCoin], getWalletScripts: async () => [walletScript] },
@@ -229,35 +239,41 @@ function MockCanvas() {
   const eggInView = path === "/summon" || (hero && snap.heroes.some((item) => item.serial === BigInt(hero[1]!) && isEgg(item)));
   const welcome = path === "/welcome";
   const page = path === "/play" ? <Play />
+    : path === "/trials" ? <Trials query={params} key={route} />
+    : path === "/gallery" ? <Gallery lookCode={params.get("look")} key={route} />
     : welcome ? <Welcome onEnter={() => { location.hash = "/play"; }} />
     : path === "/" ? <Roster showMoves={false} />
+    : path === "/collection" ? <FormBook key={route} heroId={params.get("hero")} />
     : path === "/hunt" ? <Hunt route={route} />
-    : path === "/arena" ? (new URLSearchParams(search).get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
+    : path === "/arena" || path === "/arena/accept" ? (params.get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
     : path === "/summon" ? <Summon />
     : path === "/breed" ? <Breed route={route} />
-    : path === "/forge" ? <Forge />
+    : path === "/forge" ? <Forge key={route} route={route} />
     : path === "/market" ? <MockMarket route={route} />
     : path === "/wallet" ? <MockWallet />
     : path === "/fight" ? <Fight route={route} />
-    : comparison ? <CompareHeroesView serial={BigInt(comparison[1]!)} opponent={opponent} heroes={snap.heroes} readHero={readComparison} />
+    : comparison ? <CompareHeroesView world={fixture.world} serial={BigInt(comparison[1]!)} opponent={opponent} even={params.get("level") === "10"} heroes={snap.heroes} readHero={readComparison} />
     : member ? <FamilyTreeView serial={familySerial} readMember={readFamily} origin={origin}
       knownOffspring={family.filter((child) => child.dam === familySerial || child.sire === familySerial)}
       returnHref={`#/hero/${origin}?panel=record`}
       treeHref={(serial) => `#/family/${serial}${serial === origin ? "" : `?from=${origin}`}`} />
-    : hero ? <HeroPage key={hero[1]} serial={BigInt(hero[1]!)} panel={params.get("panel")} />
+    : hero ? <HeroPage key={hero[1]} serial={BigInt(hero[1]!)} panel={params.get("panel")} item={params.get("item")} />
     : <section><h1>Choose a mock to explore</h1><p>This destination is outside the review set.</p><a href="#/play">Back to Play</a></section>;
   return (
     <GameContext.Provider value={fixture as unknown as Game}>
-      <header className="topbar mock-game-topbar">
-        <a className="brand" href={welcome ? "#/welcome" : "#/play"}><span aria-hidden="true" />Arkade Heroes</a>
+      <header className={welcome ? "topbar title-bar" : "topbar mock-game-topbar"}>
+        {!welcome && <a className="brand" href="#/"><Icon name="crown" />Arkade Heroes</a>}
         {!welcome && <nav className="nav" aria-label="Game preview">
-          <a className={path === "/" ? "active" : undefined} href="#/">Roster</a>
-          <a className={path === "/play" ? "active" : undefined} href="#/play">Play</a>
+          <a className={path === "/" ? "active" : undefined} href="#/"><Icon name="roster" />Roster</a>
+          <a className={path === "/play" ? "active" : undefined} href="#/play"><Icon name="play" />Play</a>
+          <a className={path === "/trials" ? "active" : undefined} href="#/trials"><Icon name="trials" />Trials</a>
+          <a className={path === "/wallet" ? "active" : undefined} href="#/wallet"><Icon name="wallet" />Wallet</a>
         </nav>}
         <span className="spacer" />
         <span className="mock-indicator">Mock</span>{!welcome && <a className="pill" href="#/wallet">{sats(snap.balance ?? 0)}</a>}
+        <SoundToggle />
       </header>
-      <main className="content">
+      <main className={welcome ? "content title-content" : "content"}>
         {page}
         {eggInView && snap.heroes.some(isEgg) && (
           <button type="button" className="btn ghost mock-advance" onClick={() => update({ heroes: [...defaults, makeHero(24n, genomeC)] })}>Advance to hatch</button>
@@ -400,6 +416,6 @@ function Review() {
   );
 }
 
-const canvas = new URLSearchParams(location.search).has("canvas");
+const canvas = new URLSearchParams(location.search).has("canvas") || location.hash.startsWith("#/");
 if (canvas) installFixtureReads();
 createRoot(document.getElementById("root")!).render(canvas ? <MockCanvas /> : <Review />);

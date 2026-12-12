@@ -105,7 +105,7 @@ export class Kit {
     await page.goto(base);
     await page.getByText("Restore a wallet", { exact: true }).click();
     await page.getByLabel("Recovery phrase").fill(phrase);
-    await page.getByRole("button", { name: "Restore" }).click();
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
     await page.locator('nav[aria-label="Main"]').waitFor(LONG);
     const id = MnemonicIdentity.fromMnemonic(phrase, { isMainnet: false });
     return { name, base, phrase, ctx, page, seen, key: await id.xOnlyPublicKey(), sign: (m) => id.signMessage(m, "schnorr") };

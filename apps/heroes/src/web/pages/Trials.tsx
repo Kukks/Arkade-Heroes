@@ -1,0 +1,269 @@
+import { useMemo, useRef, useState } from "react";
+import { block, ringPct } from "../../engine/fight.ts";
+import { ELEMENTS } from "../../engine/genome.ts";
+import { bestRun, MARKS, trialSave } from "../trial-save.ts";
+import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "../trials.ts";
+import { Creature } from "../render/Creature.tsx";
+import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
+import { GearGlyph } from "../ui/GearGlyph.tsx";
+import { ShareButton } from "../ui/ShareButton.tsx";
+import { Scout } from "../ui/Scout.tsx";
+import { BattlePlayer } from "./Fight.tsx";
+import "./Trials.css";
+
+const fresh = { picks: [] as number[], score: 0, splits: [] as number[] };
+
+function playGate(gate: ReturnType<typeof gateFor>, pick: number, marks: string): ReturnType<typeof trialBattle> {
+  const result = trialBattle(gate, pick);
+  return { ...result, corners: [{ ...result.corners[0], genome: trialSkin(marks, heroOf(pick)) }, result.corners[1]] };
+}
+
+function VictoryParty({ day, run, marks, target }: {
+  day: string; run: typeof fresh; marks: string; target: typeof fresh | null;
+}) {
+  const replay = useRef<HTMLDialogElement>(null);
+  const [watch, setWatch] = useState<{ index: number; battle: ReturnType<typeof trialBattle> }>();
+  const scoreAt = (record: typeof fresh, index: number) => record.splits[index]! - (record.splits[index - 1] ?? 0);
+  function show(index: number) {
+    const pick = run.picks[index]!;
+    setWatch({ index, battle: playGate(gateFor(day, index), pick, marks) });
+    replay.current?.showModal();
+  }
+  return <>
+    <div className="victory-party" role="group" aria-label="Replay a gate">
+      {run.picks.map((pick, i) => {
+        const score = scoreAt(run, i);
+        const delta = target && i < target.picks.length ? score - scoreAt(target, i) : undefined;
+        const hero = heroOf(pick), item = itemOf(pick);
+        return <button type="button" key={i} onClick={() => show(i)}>
+          <span className="sr-only">Replay {GATES[i]} · {CHAMPIONS[hero]!.name} · {RELICS[item]!.name} · </span>
+          <Creature genome={trialSkin(marks, hero)} transparent />
+          <span className="victory-points"><GearGlyph kind={item + 1} />{score}</span>
+          {delta !== undefined && <small data-behind={delta < 0}>{delta > 0 ? "+" : ""}{delta || "Tie"}</small>}
+        </button>;
+      })}
+    </div>
+    <span className="victory-hint"><Icon name="arrow" /> Pick a hero to replay that gate</span>
+    <dialog className="trial-watch" ref={replay} aria-label="Gate replay" onClose={() => setWatch(undefined)}>
+      <header>
+        <strong>{watch && `${GATES[watch.index]} · ${scoreAt(run, watch.index)} pts`}</strong>
+        <button type="button" className="btn sm" onClick={() => replay.current?.close()}>Close replay</button>
+      </header>
+      {watch && <div className="trial-battle" data-zone={watch.index}>
+        <BattlePlayer link={watch.battle} autoPlay />
+      </div>}
+    </dialog>
+  </>;
+}
+
+function Race({ run, rival, personal = false }: { run: typeof fresh; rival: typeof fresh; personal?: boolean }) {
+  const count = run.picks.length;
+  const delta = run.score - (rival.splits[count - 1] ?? 0);
+  const ahead = count > rival.picks.length;
+  const finished = count === GATES.length;
+  const target = personal ? (finished && delta > 0 ? "Previous best" : "Personal best") : `Rival · ${rival.picks.length}/5 gates`;
+  const margin = `${Math.abs(delta)} ${Math.abs(delta) === 1 ? "pt" : "pts"}`;
+  let standing: string;
+  if (finished && personal) standing = delta > 0 ? `New best by ${margin}!` : delta ? `${margin} off your best` : "Matched your best!";
+  else if (ahead || (finished && delta > 0)) standing = "You beat them!";
+  else if (finished) standing = delta === 0 ? "Tie!" : `Rival wins by ${margin}`;
+  else if (!count) standing = `Gate 1 target · ${rival.splits[0]} pts`;
+  else if (!delta) standing = `Tied at gate ${count}`;
+  else standing = `${margin} ${delta > 0 ? "ahead" : "behind"} at gate ${count}`;
+  return <div className="rival-goal">
+    <span><Icon name="trials" /> {target} · {rival.score} pts</span>
+    <strong aria-live="polite" data-behind={!ahead && delta < 0}>{standing}</strong>
+  </div>;
+}
+
+export function Trials({ query }: { query: URLSearchParams }) {
+  const requested = query.get("day");
+  const [saved] = useState(() => trialSave(trialDay(requested)));
+  const { day, key } = saved;
+  const rivalCode = query.get("rival");
+  const rival = useMemo(() => rivalCode && day === requested ? readRun(day, rivalCode) : null, [day, rivalCode, requested]);
+  const [earned, setEarned] = useState(saved.marks);
+  const [newMark, setNewMark] = useState(false);
+  const [best, setBest] = useState(saved.best);
+  const [current, setCurrent] = useState(saved.current ?? fresh);
+  // Keep the previous splits until the finish screen, even if this run sets a record.
+  const [pace, setPace] = useState(saved.best?.picks.length === GATES.length &&
+    (saved.cleared < GATES.length || saved.current?.score !== saved.best.score) ? saved.best : null);
+  const [saveError, setSaveError] = useState(false);
+  const [hero, setHero] = useState(() => /^[012]$/.test(query.get("hero") ?? "") ? Number(query.get("hero")) : saved.hero);
+  const [item, setItem] = useState(saved.item);
+  const [stage, setStage] = useState<"ready" | "battle" | "result">("ready");
+  const [won, setWon] = useState(0);
+  const index = current.picks.length - Number(stage === "result" && won > 0);
+  const complete = index === GATES.length;
+  const gate = useMemo(() => complete ? null : gateFor(day, index), [day, index, complete]);
+  const lossKey = `${key}.losses.${index}`;
+  const [losses, setLosses] = useState<number[]>(() => {
+    try { return gate ? readLosses(gate, sessionStorage.getItem(lossKey) ?? "") : []; }
+    catch { return []; }
+  });
+  const pick = choice(hero, item);
+  const [bout, setBout] = useState<ReturnType<typeof trialBattle>>();
+  function start() {
+    if (!gate) return;
+    chime("fight");
+    setBout(playGate(gate, pick, earned));
+    setStage("battle");
+    window.scrollTo(0, 0);
+  }
+  const cooling = itemOf(current.picks[index - 1] ?? -1);
+  const stats = gate?.builds[pick]!.block;
+  const elementBonus = stats && gate ? ringPct(stats, gate.opponent.block) - 100 : 0;
+  const advice = stage === "result" && !won && bout ? retryAdvice(bout, pick, cooling, losses) : undefined;
+  const swap = advice?.item;
+  const tried = losses.includes(pick);
+  const summary = current.picks.length ? current : best;
+  const save = (suffix: string, picks: number[]) => {
+    try { localStorage.setItem(key + suffix, encodeRun(picks)); } catch { setSaveError(true); }
+  };
+  function finish() {
+    if (!gate || stage !== "battle") return;
+    const value = points(gate, pick);
+    setWon(value);
+    setStage("result");
+    chime(value ? "win" : "miss");
+    if (!value) {
+      if (!tried) {
+        const updated = [...losses, pick];
+        setLosses(updated);
+        try { sessionStorage.setItem(lossKey, encodeRun(updated)); } catch {}
+      }
+      return;
+    }
+    setLosses([]);
+    try { sessionStorage.removeItem(lossKey); } catch {}
+    const marks = winMark(earned, pick);
+    setNewMark(marks !== earned);
+    setEarned(marks);
+    try { localStorage.setItem(MARKS, marks); } catch { setSaveError(true); }
+    const score = current.score + value;
+    const result = { picks: [...current.picks, pick], score, splits: [...current.splits, score] };
+    setCurrent(result);
+    save("", result.picks);
+    if (bestRun(result, best) === result) {
+      save(".best", result.picks);
+      setBest(result);
+    }
+  }
+  function next() {
+    if (won) setItem((item + 1) % RELICS.length);
+    setBout(undefined);
+    setStage("ready");
+    window.scrollTo(0, 0);
+  }
+  function restart() {
+    save("", []);
+    setPace(best);
+    setCurrent(fresh);
+    setWon(0);
+    setItem(0);
+    window.scrollTo(0, 0);
+  }
+  const marks = marksFor(earned, hero);
+  const invite = <ShareButton href={trialUrl(day, summary?.picks)} className="btn"
+    title="Sky Trials · Arkade Heroes" label={summary ? "Challenge a friend" : "Invite a friend"}
+    text={summary ? `I cleared ${summary.picks.length}/5 gates for ${summary.score} points. Can you beat me?` : "Play the same five gates as me."} />;
+  return <section className="sky-trials">
+    <header className="trial-head">
+      <div><h1>Sky Trials</h1><span>{day === today() ? "Daily challenge" : "Past challenge"} · {day} UTC</span></div>
+      <ol aria-label="Gates">{GATES.map((name, i) => <li key={name} title={name} aria-current={index === i ? "step" : undefined} data-cleared={i < current.picks.length}>
+        <span className="sr-only">{name} </span>{i < current.picks.length ? <Icon name="star" /> : i + 1}
+      </li>)}</ol>
+      <div className="trial-score"><strong>{current.score} pts</strong><span>Best {best?.score ?? 0}</span></div>
+    </header>
+    {rival ? <Race run={current} rival={rival} /> : pace && <Race run={current} rival={pace} personal />}
+    {rivalCode && !rival && <p role="status">That score couldn’t be replayed. You can still play the challenge.</p>}
+    {complete ? <div className="trial-complete">
+      <Sparks /><GearGlyph kind={0} /><h2>Sky champion</h2>
+      <p>Five gates cleared · {current.score} points</p>
+      <VictoryParty day={day} run={current} marks={earned} target={rival || pace} />
+      <div className="btn-row">{invite}<button className="btn primary" onClick={restart}>Beat your best</button></div>
+      <a href="#/">Return home</a>
+    </div> : gate && stats && (bout ? <div className="trial-battle" data-zone={index}>
+      <BattlePlayer link={bout} autoPlay onFinish={finish} resultPanel={advice ? <div className="trial-reward trial-retry">
+        <div role="status"><strong>{advice.headline}</strong><p>{advice.tip}</p></div>
+        <div className="trial-retry-actions">
+          {swap !== undefined && <button className="btn primary" onClick={() => { chime("pick"); setItem(swap); next(); }}>
+            <GearGlyph kind={swap + 1} /> Equip {RELICS[swap]!.name}
+          </button>}
+          <button className={swap === undefined ? "btn primary" : "btn"} onClick={next}>Change loadout</button>
+        </div>
+      </div> : stage === "result" && <div className="trial-reward" role="status">
+        <div><strong>{GATES[index]} cleared · +{won}</strong>
+          {newMark && <p className="mark-won">{marks.every(Boolean) ? "Gilded mantle unlocked!" : `${RELICS[item]!.name} mark earned · ${marks.filter(Boolean).length}/4`}</p>}
+          <p>{index === GATES.length - 1 ? "All five gates cleared." : `${RELICS[item]!.name} rests next fight.`}</p></div>
+        <button className="btn primary" onClick={next}>{index === GATES.length - 1 ? "Claim the crown" : "Next gate"}</button>
+      </div>} />
+    </div> : <>
+      <div className="trial-scene" data-zone={index}>
+        <Sparks />
+        <h2>{GATES[index]}</h2>
+        <div className="trial-versus">
+          {[gate.builds[pick]!, gate.opponent].map((fighter, i) => <div className="trial-corner" key={fighter.name}>
+            <Creature genome={i ? fighter.genome : trialSkin(earned, hero)} transparent />
+            <strong>{fighter.name}</strong>
+            <span>{ELEMENTS[fighter.block.elem]} · Lv {fighter.level} · {fighter.block.hp} HP</span>
+            <small>{fighter.block.arts.slice(1).map(a => a.name).join(" / ")}</small>
+          </div>)}
+        </div>
+      </div>
+      <div className="trial-draft">
+        <section>
+          <h3>Choose your hero</h3>
+          <div className="trial-champs">{CHAMPIONS.map((c, i) => <button key={c.name} aria-pressed={i === hero} onClick={() => {setHero(i);chime("pick");}}>
+            <Creature genome={trialSkin(earned, i)} transparent /><span>{c.name}</span>
+          </button>)}</div>
+        </section>
+        <section>
+          <h3>Equip one relic</h3>
+          <div className="trial-items">{RELICS.map((r, i) => <button key={i} disabled={i === cooling} aria-pressed={item === i} onClick={() => {setItem(i);chime("pick");}}>
+            <GearGlyph kind={i + 1} />
+            <span><b>{r.name}</b>{i === cooling ? <small>Recharging</small> : <><small>{r.gain}</small><small>{r.cost}</small></>}</span>
+            {losses.includes(choice(hero, i)) && <span className="trial-lost">Lost</span>}
+          </button>)}</div>
+        </section>
+      </div>
+      <div className="trial-launch">
+        <div className="trial-stats">{[["ATK", stats.atk], ["MAG", stats.mag], ["DEF", stats.def], ["INIT", stats.init]].map(([k, v]) =>
+          <span key={k}>{k}<b>{v}</b></span>)}
+          {elementBonus !== 0 && <small className="trial-advice" data-strong={elementBonus > 0}>
+            {elementBonus > 0 ? "+" : ""}{elementBonus}% elemental damage
+          </small>}
+        </div>
+        <Scout you={{ ...gate.builds[pick]!, genome: trialSkin(earned, hero) }} rival={gate.opponent}
+          bare={block(CHAMPIONS[hero]!.genome, gate.builds[pick]!.level)} side={0}
+          items={RELICS.map(r => r.name)} selected={item} cooling={cooling} choose={setItem} tried={tried} />
+        <button className={tried ? "btn" : "btn primary"} onClick={start}>
+          <Icon name="arrow" /> {tried ? "Replay loss" : `Fight gate ${index + 1}`}
+        </button>
+      </div>
+    </>)}
+    <details className="trial-marks">
+      <summary>Relic collection · {earned.length}/12</summary>
+      <p>Win with all four relics on a hero to unlock their gilded mantle. Marks carry across days in this browser.</p>
+      {CHAMPIONS.map((c, i) => <div key={i}>
+        <Creature genome={trialSkin(earned, i)} transparent />
+        <b>{c.name}</b>
+        {marksFor(earned, i).map((mark, j) => <span key={j} className={mark ? "mark-earned" : "mark-missing"}
+          title={RELICS[j]!.name}><GearGlyph kind={j + 1} />
+          <span className="sr-only">{RELICS[j]!.name} {mark ? "earned" : "missing"}</span></span>)}
+      </div>)}
+    </details>
+    {saveError && <p role="alert">Browser storage is off. This run lasts until you leave the page.</p>}
+    <footer className="trial-foot">
+      {!complete && invite}
+      <details>
+        <summary>How to play</summary>
+        <p>Clear five gates with loaner heroes. A winning relic rests for one gate. Retry a loss with a different build. Each matchup always plays out the same way.</p>
+        <p>Earn 100 per win, one point per full percent of HP left and 10 for each unused round out of five. Best runs rank by gates cleared, then score.</p>
+        <p>Free play. Progress stays in this browser. Trial relics, levels and points stay separate from your online roster. New gates open at midnight UTC.</p>
+      </details>
+      {day !== today() && <a href="#/trials">Today’s gates</a>}
+    </footer>
+  </section>;
+}

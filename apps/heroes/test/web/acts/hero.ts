@@ -78,8 +78,9 @@ const act: Act = async (kit) => {
   await heroTab("Kit");
   const bag = page.getByRole("region", { name: "Bag", exact: true });
   const amount = bag.getByLabel("Units", { exact: true });
-  await bag.locator("option", { hasText: `${asset}: 21 in your wallet` }).waitFor({ state: "attached", ...LONG });
-  await amount.fill("21");
+  await bag.getByRole("button", { name: `${asset}, 21 in your wallet` }).click(LONG);
+  await bag.getByRole("button", { name: "Max", exact: true }).click();
+  assert.equal(await amount.inputValue(), "21");
   await bag.getByRole("button", { name: "Stash 21 units", exact: true }).click();
   const pay = sheet(`Fund a stash for hero ${n}`);
   await pay.getByText(`Pays 21 units of ${asset} and a 330 sat carrier from your wallet to your fund address, toward ${n}'s bag.`).waitFor(LONG);

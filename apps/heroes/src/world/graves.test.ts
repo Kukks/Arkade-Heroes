@@ -213,6 +213,12 @@ test("a zero-stake duel the acceptor's held Swift Boots decided is won by the si
   const told = (h: History) => h.outings.map((x) => x.kind === "duel" && [x.how, x.stake, x.won, x.fight && "genome" in x.fight.b && [x.fight.a.item, x.fight.b.item]]);
   const histories = await Promise.all(pair.map((h) => historyOf(world, h.serial)));
   assert.deepEqual(histories.map(told), [[["fight", 0n, o.winner === 0, [0, 3]]], [["fight", 0n, o.winner === 1, [0, 3]]]], "challenger, then acceptor");
+  for (const [i, history] of histories.entries()) {
+    const match = history.outings[0];
+    assert.ok(match?.kind === "duel");
+    assert.equal(match.challenger, i === 0);
+    assert.equal(match.rivalKey, hex.encode(pair[1 - i]!.sheet.ownerKey as Uint8Array));
+  }
 });
 
 function hunts(serial: bigint, n: number): Row[] {
@@ -235,6 +241,23 @@ test("one history walk reads at most HISTORY_READS transactions, however long th
   const h = await historyOf(world, S + 4n, 1000);
   assert.ok(read.length <= HISTORY_READS, `${read.length} reads`);
   assert.deepEqual([h.outings.length, h.older], [HISTORY_READS - 1, true]);
+});
+
+test("a history cursor resumes before the last outing, even after another fight", async (t) => {
+  const serial = S + 11n;
+  const rows = hunts(serial, 35);
+  const read = serve(t, rows);
+  const first = await historyOf(world, serial);
+  assert.ok(first.cursor);
+  const next = hunt(serial, 35);
+  rows[rows.length - 1] = { ...rows[rows.length - 1]!, spentBy: next };
+  rows.push({ tx: next });
+  const rest = await historyOf(world, serial, 100, first.cursor);
+  assert.equal(rest.older, false);
+  assert.equal(rest.cursor, undefined);
+  assert.deepEqual([...first.outings, ...rest.outings].map((o) => o.txid), rows.slice(1, -1).reverse().map((r) => r.tx.id));
+  assert.equal(read.length, 36);
+  await assert.rejects(historyOf(world, serial, 10, "missing"), /no longer listed/);
 });
 
 test("history walks on past a renewal, which leaves no spender link, and says when it reached the first coin", async (t) => {
