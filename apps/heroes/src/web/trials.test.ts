@@ -3,9 +3,46 @@ import test from "node:test";
 import { block } from "../engine/fight.ts";
 import { mergeTrialMarks, trialSave } from "./trial-save.ts";
 import { relicChanges } from "./scout.ts";
-import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, itemOf, mantleSkin, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "./trials.ts";
+import { CHAMPIONS, GATES, RELICS, chasePlan, choice, encodeRun, gateFor, itemOf, mantleSkin, marksFor, points, readLosses, readRun, retryAdvice, scoreBreakdown, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "./trials.ts";
 
 const day = "2026-03-15";
+
+test("the pace planner accounts for ties, whole HP, a safe lead and an unreachable split", () => {
+  const target = readRun(day, "09b02")!;
+  const first = chasePlan(0, target.splits[0]!, 68);
+  assert.equal(first.needed, 157);
+  assert.deepEqual(first.examples.map(r => [r.hp, r.total]), [[12, 157], [19, 157], [26, 158], [32, 157], [39, 157]]);
+  assert.equal(chasePlan(203, target.splits[1]!, 84).needed, 137);
+  assert.ok(chasePlan(250, target.splits[1]!, 84).anyWin);
+  assert.deepEqual(chasePlan(99, 339, 84).examples.map(r => r.margin), [0, -10, -20, -30, -40]);
+});
+
+test("each planned finish uses the least surviving HP to lead or shows the full-health ceiling", () => {
+  for (const max of [58, 68, 84, 99, 100, 101, 155]) {
+    for (let gap = -2; gap <= 242; gap++) {
+      for (const example of chasePlan(250, 250 + gap, max).examples) {
+        const score = (hp: number) => 100 + (5 - example.rounds) * 10 + Math.floor(100 * hp / max);
+        assert.equal(example.total, score(example.hp));
+        assert.equal(example.margin, example.total - gap);
+        assert.ok(example.hp >= 1 && example.hp <= max);
+        if (example.margin <= 0) assert.equal(example.hp, max);
+        else assert.ok(example.hp === 1 || score(example.hp - 1) <= gap);
+      }
+    }
+  }
+});
+
+test("thresholds agree with actual outcomes at every gate and never award a loss", () => {
+  for (let i = 0; i < GATES.length; i++) {
+    const gate = gateFor(day, i);
+    for (const [pick, build] of gate.builds.entries()) {
+      const actual = scoreBreakdown(gate, pick);
+      const plan = chasePlan(0, 156, build.block.hp).examples[actual.rounds - 1]!;
+      assert.equal(actual.total > 156, actual.base > 0 && plan.margin > 0 && actual.hp >= plan.hp);
+      if (!actual.base) assert.equal(actual.total, 0);
+    }
+  }
+});
 
 test("the return menu resumes the last hero and next relic, shares the visible score and keeps a separate record", () => {
   const key = "heroes.trials.v1." + day;

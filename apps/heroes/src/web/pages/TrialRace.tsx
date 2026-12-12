@@ -1,9 +1,58 @@
 import { useState } from "react";
 import { wearHref, type trialLook } from "../costume.ts";
-import { encodeRun, GATES, trialUrl, type TrialRun } from "../trials.ts";
-import { Icon } from "../ui/GameHud.tsx";
+import { chasePlan, encodeRun, GATES, trialUrl, type TrialRun } from "../trials.ts";
+import { chime, Icon } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import "./TrialRace.css";
+
+type Plan = { run: TrialRun; target: TrialRun; maxHp: number };
+
+export function ChasePlan({ run, target, maxHp }: Plan) {
+  const [selected, select] = useState(2);
+  const gate = run.picks.length;
+  const split = target.splits[gate];
+  if (split === undefined) return gate === target.picks.length
+    ? <p className="chase-further">Clear gate {gate + 1} to go further than your rival.</p> : null;
+  const { needed, examples, anyWin } = chasePlan(run.score, split, maxHp);
+  const current = examples[selected]!;
+  const ahead = run.score > (target.splits[gate - 1] ?? 0);
+  const goal = ahead ? "stay ahead" : "take the lead";
+  const limit = examples[0]!.margin <= 0;
+  const { hp, rounds, total, margin } = current;
+  return <details className="chase-plan">
+    <summary onClick={() => chime("pick")}>
+      <svg width="22" height="22" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" shapeRendering="crispEdges">
+        <path d="M2 1h2v18H2zM5 2h13v10H5z" />
+        <path fill="#172341" d="M5 2h3v3H5zm6 0h3v3h-3zM8 5h3v4H8zm6 0h4v4h-4zM5 9h3v3H5zm6 0h3v3h-3z" />
+      </svg>
+      <strong>{anyWin ? "Any win keeps the lead" : limit ? `${needed} pts needed · ${examples[0]!.total} max`
+        : `${needed} pts to ${goal}`}</strong>
+      <span>Plan <span aria-hidden="true">▾</span></span>
+    </summary>
+    <div className="chase-body">
+      <div>
+        <div className="chase-label">HP needed if you win in… <b>Gate {gate + 1}</b></div>
+        <div className="chase-rounds" role="group" aria-label="Winning round">
+          {examples.map((r, i) => <button key={i} type="button" aria-label={`Round ${r.rounds}`}
+            aria-description={r.margin > 0 ? `Keep ${r.hp} HP to lead` : r.margin === 0 ? "Full health ties" : "Full health falls short"}
+            aria-pressed={i === selected} data-short={r.margin <= 0} onClick={() => { select(i); chime("pick"); }}>
+            R{r.rounds}
+            <small>{r.margin > 0 ? `${r.hp} HP` : r.margin === 0 ? "Tie" : "Short"}</small>
+          </button>)}
+        </div>
+      </div>
+      <div className="chase-example" aria-live="polite" aria-atomic="true">
+        <div><span>R{rounds} · {margin > 0 ? "Keep" : "Max"} <b>{hp} / {maxHp} HP</b></span><strong>{total} pts</strong></div>
+        <div className="chase-health" aria-hidden="true"><i style={{ width: `${100 * hp / maxHp}%` }} /></div>
+        <div><span>{current.base} win + {current.speed} speed + {current.health} health</span></div>
+        <div className="chase-result" data-short={margin <= 0}>
+          <span>Race total · {run.score + total} vs {split}</span>
+          <b>{margin > 0 ? `Lead by ${margin}` : margin === 0 ? "Tie at best" : `Still ${-margin} behind`}</b>
+        </div>
+      </div>
+    </div>
+  </details>;
+}
 
 type Choice = {
   rival: TrialRun; record: TrialRun; personal?: boolean; previous?: boolean; choose: (personal: boolean) => void;

@@ -8,7 +8,7 @@ import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, m
 import { Creature } from "../render/Creature.tsx";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
-import { RaceChoice, ShareRuns, TrialInvite } from "./TrialRace.tsx";
+import { ChasePlan, RaceChoice, ShareRuns, TrialInvite } from "./TrialRace.tsx";
 import { TrialRetry } from "./TrialRetry.tsx";
 import { Scout } from "../ui/Scout.tsx";
 import { TrainingYard } from "../ui/TrainingYard.tsx";
@@ -255,6 +255,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
       </div>
     </header>
     {target && <Race run={current} rival={target} personal={personal} busy={stage === "battle"} compare={compare} />}
+    {target && stats && stage === "ready" && <ChasePlan run={current} target={target} maxHp={stats.hp} />}
     {scores && <GateScores day={day} run={current} target={target} personal={personal} skins={skins} dismiss={() => showScores(false)}
       choice={rival && pace && <RaceChoice rival={rival} record={pace} personal={personal} previous={current.score > pace.score} choose={choosePace} />}
       share={<ShareRuns course={course} run={current} best={best} />} />}

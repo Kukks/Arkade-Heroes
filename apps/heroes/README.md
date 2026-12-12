@@ -227,6 +227,10 @@ The title screen and Play map resume today’s run at the next gate. The last wi
 
 When both targets are available, switch between **Rival** and **Personal best** in **Compare runs**. This changes the pace and replays without restarting the run. The tab remembers your choice for that challenge across reloads. **Share run** sends your current progress and **Share best** sends your record when it differs. Both share your own winning choices and any costume you’re wearing.
 
+Open **Plan** before a gate to see how many points put you ahead of your target after that gate. A 47-point lead going into a 183-point gate means you need 137 points to stay ahead. Pick a finishing round to see the minimum HP you would need to keep in a win. Switching heroes or relics updates the example. Whole HP can round the score above the target.
+
+**Tie** means even full health would only draw level in that round. **Short** means full health would still leave you behind. These are scoring examples. The planner uses the two scores and your maximum HP without simulating the fight or showing your rival’s choices.
+
 Select **Compare runs** to see a rival’s target for each gate. Clear the gate to reveal both champions, their relics and the two replays. The crown marks the higher score at that gate. Each win earns 100 points, plus one per full percent of HP left and ten per unused round out of five. Compare against a personal best the same way, or select your score in a solo run to review the gates you cleared. Watching a replay keeps your marks, score and relic cooldown intact.
 
 Clear more gates, then maximize remaining HP and rounds saved. The browser stores the current run, personal best and a collection of 12 champion and relic marks. Winning with all four relics on a champion unlocks its gilded appearance. Shared challenge links encode winning choices. The recipient’s game replays them to calculate the target score and show who leads after each gate. This is friendly competition, with no identity check, online rewards or wallet changes.

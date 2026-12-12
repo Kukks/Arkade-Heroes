@@ -33,10 +33,22 @@ try {
     const compare = page.getByRole("button", { name: "Compare runs", exact: true });
     const dialog = page.getByRole("dialog", { name: /^(Compare runs|Gate scores)$/ });
     const saved = () => page.evaluate(() => [localStorage, sessionStorage].map(s => Object.entries(s).sort()));
-    const fits = async () => assert.ok(await dialog.evaluate(async el => {
+    const plan = page.locator("details.chase-plan");
+    const summary = plan.locator("summary");
+    const example = plan.locator(".chase-example");
+    const fits = async (container = dialog) => assert.ok(await container.evaluate(async el => {
       await document.fonts.ready;
       return el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth;
     }));
+    const checkRound = async (round: number, hp: string, points: number) => {
+      const option = plan.locator(".chase-rounds").getByRole("button", { name: "Round " + round, exact: true });
+      await option.click();
+      assert.equal(await option.getAttribute("aria-pressed"), "true");
+      const text = await example.innerText();
+      assert.ok(text.includes(hp + " HP"), text);
+      assert.ok(text.includes(points + " pts"), text);
+      await fits(plan);
+    };
     const sealed = async (target: number) => {
       await dialog.getByText(`Rival · ${target} pts`, { exact: true }).waitFor();
       assert.doesNotMatch(await dialog.innerText(), /Grove Ranger|Rift Mage|Ember Guard|Sunblade|Aegis|Windstep|Nightglass/);
@@ -57,6 +69,16 @@ try {
     await sealed(156);
     await press("Close");
     await press("Grove Ranger");
+    await page.locator(".trial-items button").filter({ hasText: "Sunblade" }).click();
+    const draft = await saved();
+    assert.match(await summary.innerText(), /157 pts/);
+    await summary.click();
+    await checkRound(3, "26 / 68", 158);
+    await checkRound(5, "39 / 68", 157);
+    await page.locator(".trial-items button").filter({ hasText: "Windstep" }).click();
+    assert.match(await example.innerText(), /34 \/ 58 HP/);
+    await summary.click();
+    assert.deepEqual(await saved(), draft);
     await page.locator(".trial-items button").filter({ hasText: "Aegis" }).click();
     await press("Fight gate 1");
     await page.locator(".trial-retry").waitFor();
@@ -93,6 +115,7 @@ try {
     assert.deepEqual(await saved(), before);
     assert.equal(await page.locator(".trial-score strong").innerText(), "203 pts");
     await press("Next gate");
+    assert.match(await summary.innerText(), /137 pts/);
     assert.ok(await page.locator(".trial-items button").filter({ hasText: "Windstep" }).isDisabled());
     await page.locator(".trial-items button").filter({ hasText: "Aegis" }).click();
     await press("Fight gate 2");
@@ -107,6 +130,7 @@ try {
     await page.keyboard.press("Escape");
     await page.goto(challenge + "00");
     await page.getByText(/score couldn’t be replayed/).waitFor();
+    assert.equal(await plan.count(), 0);
     assert.equal(await compare.count(), 0);
     await press("Gate scores, 386 points");
     assert.equal(await dialog.getAttribute("aria-label"), "Gate scores");
@@ -134,6 +158,7 @@ try {
     await press("Beat your best");
     await goal.getByText("Personal best · 774 pts").waitFor();
     await goal.getByText("Gate 1 target · 203 pts").waitFor();
+    assert.match(await summary.innerText(), /204 pts/);
     await page.reload();
     await goal.getByText("Personal best · 774 pts").waitFor();
     await press("Grove Ranger");
@@ -172,7 +197,7 @@ try {
     await page.close();
   }
   assert.deepEqual(errors, []);
-  console.log("Trial comparisons, hidden picks, replays, partial challenges, rematches and sharing passed at 390 and 1280px");
+  console.log("Trial chase plans, comparisons, hidden picks, replays, partial challenges, rematches and sharing passed at 390 and 1280px");
 } finally {
   await browser.close();
   await server.close();

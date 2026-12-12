@@ -85,14 +85,34 @@ export function trialBattle(gate: Gate, pick: number, skins?: Uint8Array[]): Fig
   return { ...result, corners: [{ ...result.corners[0], genome: skins[heroOf(pick)]! }, result.corners[1]] };
 }
 
+const victory = 100;
+const timeBonus = (round: number) => (ROUNDS - round) * 10;
+
+function winScore(hp: number, maxHp: number, rounds: number) {
+  const health = Math.floor(100 * hp / maxHp);
+  const speed = timeBonus(rounds);
+  return { base: victory, health, speed, total: victory + health + speed, hp, maxHp, rounds };
+}
+
+// Only public split totals and the player's draft enter a plan. The fight rolls stay hidden.
+export function chasePlan(score: number, target: number, maxHp: number) {
+  const needed = target + 1 - score;
+  const examples = Array.from({ length: ROUNDS }, (_, index) => {
+    const round = index + 1;
+    const percent = needed - victory - timeBonus(round);
+    const hp = Math.min(maxHp, Math.max(1, Math.ceil(percent * maxHp / 100)));
+    const win = winScore(hp, maxHp, round);
+    return { ...win, margin: score + win.total - target };
+  });
+  return { needed, examples, anyWin: winScore(1, maxHp, ROUNDS).total >= needed };
+}
+
 export function scoreBreakdown(gate: Gate, pick: number) {
   const hero = gate.builds[pick]!.block;
   const { winner, state, rounds } = fight(gate.seed, hero, gate.opponent.block, ROUNDS);
   const hp = state[0].hp, maxHp = hero.hp;
-  const base = winner === 0 ? 100 : 0;
-  const health = winner === 0 ? Math.floor(100 * hp / maxHp) : 0;
-  const speed = winner === 0 ? (ROUNDS - rounds) * 10 : 0;
-  return { base, health, speed, total: base + health + speed, hp, maxHp, rounds };
+  return winner === 0 ? winScore(hp, maxHp, rounds)
+    : { base: 0, health: 0, speed: 0, total: 0, hp, maxHp, rounds };
 }
 
 export const points = (gate: Gate, pick: number) => scoreBreakdown(gate, pick).total;
