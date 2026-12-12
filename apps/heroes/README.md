@@ -181,6 +181,12 @@ In the world layer, `orderDuel`, `acceptDuel`, `orderDeathMatch` and `acceptDeat
 
 The page lets a player declare an item, and predicts what the modules apply. The post form of either arena tab and the accept sheet each offer No item, the default, then each kind the hero's own coin holds, with its effect from `GEAR`; a hero that holds none is told to stash one from its bag, and a world without gear offers no choice. The sign sheet names the declared item and says it counts only while the hero still holds one when the fight is revealed, and a kind the hero no longer holds is refused before anything is signed (`ITEM_GONE`). Each board row names its order's declared item and rates the challenger with it while held, and the accept sheet's chance fights the challenger's held item against the acceptor's choice, changing with it. The duel and death match panels show each side's item, held or no longer held (`declaredOf`, `itemLine`). `decided` names the loser from `wielded`, `inBand` and `revealed` before the reveal, and from the records the modules wrote after it, so auto-concede signs only for a hero that loses with the items applied. `liveOf`, `settledOf` and the death panel's `deathLive` take the world and rate the acceptor equipped against the challenger's band; the board's practice fights give a challenger its held item (`acceptorChance`); `itemsOf` reads each side's item and `replayOf` puts it in the fight link. `itemIn` in `src/world/graves.ts` reads the item a stage record's equipped block holds, so a zero-stake duel's winner is replayed with the items the module applied, and the History and Grave replay links carry them. A fight link's hero side is `genome.level`, or `genome.level.item` with an item from 1 to 4, and the replay equips that corner and names the item's effect in its title.
 
+### World map
+
+Open **Play** and pick a destination to travel directly. Choose **Scout map** to send Pip around the six landmarks first. Each stop explains what you can earn, spend or lose. **How it works** opens the matching Field Guide chapter over the map. **Quick travel** restores the direct links.
+
+Summon shows the total including the sats kept in the hero. Pip only shows a shortfall when the balance is known and fresh. An existing egg or payment takes priority over a new quote. Visiting a destination opens its page without starting a fight or paying.
+
 ### Field guide
 
 Open **Guide** beside Pip during play to read the chapter for your current activity. You can step through the story, inspect a transaction, browse script functions and jump to their scenes. **Back to game** closes the guide with your choices intact. The activity stays open underneath, so deadlines still run. Copying a guide link includes only the guide chapter, step, view and script selection.
@@ -365,6 +371,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:race` | Rematch targets, hidden builds, gate scores, both replays, current and best challenge links, partial runs and invalid links. | Google Chrome |
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:pocket-guide` | In-game guide, chapter and script navigation, keyboard focus and keeping hunt and duel choices. | Google Chrome |
+| `test:web:world-map` | Map scouting, direct travel, destination guides, prices and pending summons on touch and desktop. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:body-odds` | Form book goals, ranked pair previews, kinship, low purses, missing bodies and rare outcomes with fixture heroes. | Google Chrome |
 | `test:web:showcase` | Share a local snapshot, browse as a guest, try the cover costume and compare with another roster. | Google Chrome |

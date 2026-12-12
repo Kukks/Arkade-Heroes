@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { guideTopic } from "../guide/topic.ts";
 import { chime, Icon } from "./GameHud.tsx";
@@ -45,7 +45,7 @@ function Pocket({ start, dismiss }: { start: string; dismiss: () => void }) {
   </dialog>, document.body);
 }
 
-export function GuideTrigger({ path, query }: Page) {
+export function GuideTrigger({ path, query, children }: Page & { children?: ReactNode }) {
   const [start, open] = useState("");
   const topic = guideTopic(path, query);
   return <>
@@ -55,7 +55,7 @@ export function GuideTrigger({ path, query }: Page) {
       e.currentTarget.focus({ preventScroll: true });
       chime("pick");
       open(topic);
-    }}><Pip />Guide</a>
+    }}>{children ?? <><Pip />Guide</>}</a>
     {start && <Pocket start={start} dismiss={() => open("")} />}
   </>;
 }
