@@ -10,6 +10,7 @@ export interface Corner {
   readonly title: string;
   readonly genome: Uint8Array;
   readonly level: number;
+  readonly item?: number;
   readonly block: FighterBlock;
   readonly wild?: { readonly element: number; readonly depth: number; readonly roll: number };
 }
@@ -61,6 +62,7 @@ const itemText = (k: number) => {
 
 function corners({ seed, a, b }: FightLink): [Corner, Corner] {
   const hero = (name: string, s: HeroSide): Corner => ({
+    ...(s.item && { item: s.item }),
     name, title: `Hero, level ${s.level}${s.item ? itemText(s.item) : ""}`, genome: s.genome, level: s.level, block: equip(block(s.genome, s.level), s.item ?? 0),
   });
   if ("genome" in b) return [hero("Hero A", a), hero("Hero B", b)];

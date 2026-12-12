@@ -17,6 +17,7 @@
     "test:web": "tsx test/web/walkthrough.ts",
     "test:web:spend": "tsx test/web/spend.ts",
     "test:web:trials": "tsx test/web/trials.ts",
+    "test:web:spar": "tsx test/web/spar.ts",
     "test:web:mantle": "tsx test/web/mantle.ts",
     "test:web:hunt-trail": "tsx test/web/hunt-trail.ts",
     "test:web:guide": "tsx test/web/guide.ts",

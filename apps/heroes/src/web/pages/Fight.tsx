@@ -11,10 +11,11 @@ import { Creature } from "../render/Creature.tsx";
 import { GameContext } from "../state.ts";
 import { serialLabel, tierName } from "../ui/HeroCard.tsx";
 import { chime } from "../ui/GameHud.tsx";
+import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { ZONE_LIGHT } from "../ui/WildsControls.tsx";
 import { genomeOf } from "../hero-genome.ts";
-import { isDuel, readRemix, remixHref } from "../remix.ts";
+import { isDuel, KITS, readRemix, remixHref } from "../remix.ts";
 import { FightRemix } from "./FightRemix.tsx";
 import "./Fight.css";
 
@@ -312,6 +313,7 @@ function CornerView({ c, side, hp, now, serial }: { c: Corner; side: Side; hp: n
     <div className={`corner ${sideClass(side)}`} data-low={hp * 4 <= c.block.hp}>
       <p className="corner-tags">
         <span className="side-tag">{c.wild ? `Depth ${c.wild.depth}` : `Side ${SIDES[side]}`} · Lv {c.level}</span>
+        {c.item ? <span className="corner-item" title={c.title}><GearGlyph kind={c.item} />{KITS[c.item - 1]}</span> : null}
         {serial !== undefined && <span className="chip mine">Your hero {serialLabel(serial)}</span>}
       </p>
       <h2 title={c.title}>{c.wild ? c.name : c.name === `Hero ${SIDES[side]}` ? `${ELEMENTS[c.block.elem]} hero` : c.name}</h2>

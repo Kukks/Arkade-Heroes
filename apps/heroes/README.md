@@ -203,6 +203,10 @@ Run `pnpm --filter @heroes/app test:web:mantle` with Chrome installed to exercis
 
 ### Practice and fight review
 
+In **Compare heroes**, pick a rival, then try **Both at level 10** to see how the two builds match up at equal levels. Choose **Try gear** beneath either fighter to borrow an item for practice. Each option shows the stat gain and the change in wins compared with leaving that slot empty. All five options use the same 256 fights and keep the rival’s gear fixed.
+
+**Share matchup** carries both hero records, the level setting and both gear choices. At current levels, the comparison follows the heroes as they grow. **Spar for free** rolls a fresh fight. **Share replay** preserves that fight’s rolls, levels and items so a friend can watch without a wallet. Borrowed gear never enters the bag or a paid match.
+
 After an arena replay, choose **Free rematch at level 10** to play either side with one borrowed item. The original fighters keep their positions and rolls for up to four rounds. Win to share a challenge. The recipient’s browser checks the chosen side and item, replays the fight and calculates the score. Practice leaves XP, inventory and stakes untouched.
 
 Before a rematch or a Sky Trials fight, **Scout** compares move order, damage, critical hits and initiative with and without gear. The odds cover all possible initiative rolls. Retrying the same matchup keeps its rolls.
@@ -276,6 +280,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web` | The two-player browser walkthrough. | a regtest operator, `docker`, Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE` |
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
+| `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |
 | `test:web:act` | Runs the named acts in `test/web/acts` or all acts with no names. | as `test:web`, `HEROES_E2E_LN_STACK` for `ln` and `wallet`, `HEROES_E2E_EXECUTOR` for `renewal` and `keep`, and `HEROES_E2E_EXECUTOR_ADMIN` to register the keep template |
 
@@ -301,8 +306,8 @@ The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `p
 | `VITE_SOLVER`, `VITE_SOLVER_CARD` | the page | A swap solver's URL and its signed card as JSON. Set both to pin the solver. Public worlds without a pin use registry discovery. Regtest shows Lightning only with a pin. |
 | `VITE_WORLD` | the page | The SHA-256, in hex, of the exact bytes of `/world.json`; with it the page opens only that world (see [The page](#the-page)). |
 | `VITE_EXECUTOR` | the page | An executor's public base URL for automatic wallet and hero renewal while the page is closed. |
-| `HEROES_E2E_STACK` | `test:e2e`, `test:e2e:ln`, every `test:web*` script except `test:web:trials` | Path to the [stack file](#the-stack-file) of a regtest operator. |
-| `HEROES_E2E_EVIDENCE` | the same | Directory for the logs, screenshots and worlds a run creates. The `test:web*` scripts except `test:web:trials` require it; the end-to-end suite falls back to `heroes-e2e` in the system's temporary directory. |
+| `HEROES_E2E_STACK` | `test:e2e`, `test:e2e:ln`, `test:web`, `test:web:spend`, `test:web:replay`, `test:web:act` | Path to the [stack file](#the-stack-file) of a regtest operator. |
+| `HEROES_E2E_EVIDENCE` | the same | Directory for the logs, screenshots and worlds a run creates. The listed browser scripts require it. The end-to-end suite falls back to `heroes-e2e` in the system's temporary directory. |
 | `HEROES_E2E_LN_STACK` | `test:e2e:ln`, the `ln` and `wallet` acts | Path to the [Lightning stack file](#the-lightning-stack-file). |
 | `HEROES_E2E_EXECUTOR` | `executor.e2e.ts`, both keep executor tests, the `renewal` and `keep` acts | The public base URL of an executor on the stack's operator. Without it `executor.e2e.ts` skips its tests. The other listed checks require it. |
 | `HEROES_E2E_EXECUTOR_ADMIN` | both keep executor tests and the `keep` act | The executor admin base URL for `POST /v1/artifact` and `POST /v1/template`, for example `http://127.0.0.1:44191` on the local stack or `http://localhost:7281` in CI. |

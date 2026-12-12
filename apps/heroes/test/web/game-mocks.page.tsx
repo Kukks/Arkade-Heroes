@@ -252,7 +252,8 @@ function MockCanvas() {
     : path === "/market" ? <MockMarket route={route} />
     : path === "/wallet" ? <MockWallet />
     : path === "/fight" ? <Fight route={route} />
-    : comparison ? <CompareHeroesView world={fixture.world} serial={BigInt(comparison[1]!)} opponent={opponent} even={params.get("level") === "10"} heroes={snap.heroes} readHero={readComparison} />
+    : comparison ? <CompareHeroesView world={fixture.world} serial={BigInt(comparison[1]!)} opponent={opponent}
+      even={params.get("level") === "10"} gear={params.getAll("gear").join(",")} heroes={snap.heroes} readHero={readComparison} />
     : member ? <FamilyTreeView serial={familySerial} readMember={readFamily} origin={origin}
       knownOffspring={family.filter((child) => child.dam === familySerial || child.sire === familySerial)}
       returnHref={`#/hero/${origin}?panel=record`}

@@ -41,6 +41,8 @@
 .corner.side-b { text-align: right; }
 .corner-tags { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem .4rem; margin: 0; color: var(--corner); }
 .corner.side-b .corner-tags, .corner.side-b .marks { justify-content: flex-end; }
+.corner-item { display: inline-flex; gap: .16rem; align-items: center; color: var(--text); font: 700 .72rem/1 var(--font-body); }
+.corner-item .gear-glyph { width: 1.3rem; }
 .side-tag { font: 700 clamp(.65rem, 1.5cqw, .8rem)/1.4 var(--font-hud); text-transform: uppercase; }
 .corner .chip.mine { color: var(--text); padding: .08rem .3rem; font-size: .61rem; }
 .corner h2 { font: 700 clamp(.87rem, 2.7cqw, 1.45rem)/1.15 var(--font-body); margin: 0; overflow-wrap: anywhere; }

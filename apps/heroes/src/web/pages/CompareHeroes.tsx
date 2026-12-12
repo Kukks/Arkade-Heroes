@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
-import { block, fight, levelOf } from "../../engine/fight.ts";
+import { levelOf } from "../../engine/fight.ts";
 import { ELEMENTS, elementOf, gen0Genome } from "../../engine/genome.ts";
 import { rarity } from "../../engine/traits.ts";
 import { fateOf, type Fate } from "../../world/graves.ts";
@@ -7,7 +7,7 @@ import { publicHeroBySerial } from "../../world/heroes.ts";
 import { BASE } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
 import type { World } from "../../world/world.ts";
-import { fightPath, PRACTICE_ROUNDS, type FightLink, type HeroSide } from "../fight-link.ts";
+import { fightPath, PRACTICE_ROUNDS, type FightLink } from "../fight-link.ts";
 import { isEgg } from "../game.ts";
 import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
@@ -19,7 +19,8 @@ import { ShareButton } from "../ui/ShareButton.tsx";
 import { chime, Sparks } from "../ui/GameHud.tsx";
 import { Mastery } from "../ui/Mastery.tsx";
 import { BattlePlayer } from "./Fight.tsx";
-import { winChance } from "../odds.ts";
+import { matchupPath, sparKit, sparSide, sparStats, sparWins, SPAR_SAMPLE } from "./spar.ts";
+import { SparGear } from "./SparGear.tsx";
 import "./CompareHeroes.css";
 import "./ArenaStage.css";
 
@@ -68,12 +69,10 @@ function fighterOf(reading: Reading | undefined) {
   return hero && !isEgg(hero) ? hero : undefined;
 }
 
-const sideOf = (hero: Hero, level = levelOf(hero.state.xp as bigint)): HeroSide => ({ genome: hero.sheet.genome as Uint8Array, level });
-const statsOf = (hero: Hero, level = levelOf(hero.state.xp as bigint)) => block(hero.sheet.genome as Uint8Array, level);
-
-function HeroPortrait({ serial, reading, side, onRetry }: {
+function HeroPortrait({ serial, reading, side, onRetry, level }: {
   serial: bigint | undefined;
   reading: Reading | undefined;
+  level: number | undefined;
   side: "first" | "second";
   onRetry: () => void;
 }) {
@@ -93,7 +92,7 @@ function HeroPortrait({ serial, reading, side, onRetry }: {
           <>
             <p>
               {tier && <span className="compare-tier" style={{ color: `var(--r-${tier.toLowerCase()})` }}>{tier}</span>}
-              {genome && <> {ELEMENTS[elementOf(genome)]} · Lv {levelOf(hero.state.xp as bigint)}</>}
+              {genome && <> {ELEMENTS[elementOf(genome)]} · Lv {level ?? levelOf(hero.state.xp as bigint)}</>}
               {status && <>{genome && " · "}{status}</>}
             </p>
             {!genome && <p>Awaiting hatch</p>}
@@ -121,10 +120,11 @@ function StatCell({ value, other, side }: { value?: number | undefined; other?: 
   );
 }
 
-export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, readHero, world, even = false }: {
+export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, readHero, world, even = false, gear }: {
   serial: bigint;
   opponent?: bigint | undefined;
   even?: boolean | undefined;
+  gear?: string | undefined;
   heroes?: readonly Hero[] | undefined;
   readHero: ReadHero;
   world?: World;
@@ -139,28 +139,27 @@ export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, rea
   const firstReading = firstOwned ? { record: { hero: firstOwned } } : firstRemote;
   const secondReading = secondOwned ? { record: { hero: secondOwned } } : secondRemote;
   const firstHero = fighterOf(firstReading), secondHero = fighterOf(secondReading);
-  const practiceLevel = even && secondHero ? 10 : undefined;
-  const firstStats = firstHero && statsOf(firstHero, practiceLevel), secondStats = secondHero && statsOf(secondHero, practiceLevel);
-  const matchup = (id: bigint, equal: boolean) => `/compare/${serial}?with=${id}${equal ? "&level=10" : ""}`;
-  const rivalWins = useMemo(() => {
-    if (!firstHero || !secondHero) return;
-    const a = sideOf(firstHero, practiceLevel), b = sideOf(secondHero, practiceLevel);
-    const left = block(a.genome, a.level), right = block(b.genome, b.level);
-    return Math.round(256 * winChance(seed => fight(seed, left, right, PRACTICE_ROUNDS).winner === 1));
-  }, [firstHero, secondHero, practiceLevel]);
+  const practiceLevel = even && firstHero && secondHero ? 10 : undefined;
+  const kit = sparKit(firstHero && secondHero ? gear : undefined);
+  const [left, right] = kit;
+  const a = useMemo(() => firstHero && sparSide(firstHero, practiceLevel, left), [firstHero, practiceLevel, left]);
+  const b = useMemo(() => secondHero && sparSide(secondHero, practiceLevel, right), [secondHero, practiceLevel, right]);
+  const firstStats = a && sparStats(a), secondStats = b && sparStats(b);
+  const statsTitle = left || right ? "Practice combat stats" : "Base combat stats";
+  const path = second ? matchupPath(serial, second, even, kit) : `/compare/${serial}`;
+  const wins = useMemo(() => a && b && sparWins(a, b), [a, b]);
   const choices = heroes.filter((hero) => hero.serial !== serial && !isEgg(hero));
-  const [spar, setSpar] = useState<{ first: bigint; second: bigint | undefined; even: boolean; match: FightLink }>();
-  const match = spar && spar.first === serial && spar.second === second && spar.even === even ? spar.match : undefined;
+  const [spar, setSpar] = useState<{ path: string; match: FightLink }>();
+  const match = spar?.path === path ? spar.match : undefined;
   const owned = firstOwned ?? secondOwned;
   const [input, setInput] = useState("");
   const [issue, setIssue] = useState<string>();
 
   function practice() {
-    if (!firstHero || (second && !secondHero)) return;
+    if (!a || (second && !b)) return;
     chime("fight");
-    const a = sideOf(firstHero, practiceLevel);
-    const b = secondHero ? sideOf(secondHero, practiceLevel) : { genome: gen0Genome(crypto.getRandomValues(new Uint8Array(32))), level: a.level };
-    setSpar({ first: serial, second, even, match: { a, b, seed: crypto.getRandomValues(new Uint8Array(32)), rounds: PRACTICE_ROUNDS } });
+    const rival = b ?? { genome: gen0Genome(crypto.getRandomValues(new Uint8Array(32))), level: a.level };
+    setSpar({ path, match: { a, b: rival, seed: crypto.getRandomValues(new Uint8Array(32)), rounds: PRACTICE_ROUNDS } });
   }
 
   function choose(candidate: bigint) {
@@ -168,7 +167,7 @@ export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, rea
     setInput("");
     setIssue(undefined);
     setSpar(undefined);
-    go(matchup(candidate, even));
+    go(matchupPath(serial, candidate, even, [left, candidate === second ? right : 0]));
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -212,7 +211,7 @@ export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, rea
     <div className="hero-compare">
       <header className="compare-head">
         <a className="hero-back compare-back" href={recordPath(serial)}>‹ Hero record</a>
-        {firstHero && <ShareButton href={secondHero ? `#${matchup(secondHero.serial, even)}` : `#/compare/${serial}`}
+        {firstHero && <ShareButton href={secondHero ? `#${path}` : `#/compare/${serial}`}
           title="Arkade Heroes · Free spar" label={secondHero ? "Share matchup" : "Invite to spar"}
           text={secondHero ? `${serialLabel(serial)} vs ${serialLabel(secondHero.serial)}. Who wins?` : `Find a rival for hero ${serialLabel(serial)}.`} />}
       </header>
@@ -222,22 +221,24 @@ export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, rea
         <BattlePlayer link={match} spectator autoPlay />
       </div> : <div className="arena-stage">
         <Sparks />
-        <HeroPortrait serial={serial} reading={firstReading} side="first" onRetry={() => retryFirst((n) => n + 1)} />
+        <HeroPortrait serial={serial} reading={firstReading} level={practiceLevel} side="first" onRetry={() => retryFirst((n) => n + 1)} />
         <strong className="arena-versus" aria-hidden="true">VS</strong>
-        <HeroPortrait key={second?.toString()} serial={second} reading={secondReading} side="second" onRetry={() => retrySecond((n) => n + 1)} />
+        <HeroPortrait key={second?.toString()} serial={second} reading={secondReading} level={practiceLevel} side="second" onRetry={() => retrySecond((n) => n + 1)} />
       </div>}
       {firstHero && (!second || secondHero) && (
         <section className="spar-controls" aria-label="Practice matchup">
-          {rivalWins !== undefined && secondHero ? <>
+          {wins !== undefined && a && b && secondHero ? <>
+            {!match && <SparGear key={String(second)} fighters={[a, b]} labels={[serialLabel(serial), serialLabel(secondHero.serial)]}
+              names={world?.manifest.gear?.kinds.map(k => k.name)} onPick={next => go(matchupPath(serial, secondHero.serial, even, next))} />}
             <div className="spar-levels" role="group" aria-label="Practice levels">
-              <button type="button" className="btn sm" aria-pressed={!even} onClick={() => {setSpar(undefined); go(matchup(secondHero.serial, false));}}>Current levels</button>
-              <button type="button" className="btn sm" aria-pressed={even} onClick={() => {setSpar(undefined); go(matchup(secondHero.serial, true));}}>Both at level 10</button>
+              <button type="button" className="btn sm" aria-pressed={!even} onClick={() => {setSpar(undefined); go(matchupPath(serial, secondHero.serial, false, kit));}}>Current levels</button>
+              <button type="button" className="btn sm" aria-pressed={even} onClick={() => {setSpar(undefined); go(matchupPath(serial, secondHero.serial, true, kit));}}>Both at level 10</button>
             </div>
-            <div className="spar-forecast">
-              <b>{serialLabel(serial)} · {256 - rivalWins}</b><small>Practice wins</small><b>{rivalWins} · {serialLabel(secondHero.serial)}</b>
+            <div className="spar-forecast" aria-live="polite" aria-atomic="true">
+              <b>{serialLabel(serial)} · {wins}</b><small>Practice wins</small><b>{SPAR_SAMPLE - wins} · {serialLabel(secondHero.serial)}</b>
             </div>
-            <div className="spar-meter" aria-hidden="true"><i style={{ width: `${100 - rivalWins / 256 * 100}%` }} /></div>
-            <p>256 practice fights · Up to {PRACTICE_ROUNDS} rounds · No gear, energy or stakes</p>
+            <div className="spar-meter" aria-hidden="true"><i style={{ width: `${wins / SPAR_SAMPLE * 100}%` }} /></div>
+            <p>{SPAR_SAMPLE} fights · Up to {PRACTICE_ROUNDS} rounds · No energy or stakes</p>
           </> : <p>A guest fighter matches this hero’s level. Free practice, no wallet needed.</p>}
           <div className="btn-row">
             <button type="button" className="btn primary" onClick={practice}>
@@ -259,8 +260,8 @@ export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, rea
         </div>
       )}
       {(firstStats || secondStats) && (
-        <table className="compare-stats" aria-label="Base combat stats">
-          <caption>Base combat stats <small>{practiceLevel ? "Both heroes at practice level 10" : "At each hero’s current level"}</small></caption>
+        <table className="compare-stats" aria-label={statsTitle}>
+          <caption>{statsTitle} <small>{practiceLevel ? "Both heroes at practice level 10" : "At each hero’s current level"}</small></caption>
           <thead>
             <tr>
               <th scope="col" data-side="first">Hero {serialLabel(serial)}</th>
@@ -294,11 +295,12 @@ export function CompareHeroesView({ serial, opponent, heroes = EMPTY_ROSTER, rea
   );
 }
 
-export function CompareHeroes({ world, serial, opponent, heroes, even }: {
+export function CompareHeroes({ world, serial, opponent, heroes, even, gear }: {
   world: World;
   serial: bigint;
   opponent?: bigint | undefined;
   even?: boolean | undefined;
+  gear?: string | undefined;
   heroes?: readonly Hero[] | undefined;
 }) {
   const readHero = useCallback<ReadHero>(async (id) => {
@@ -309,5 +311,5 @@ export function CompareHeroes({ world, serial, opponent, heroes, even }: {
     if (fate) return { hero: fate.last, fate: fate.kind };
     return undefined;
   }, [world]);
-  return <CompareHeroesView world={world} serial={serial} opponent={opponent} even={even} heroes={heroes} readHero={readHero} />;
+  return <CompareHeroesView world={world} serial={serial} opponent={opponent} even={even} gear={gear} heroes={heroes} readHero={readHero} />;
 }

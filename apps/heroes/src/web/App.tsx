@@ -187,7 +187,8 @@ export function App() {
   else {
     const { Arena, ArenaDeath, Breed, CompareHeroes, FamilyTree, PublicFamilyTree, Forge, FormBook, Grave,
       Graveyard, HeroPage, Hunt, Market, Play, PublicHero, Roster, Offers, Summon, WalletPage } = boot_.online;
-    if (compare) page = <CompareHeroes key={compare[1]} world={boot_.world} serial={BigInt(compare[1]!)} opponent={opponent} even={query.get("level") === "10"} heroes={comparisonHeroes} />;
+    if (compare) page = <CompareHeroes key={compare[1]} world={boot_.world} serial={BigInt(compare[1]!)} opponent={opponent}
+      even={query.get("level") === "10"} gear={query.getAll("gear").join(",")} heroes={comparisonHeroes} />;
     else if (browsing && hero) page = <PublicHero key={hero[1]} world={boot_.world} serial={BigInt(hero[1]!)} />;
     else if (browsing && family) page = <PublicFamilyTree world={boot_.world} serial={familySerial} origin={origin} />;
     else if (!opened) page = <p className="status-line"><span className="dot wait" />Checking the world…</p>;

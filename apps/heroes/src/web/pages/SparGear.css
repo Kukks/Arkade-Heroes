@@ -1,0 +1,66 @@
+.spar-gear { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin: -.35rem 0 .85rem; }
+.spar-gear > button, .spar-options > button {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  min-height: 3.65rem; padding: .35rem clamp(.35rem, 2vw, .9rem); gap: clamp(.35rem, 1.5vw, .75rem);
+  font: .93rem/1.2 var(--font-body); text-align: left; color: var(--text); overflow-wrap: anywhere;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--compare-side) 14%, #101a31), #101a31 75%);
+  border: 1px solid #435776; border-radius: var(--radius-sm); box-shadow: inset 0 -3px #030c2166;
+  cursor: pointer;
+}
+.spar-gear > button:hover, .spar-options > button:hover, .spar-options [aria-pressed=true] {
+  border-color: var(--compare-side); background-color: #152647; box-shadow: inset 0 0 12px #80abff33;
+}
+.spar-gear > button > span:last-child { color: var(--compare-side); font-size: 1.5rem; }
+.spar-gear > button b { color: var(--compare-side); }
+.spar-gear small { display: block; font-size: .79rem; color: #d3ddf2; margin-top: .13rem; }
+.spar-gear .gear-glyph, .spar-empty { width: clamp(2.15rem, 7vw, 2.85rem); }
+.spar-sample { display: grid; width: clamp(2.15rem, 7vw, 2.85rem); aspect-ratio: 1; }
+.spar-sample .gear-glyph { width: 76%; grid-area: 1/1; }
+.spar-sample .gear-glyph:last-child { align-self: end; justify-self: end; }
+.spar-empty {
+  display: grid; place-items: center; aspect-ratio: 1; background: #070e24a6; color: var(--compare-side);
+  border: 1px dashed currentColor; border-radius: 4px; font: bold 1.35rem/1 var(--font-hud);
+}
+body:has(.spar-rack[open]) { overflow: hidden; }
+dialog.spar-rack {
+  width: min(94vw, 28rem); max-width: none; max-height: 94dvh; padding: 0; overscroll-behavior: contain;
+  color: var(--text); background: #101932; border: 2px solid var(--compare-side); border-radius: 6px;
+  box-shadow: 0 0 0 4px #071124, 0 1rem 5rem #0009;
+}
+.spar-rack::backdrop { background: #03091cce; }
+.spar-rack header {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: .55rem;
+  background: linear-gradient(90deg, #0d162941, #08132ce6 39%, #08132cbf), url("../art/forge.webp") center 48% / cover;
+  padding: .65rem .6rem .65rem 0; border-bottom: 1px solid #546584;
+}
+.spar-rack header .creature { width: 30%; flex: none; margin-block: -.65rem; filter: drop-shadow(0 3px 1px #201537); }
+.spar-rack header div { overflow-wrap: anywhere; }
+.spar-rack h2 { font: 2.1rem/1 var(--font-display); color: var(--gold); margin: 0 0 .25rem; }
+.spar-rack header strong { color: var(--compare-side); }
+.spar-rack header .btn { margin-left: auto; align-self: start; min-height: 2.75rem; }
+.spar-options { display: grid; gap: .45rem; padding: .85rem; }
+.spar-options h3 { margin: 0 0 .2rem; font-size: 1rem; text-align: center; }
+.spar-options > button { position: relative; overflow: hidden; padding-block: .6rem; }
+.spar-options > button::after {
+  content: ""; position: absolute; bottom: 0; left: 0; height: 3px; width: var(--victories);
+  background: var(--compare-side); transform-origin: left;
+}
+.spar-options [aria-pressed=true] > span:nth-child(2) b::before { content: "✓ "; color: var(--compare-side); }
+.spar-outcome { text-align: right; }
+.spar-outcome b { font: bold 1.05rem/1 var(--font-hud); }
+.spar-outcome [data-swing="1"] { color: var(--compare-first); }
+.spar-outcome [data-swing="-1"] { color: var(--compare-second); }
+.spar-options p { margin: .25rem 0 0; line-height: 1.4; }
+@media (max-width: 430px) {
+  .spar-gear > button { font-size: .84rem; }
+  .spar-gear > button small { font-size: .73rem; }
+  .spar-options { padding: .65rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spar-gear > button .gear-glyph { animation: spar-slot .42s cubic-bezier(.15,.83,.5,1.3); }
+  .spar-rack[open] { animation: spar-arrive .22s ease-out; }
+  .spar-options > button::after { animation: spar-count .38s calc(var(--order) * 55ms) ease-out backwards; }
+}
+@keyframes spar-slot { from { opacity: 0; transform: translateY(-30%) scale(1.6) rotate(-25deg); } }
+@keyframes spar-arrive { from { transform: translateY(3%) scale(.96); opacity: .35; } }
+@keyframes spar-count { from { transform: scaleX(0); } }
