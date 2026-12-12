@@ -187,6 +187,8 @@ Choose **How it works** on the title screen or open `#/guide`. Pick a champion a
 
 **Browse scripts** loads the Arkade Script files bundled with this build. A live session may use an earlier module version. Copy the current link to share a chapter, step or function. For example, `#/guide?chapter=summon&step=2&view=tx&script=mint_lane.summon` opens `MintLane.summon` and links back to the egg transaction. Run `pnpm --filter @heroes/app test:web:guide` with Chrome installed to check both screen sizes.
 
+Select **See in game** in the script library to preview the scenes that cite that file or function. The scene counter opens a list. A function with no direct citation shows a notice and the file’s other scenes. Switch between **Story** and **Transactions** to follow the same action. **Copy scene** shares a link to that step and view. **Open chapter** continues there, while **Back to code** keeps your place in the source. These links follow the guide’s examples and don’t attempt to trace every call in a script.
+
 ### Sky Trials
 
 Open `#/trials` to play a five-gate daily challenge without a wallet or operator. The date in UTC determines opponents and combat rolls. Pick one of three champions and a relic before each fight. Every relic gives up one stat to improve another and rests for one gate after a win. A loss lets you change your choices. The [course generator](src/web/trials.ts) checks that every gate has winning combinations with at least two different relics.
@@ -295,6 +297,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
 | `test:web:race` | Rival targets, hidden builds, gate scores, both replays, partial runs and invalid links. | Google Chrome |
+| `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
 | `test:web:forge-goal` | Recipe tracking, trophy projections, depth changes and switching heroes on the local fixture. | Google Chrome |

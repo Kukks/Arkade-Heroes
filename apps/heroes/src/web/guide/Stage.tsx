@@ -56,8 +56,15 @@ export function Transfer({ step }: { step: Step }) {
   </div>;
 }
 
-export function Stage({ id, step, hero, choose }: { id: string; step: Step; hero: number; choose: (i: number) => void }) {
-  const tour = id === "start" && step.scene === "map";
+export function Explanation({ step }: { step: Step }) {
+  return <>
+    <p><b>Approval</b> {step.auth}</p>
+    <p><b>Execution</b> {step.detail}</p>
+  </>;
+}
+
+export function Stage({ id, step, hero, choose }: { id: string; step: Step; hero: number; choose?: (i: number) => void }) {
+  const tour = id === "start" && step.scene === "map" && choose;
   const scene = step.scene;
   const duel = scene === "duo" || scene === "fight" || scene === "fallen";
   const artwork = id === "hunt" || id === "breed" ? "wilds" : id === "forge" || id === "items" ? "forge"
@@ -67,7 +74,7 @@ export function Stage({ id, step, hero, choose }: { id: string; step: Step; hero
   return <div className="guide-theatre" data-land={artwork} data-scene={scene}>
     <Sparks />
     {tour ? <div className="guide-party" role="group" aria-label="Choose a guide companion">
-      {CHAMPIONS.map((c, i) => <button key={i} type="button" aria-pressed={i === hero} onClick={() => choose(i)}>
+      {CHAMPIONS.map((c, i) => <button key={i} type="button" aria-pressed={i === hero} onClick={() => tour(i)}>
         <Creature genome={c.genome} transparent /><b>{c.name}</b>
       </button>)}
     </div> : <div className="guide-cast" aria-hidden="true">

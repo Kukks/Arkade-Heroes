@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { chime, Icon } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { chapters, guidePath, guideRoute } from "./journeys.ts";
-import { JourneyGlyph, Pip, Stage, Transfer } from "./Stage.tsx";
+import { Explanation, JourneyGlyph, Pip, Stage, Transfer } from "./Stage.tsx";
 import { ScriptBook } from "./ScriptBook.tsx";
 import { scripts } from "./sources.ts";
 import "./Guide.css";
@@ -71,7 +71,8 @@ export default function Guide({ query }: { query: URLSearchParams }) {
     </header>
     {book ? <>
       <p className="guide-sources">Arkade Script source from this game build. A live session may use an earlier module version.</p>
-      <ScriptBook target={script} navigate={target => { location.hash = source(target); }} />
+      <ScriptBook target={script} navigate={target => { location.hash = source(target); }}
+        context={{ chapterId: chapter.id, at, hero, paused, pause: () => setPaused(!paused) }} />
       <a className="guide-return" href={pageHref(at)}>‹ Back to {chapter.name} · {step.title}</a>
     </> : <>
       <div className="guide-layout">
@@ -103,8 +104,7 @@ export default function Guide({ query }: { query: URLSearchParams }) {
               </div>
             </div>
             {technical && <section className="guide-proof" key={at}>
-              <p><b>Approval</b> {step.auth}</p>
-              <p><b>Execution</b> {step.detail}</p>
+              <Explanation step={step} />
               {!!step.scripts.length && <nav aria-label="Read the source for this step">
                 {step.scripts.map(target => <a key={target} href={source(target)}>
                   {scripts.find(s => s.id === target.split(".")[0])?.name}.{target.split(".")[1]} <span aria-hidden="true">↗</span>

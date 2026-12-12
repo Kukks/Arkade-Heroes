@@ -24,6 +24,7 @@
     "test:web:hunt-trail": "tsx test/web/hunt-trail.ts",
     "test:web:forge-goal": "tsx test/web/forge-goal.ts",
     "test:web:guide": "tsx test/web/guide.ts",
+    "test:web:scenes": "tsx test/web/scenes.ts",
     "test:web:replay": "tsx test/web/replay.ts",
     "test:web:act": "tsx test/web/acts/run.ts",
     "genesis": "tsx tools/genesis.ts",

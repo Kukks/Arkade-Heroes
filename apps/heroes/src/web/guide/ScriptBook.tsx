@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { chime, Icon } from "../ui/GameHud.tsx";
 import { functionsOf, importsOf, scripts } from "./sources.ts";
+import { scenesFor } from "./scenes.ts";
+import { ScriptScenes, type SceneContext } from "./ScriptScenes.tsx";
+import { Pip } from "./Stage.tsx";
 import "./ScriptBook.css";
 
 type Script = typeof scripts[number];
@@ -112,11 +115,16 @@ function Reader({ script, name, navigate }: { script: Script; name: string; navi
   </>;
 }
 
-export function ScriptBook({ target, navigate }: { target: string; navigate: Navigate }) {
+export function ScriptBook({ target, navigate, context }: { target: string; navigate: Navigate; context: SceneContext }) {
   const [id, name = ""] = target.split(".");
   const found = scripts.find(s => s.id === id);
   const script = found ?? scripts[0]!;
   const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const { chapterId, at } = context;
+  const matches = useMemo(() => scenesFor(script.id, found ? name : "", chapterId, at), [script, found, name, chapterId, at]);
+  const count = matches.scenes.length;
+  useLayoutEffect(() => { setPreview(false); }, [target]);
   const shelf = useId();
   const opener = useRef<HTMLButtonElement>(null);
   const choose = (next: string) => {
@@ -127,7 +135,7 @@ export function ScriptBook({ target, navigate }: { target: string; navigate: Nav
     }
     navigate(next);
   };
-  return <section className="script-book" aria-label="Arkade Script library">
+  return <><section className="script-book" aria-label="Arkade Script library">
     <div className="script-pages">
       <button type="button" ref={opener} className="script-browse" aria-expanded={expanded} aria-controls={shelf}
         onClick={() => setExpanded(!expanded)}><Icon name="book" />{expanded ? "Close shelf" : `Browse ${scripts.length} scripts`} <b aria-hidden="true">{expanded ? "▴" : "▾"}</b></button>
@@ -144,9 +152,15 @@ export function ScriptBook({ target, navigate }: { target: string; navigate: Nav
         <div className="script-intro" key={`intro-${script.id}`}>
           <span className="script-seal" aria-hidden="true"><Icon name={shelves.find(([group]) => group === script.group)![1]} /></span>
           <div><h3>{script.name}</h3><p>{script.purpose}</p></div>
+          {count > 0 && <button type="button" className="scene-open" aria-label="See in game" aria-haspopup="dialog"
+            onClick={() => { chime("pick"); setPreview(true); }}>
+            <Pip /><span>See in game<small>{count === 1 ? "1 scene" : `${count} scenes`}</small></span><Icon name="arrow" />
+          </button>}
         </div>
         <Reader key={script.id} script={script} name={found ? name : ""} navigate={choose} />
       </div>
     </div>
-  </section>;
+  </section>
+  {preview && count > 0 && <ScriptScenes key={target} script={script.name} fallback={!!found && !!name && !matches.exact}
+    context={context} matches={matches} navigate={choose} dismiss={() => setPreview(false)} />}</>;
 }
