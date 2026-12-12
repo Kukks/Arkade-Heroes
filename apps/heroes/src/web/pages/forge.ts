@@ -3,14 +3,13 @@ import { Script, SigHash } from "@scure/btc-signer";
 import { tapLeafHash } from "@scure/btc-signer/payment.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import type { ExtendedVirtualCoin, Identity } from "@arkade-os/sdk";
-import { FIRST_DUEL_ROUND_CAP, rating } from "../../engine/duel.ts";
-import { GEAR, K, block, equip, fight, levelOf } from "../../engine/fight.ts";
+import { rating } from "../../engine/duel.ts";
+import { GEAR, K, block, equip, levelOf } from "../../engine/fight.ts";
 import { FORGE_COINS, MAX_BUYER_COINS, MAX_GROUPS, buildForge, forgeSpec, isForgeCoin, itemsOf, kindId, type Forging } from "../../world/forge.ts";
 import { holders, type Coin } from "../../world/ledger.ts";
 import type { GearSection } from "../../world/manifest.ts";
 import type { Signer } from "../../world/tx.ts";
 import type { World } from "../../world/world.ts";
-import { winChance } from "../odds.ts";
 import { count } from "../panels/hero.ts";
 import { sats } from "../state.ts";
 import { assetLabel, type Player } from "../wallet.ts";
@@ -65,15 +64,6 @@ export function gearPreview(genome: Uint8Array, xp: bigint, kind: number) {
     stat: STAT[stat], before: base[stat], after: withItem[stat], tactic: TACTIC[stat], next,
     rating: rating(base), equipped: rating(withItem),
   };
-}
-
-export const TRIAL_COUNT = 256;
-export function mirrorWins(genome: Uint8Array, level: number) {
-  const bare = block(genome, level);
-  return Array.from({ length: GEAR.length + 1 }, (_, kind) => {
-    const player = equip(bare, kind);
-    return TRIAL_COUNT * winChance((seed) => fight(seed, bare, player, FIRST_DUEL_ROUND_CAP).winner === 1, TRIAL_COUNT);
-  });
 }
 
 export function effectOf(kind: number, table: typeof GEAR = GEAR): string {

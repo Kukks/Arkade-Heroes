@@ -1,0 +1,100 @@
+body:has(.gear-trials[open]) { overflow:hidden; }
+dialog.gear-trials {
+  color:var(--text); background:#101a31; width:min(96vw,43rem); padding:0; max-width:none;
+  max-height:95dvh; border:2px solid #b99250; border-radius:8px; overscroll-behavior:contain;
+  box-shadow:0 0 0 4px #070d21,0 1.4rem 6rem #000b; scrollbar-width:thin;
+}
+.gear-trials::backdrop { background:#04091be0; }
+.gear-trials > header, .gear-draw { display:flex; align-items:center; justify-content:space-between; gap:.3rem; padding:.45rem .8rem; }
+.gear-trials > header { position:sticky; top:0; z-index:2; background:#182845; border-bottom:1px solid #435576; }
+.gear-trials > header h2 { margin:0; color:var(--gold); font:2rem/1 var(--font-display); }
+.gear-trials > header .btn { min-height:40px; }
+.gear-ring {
+  position:relative; isolation:isolate; display:grid; overflow:hidden;
+  grid-template-columns:1fr minmax(6.7rem,28%) 1fr; align-items:center; text-align:center;
+  background:linear-gradient(#07143288,transparent 36%,#0b132de0 92%,#101a31),url("../art/arena.webp") center 68%/cover;
+  text-shadow:0 2px 3px #040812,0 0 5px #060e25;
+}
+.trial-fighter { position:relative; min-width:0; padding:.35rem 0; display:grid; place-items:center; color:#ffb8ad; }
+.trial-fighter[data-player=true] { color:#72ffe2; }
+.trial-fighter .creature { width:min(100%,9.5rem); filter:drop-shadow(0 6px 6px #060c22bd); }
+.trial-fighter:first-of-type .creature { scale:-1 1; }
+.trial-fighter b { font-size:.9rem; overflow-wrap:anywhere; }
+.gear-score {
+  display:grid; gap:.25rem; padding:.55rem .1rem; position:relative;
+  background:#080f27e6; border-block:1px solid #f3bb52; border-radius:5px;
+}
+.gear-score span, .gear-score small { font-size:.83rem; }
+.gear-score strong { font:2.55rem/.95 var(--font-display); color:var(--gold); }
+.gear-trial-body { padding:.35rem 1rem .75rem; }
+.gear-switch, .gear-rivals { display:flex; gap:.4rem; align-items:center; }
+.gear-rivals { overflow:auto; scrollbar-width:thin; margin-bottom:.45rem; color:var(--muted); font-size:.88rem; }
+.gear-switch button, .gear-rivals button {
+  display:flex; align-items:center; justify-content:center; gap:.35rem; padding:.18rem .65rem;
+  background:#172641; border:1px solid #405776; color:var(--text); cursor:pointer;
+  font:600 .91rem/1.1 var(--font-body); border-radius:4px; min-height:42px;
+}
+.gear-rivals button { flex:none; }
+.gear-rivals button:focus-visible { outline-offset:-3px; }
+.gear-rivals .creature, .gear-switch .gear-glyph { width:2rem; }
+.gear-switch button { flex:1; min-height:44px; }
+.gear-side { display:flex; flex:2; gap:2px; }
+.gear-switch .gear-level { margin-left:.45rem; border-style:dashed; }
+.gear-trials :is(.gear-rivals,.gear-switch,.forge-trial) button:hover { border-color:var(--accent); }
+.gear-trials :is(.gear-rivals,.gear-switch,.forge-trial) button[aria-pressed=true] {
+  color:var(--gold); border-color:#efb94d; background:linear-gradient(120deg,#47313b,#39283b);
+}
+.gear-trial-note { margin:.5rem 0; color:var(--muted); text-align:center; font-size:.84rem; line-height:1.35; }
+.gear-trial-body > p:last-child { margin-bottom:0; }
+.forge-trial { display:grid; gap:.24rem; }
+.gear-result {
+  display:grid; grid-template-columns:minmax(8.15rem,1fr) minmax(0,1.3fr) 2.4rem 2.7rem;
+  gap:.65rem; align-items:center; padding:.25rem .65rem; min-height:44px; width:100%;
+  font:600 .95rem/1.15 var(--font-body); background:#192844; border-radius:4px;
+  border:1px solid transparent; color:var(--text); text-align:right;
+}
+div.gear-result { color:var(--muted); min-height:32px; background:none; }
+button.gear-result { cursor:pointer; }
+.gear-result > span { display:flex; align-items:center; gap:.5rem; text-align:left; overflow-wrap:anywhere; }
+.gear-result .gear-glyph { width:1.9rem; flex:none; }
+.gear-result b, .gear-result small { font:1rem/1 var(--font-hud); }
+.gear-result small { color:var(--muted); font-size:.9rem; }
+.gear-result small[data-change="1"] { color:var(--accent); }
+.gear-result small[data-change="-1"] { color:#ffada0; }
+.gear-result meter { width:100%; min-width:0; height:1.1rem; accent-color:var(--accent); }
+.gear-result meter::-webkit-meter-bar { background:#0a1227; border:0; border-radius:2px; }
+.gear-result meter::-webkit-meter-optimum-value { background:linear-gradient(90deg,#397ab6,#3dd5c4); }
+.gear-result[aria-pressed=true] meter::-webkit-meter-optimum-value { background:linear-gradient(90deg,#db703a,#ffd75d); }
+.gear-insight { margin:.45rem 0; text-align:center; line-height:1.35; }
+.gear-insight strong, .gear-draw strong { color:var(--gold); }
+.gear-flips { display:flex; justify-content:center; align-items:center; gap:.65rem; min-height:44px; text-align:center; }
+.gear-flips .btn { min-height:44px; }
+.gear-flips .btn:first-child { color:var(--accent); }
+.gear-flips .btn[aria-label="Watch a win lost"] { color:#ffb4a1; }
+.gear-pending { height:18rem; display:grid; place-items:center; }
+.gear-pending .gear-glyph { width:4rem; }
+.gear-trials > .gear-switch { padding:0 .8rem; }
+.gear-trials .replay-shell { margin:0; }
+@media(max-width:520px) {
+  .gear-trials > header, .gear-draw { padding:.42rem .55rem; }
+  .gear-draw { font-size:.88rem; }
+  .gear-trial-body { padding:.3rem .55rem .6rem; }
+  .trial-fighter b { font-size:.78rem; }
+  .gear-score strong { font-size:1.9rem; }
+  .gear-score span, .gear-score small { font-size:.74rem; }
+  .gear-switch button { padding:.2rem .25rem; font-size:.84rem; }
+  .gear-result { grid-template-columns:minmax(7.5rem,1.35fr) minmax(0,1fr) 2rem 2.2rem; gap:.35rem; padding-inline:.35rem; font-size:.86rem; }
+  .gear-result > span { gap:.28rem; }
+  .gear-result .gear-glyph { width:1.6rem; }
+  .gear-result b, .gear-result small { font-size:.84rem; }
+  .gear-insight, .gear-flips { font-size:.9rem; }
+  .gear-trial-note { font-size:.77rem; }
+  .gear-flips .btn { padding:.45rem .6rem; font-size:.87rem; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .gear-trials[open] { animation:page-in .22s ease-out; }
+  .gear-score strong, .gear-result[aria-pressed=true] .gear-glyph { animation:title-land .3s ease-out; }
+  .gear-pending .gear-glyph, .trial-fighter .creature { animation:champion-float 2.7s ease-in-out infinite; }
+  .trial-fighter:last-child .creature { animation-delay:-1.3s; }
+  .gear-result meter::-webkit-meter-optimum-value { transition:width .25s ease-out; }
+}

@@ -27,8 +27,9 @@ import { plain } from "../plain.ts";
 import { assetLabel, type Player } from "../wallet.ts";
 import {
   ANSWER_DIFFERS, BUSY, CLOSED, COIN_DIFFERS, FORGE_FLOOR, NOT_SIGNED, NO_FORGE, blocked, chooseCoins, digestIdentity, effectOf, forgeDigests, forgeLines, forgeNotice, forgeRefusal,
-  forgeState, forgeWhat, gearPreview, mirrorWins, readForge, rowsOf, TRIAL_COUNT,
+  forgeState, forgeWhat, gearPreview, readForge, rowsOf,
 } from "./forge.ts";
+import { TRIAL_COUNT, gearTrials, trialReplay, type TrialSetup } from "./gearTrials.ts";
 
 const opSeed = new Uint8Array(32).fill(1);
 const opKey = schnorr.getPublicKey(opSeed);
@@ -101,13 +102,61 @@ test("the fitting shows actual rounded stats, rating and the first level that ch
   }
 });
 
+function sample(setup: TrialSetup) {
+  const trials = gearTrials(setup);
+  let step = trials.next();
+  while (!step.done) step = trials.next();
+  return step.value;
+}
+
 test("the mirror trial matches the Arena acceptor for every item and its bare baseline", () => {
   const genome = new Uint8Array(32), xp = 0n;
   const hero = { serial: 1n, slot: 0, coin: listed({ script: "", ctrl: gearCtrl }), sheet: { genome }, state: { xp } };
-  const wins = mirrorWins(genome, levelOf(xp));
+  const you = { genome, level: levelOf(xp) };
+  const rows = sample({ you, rival: you, side: 1, rounds: FIRST_DUEL_ROUND_CAP });
+  const wins = rows.map(r => r.wins);
   assert.equal(wins.length, GEAR.length + 1);
   assert.equal(wins[0], wins[1], "the 4% attack boost rounds to zero for this hero");
+  assert.deepEqual(rows[1], rows[0]);
   wins.forEach((n, kind) => assert.equal(n, acceptorChance(hero, hero, FIRST_DUEL_ROUND_CAP, 0, kind) * TRIAL_COUNT));
+});
+
+test("short gear trials match both Arena roles and replay every changed result on the same draw", () => {
+  const level = 15, xp = BigInt(level * level * K.LEVEL_DIV);
+  const you = { genome: new Uint8Array(32), level }, rival = { genome: new Uint8Array(32).fill(3), level };
+  const hero = (genome: Uint8Array, serial: bigint) => ({
+    serial, slot: 0, coin: listed({ script: "", ctrl: gearCtrl }), sheet: { genome }, state: { xp },
+  });
+  const mine = hero(you.genome, 1n), theirs = hero(rival.genome, 2n);
+  for (const side of [0, 1] as const) {
+    const setup = { you, rival, side, rounds: 4 };
+    const original = structuredClone(setup);
+    const rows = sample(setup);
+    assert.ok(rows[3]!.gained.length > 1 && rows[3]!.lost.length > 1);
+    for (const [kind, { wins, gained, lost }] of rows.entries()) {
+      const chance = side === 1 ? acceptorChance(theirs, mine, 4, 0, kind) : 1 - acceptorChance(mine, theirs, 4, kind, 0);
+      assert.equal(wins, chance * TRIAL_COUNT);
+      assert.equal(wins, rows[0]!.wins + gained.length - lost.length);
+      assert.equal(new Set([...gained, ...lost]).size, gained.length + lost.length);
+      for (const draw of [...gained, ...lost]) {
+        const bare = trialReplay(setup, draw, 0), worn = trialReplay(setup, draw, kind);
+        assert.deepEqual(worn.rounds[0]!.rolls, bare.rounds[0]!.rolls);
+        assert.equal(worn.corners[side].item, kind);
+        assert.equal(worn.corners[1 - side]!.item, undefined);
+        assert.equal(bare.winner === side, lost.includes(draw));
+        assert.equal(worn.winner === side, gained.includes(draw));
+        assert.ok(worn.rounds.length <= 4 && bare.rounds.length <= 4);
+      }
+    }
+    assert.deepEqual(setup, original);
+  }
+});
+
+test("a gear replay rejects draws and items outside the trial", () => {
+  const you = { genome: new Uint8Array(32), level: 0 };
+  const setup: TrialSetup = { you, rival: you, side: 0, rounds: 4 };
+  for (const draw of [-1, 0.1, TRIAL_COUNT]) assert.throws(() => trialReplay(setup, draw, 0), RangeError);
+  for (const kind of [-1, 0.1, GEAR.length + 1]) assert.throws(() => trialReplay(setup, 0, kind), RangeError);
 });
 
 test("the buyer's coins are the fewest that hold the price, largest first; too little names what is missing; more than MAX_BUYER_COINS is refused", () => {

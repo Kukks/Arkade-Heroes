@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { hex } from "@scure/base";
+import { useEffect, useRef, useState } from "react";
 import { Mode } from "@arkade/packet-state";
 import type { ExtendedVirtualCoin } from "@arkade-os/sdk";
-import { FIRST_DUEL_ROUND_CAP } from "../../engine/duel.ts";
 import { levelOf } from "../../engine/fight.ts";
 import { p2tr } from "../../world/address.ts";
 import { itemsOf, kindId, signForge, type Forging, type Signed } from "../../world/forge.ts";
-import { coin, held, type Hero } from "../../world/ledger.ts";
+import { coin, held } from "../../world/ledger.ts";
 import type { GearSection } from "../../world/manifest.ts";
 import type { Signer } from "../../world/tx.ts";
 import { finishForges, keepForge, startedForges } from "../forges.ts";
@@ -18,10 +16,11 @@ import { Creature } from "../render/Creature.tsx";
 import { useGame, useSnapshot } from "../state.ts";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { GearPreview } from "../ui/GearPreview.tsx";
+import { GearTrials } from "./GearTrials.tsx";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import {
-  BUSY, CLOSED, HALTED, ITEMS_IN_FIGHTS, NO_FORGE, TRIAL_COUNT, blocked, chooseCoins, digestIdentity, forgeDigests, forgeLines, forgeNotice, forgeRefusal, mirrorWins, readForge, rowsOf, unitsOf, walletCoins,
+  BUSY, CLOSED, HALTED, ITEMS_IN_FIGHTS, NO_FORGE, blocked, chooseCoins, digestIdentity, forgeDigests, forgeLines, forgeNotice, forgeRefusal, readForge, rowsOf, unitsOf, walletCoins,
   type ForgeState, type Read, type Row,
 } from "./forge.ts";
 import "./Forge.css";
@@ -42,22 +41,6 @@ export function Forge({ route = "/forge" }: { route?: string }) {
   const gear = useGame().world.manifest.gear;
   if (!gear) return <><h1>Forge</h1><p>{NO_FORGE} <a href="#/play">Back to Play</a></p></>;
   return <Catalog gear={gear} query={new URLSearchParams(route.split("?")[1])} />;
-}
-
-function MirrorTrial({ hero, gear, selected, choose }: { hero: Hero; gear: GearSection; selected: number; choose: (kind: number) => void }) {
-  const genome = hex.encode(hero.sheet.genome as Uint8Array), level = levelOf(hero.state.xp as bigint);
-  const wins = useMemo(() => mirrorWins(hex.decode(genome), level), [genome, level]);
-  return (
-    <section className="forge-trial" aria-label="Mirror trial">
-      <p>Hero {serialLabel(hero.serial)} accepts {TRIAL_COUNT} practice duels against a copy with no gear. Same draws for each item, up to {FIRST_DUEL_ROUND_CAP} rounds. No stakes or rewards.</p>
-      {wins.map((n, kind) => {
-        const name = kind === 0 ? "No gear" : gear.kinds[kind - 1]!.name;
-        const score = <><span>{name}</span><meter min={0} max={TRIAL_COUNT} value={n} aria-label={`${name} wins`} /><b>{n} wins</b></>;
-        return kind === 0 ? <div key={kind}>{score}</div>
-          : <button key={kind} type="button" aria-pressed={kind === selected} onClick={() => choose(kind)}>{score}</button>;
-      })}
-    </section>
-  );
 }
 
 function Catalog({ gear, query }: { gear: GearSection; query: URLSearchParams }) {
@@ -210,10 +193,11 @@ function Catalog({ gear, query }: { gear: GearSection; query: URLSearchParams })
                   <b>{serialLabel(hero.serial)}</b> Lv. {levelOf(hero.state.xp as bigint)}
                 </span>
                 {party.length > 1 && <button type="button" aria-label="Next hero" onClick={() => cycle(party.indexOf(hero) + 1)}>›</button>}
-                <button className="forge-try" type="button" aria-expanded={trial} onClick={() => setTrial(!trial)}>{trial ? "Close trial" : "Test all gear"}</button>
+                <button className="forge-try" type="button" aria-haspopup="dialog" onClick={() => setTrial(true)}>Test all gear</button>
               </div>
               <GearPreview hero={hero} kind={selected.kind} />
-              {trial && <MirrorTrial hero={hero} gear={gear} selected={selected.kind} choose={choose} />}
+              {trial && <GearTrials hero={hero} party={party} gear={gear} rounds={world.manifest.duel.roundCap}
+                selected={selected.kind} choose={choose} dismiss={() => setTrial(false)} />}
             </div>
           ) : snap.loaded && <p className="forge-intro">Hatch a hero to compare builds and try every item for free.</p>}
           <div className="forge-cost">

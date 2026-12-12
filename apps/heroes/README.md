@@ -279,6 +279,12 @@ Select **Hunt trophies** on a Forge recipe or **Choose gear goal** in a hunt. Th
 
 Switching hunters keeps the goal. Tap the item in the planner or on the result screen to return to the same recipe with the chosen hero. A covered price means the wallet holds enough TROPHY. The Forge still checks the coins and availability and asks for approval before any purchase. Run `pnpm --filter @heroes/app test:web:forge-goal` to check this path in Chrome using the local fixture.
 
+### Gear trials
+
+Select **Test all gear** in the Forge. Face a bare copy of your hero or choose a rival from your roster. Switch between **Challenge** and **Accept** to see how winning initiative and health percentage ties changes the fight. **Equal levels** lets you compare different heroes at level 10. Trials use this world’s duel round limit.
+
+Each recipe faces the same 256 practice draws as **No gear**. The change in wins is the number gained minus the number lost. Pick an item and select either count to replay a fight where it mattered. Switch between the item and **No gear** to see the same draw both ways. Choosing a recipe in the trial selects it in the Forge. Practice costs nothing and awards no XP, mastery or gear.
+
 ### Mastery
 
 In **Arena → Duels**, pick a hero and one item from its bag. The preview shows the rival rating needed for mastery, the stat change and the title you could reach by winning a full duel against a new hero from a new wallet. Stars mark items already used in qualifying wins. A repeat win can add a missing item mark. Each distinct rival unlocks credit for one mark, including ones saved from earlier wins. Select **Check older fights** to complete a partial record before comparing points.
@@ -357,6 +363,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:showcase` | Share a local snapshot, browse as a guest, try the cover costume and compare with another roster. | Google Chrome |
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
 | `test:web:forge-goal` | Recipe tracking, trophy projections, depth changes and switching heroes on the local fixture. | Google Chrome |
+| `test:web:gear-trials` | Compare gear on both sides, replay changed results and try roster rivals at current or equal levels. | Google Chrome |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |
 | `test:web:moment` | Move sharing, slow motion, stops, knockouts and malformed links in guest replays. | Google Chrome |
 | `test:web:act` | Runs the named acts in `test/web/acts` or all acts with no names. | as `test:web`, `HEROES_E2E_LN_STACK` for `ln` and `wallet`, `HEROES_E2E_EXECUTOR` for `renewal` and `keep`, and `HEROES_E2E_EXECUTOR_ADMIN` to register the keep template |

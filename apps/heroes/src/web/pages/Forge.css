@@ -74,17 +74,6 @@
 .forge-subject button { background: transparent; color: var(--text); border: none; cursor: pointer; font-size: 1.6rem; padding: .45rem .6rem; min-height: 42px; }
 .forge-subject button:hover { color: var(--gold); }
 .forge-subject .forge-try { color: var(--accent); margin-left: auto; font: bold .9rem var(--font-body); text-decoration: underline; text-underline-offset: .2em; }
-.forge-trial { margin-top: .8rem; font-size: .86rem; }
-.forge-trial p { color: var(--muted); }
-.forge-trial :is(button, div) {
-    display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 35% auto; gap: .6rem;
-    cursor: pointer; color: var(--text); font: inherit; background: transparent; border: 0;
-    width: 100%; padding: .45rem .35rem; min-height: 39px; text-align: left; overflow-wrap: anywhere;
-}
-.forge-trial div { cursor: auto; color: var(--muted); }
-.forge-trial button:is(:hover, [aria-pressed=true]) { color: var(--gold); background: #ffd26916; }
-.forge-trial b { font: .81rem var(--font-hud); }
-.forge-trial meter { width: 100%; accent-color: var(--ok); }
 .forge-recipe progress { width: 100%; height: .6rem; margin-top: .45rem; accent-color: var(--gold); }
 .forge-cost { justify-content: space-between; font-size: .84rem; }
 .forge-cost .gear-glyph { width: 1.5rem; }
