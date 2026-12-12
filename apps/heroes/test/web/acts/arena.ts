@@ -143,6 +143,7 @@ async function versionsOnBoard(kit: Kit, p: Player, versions: readonly { serial:
 async function accept(p: Player, from: bigint, serial: bigint, stake: number, auto: boolean, where = p.page.getByRole("listitem", { name: `Challenge from hero ${label(from)}` })) {
   const k = label(serial);
   await p.page.getByLabel("Auto-concede in duels I accept").setChecked(auto);
+  await where.getByRole("button", { name: `Scout ${k}`, exact: true }).click({ timeout: LONG.timeout });
   await where.getByRole("button", { name: `Accept with ${k}` }).click({ timeout: LONG.timeout });
   const s = sheet(p, `Accept with hero ${k}`);
   await s.getByText(stake ? `${k} accepts: stake ${stake} sat from ${k}'s purse.` : `${k} accepts: nothing is staked.`).waitFor(LONG);

@@ -34,7 +34,7 @@ try {
     const fits = async () => {
       const spills = await page.evaluate(async () => {
         await document.fonts.ready;
-        return [...document.querySelectorAll("html, .duel-plan, .duel-plan button, .challenge-post")]
+        return [...document.querySelectorAll("html, .duel-plan, .duel-gear button, .challenge-post, .duel-scout, .scout-stage")]
           .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent);
       });
       assert.deepEqual(spills, [], "Overflow at " + width + "px");
@@ -104,10 +104,77 @@ try {
     await page.goto(fixture + duel);
     await plan.locator('a[href="#/hero/4294967303?panel=kit"]').waitFor();
     assert.equal(await gear.count(), 0);
+
+    const open = fixture + "&duelGear&joinDuel";
+    await page.goto(open + "#/arena");
+    await button("Scout 2 open duels").click();
+    assert.ok(await page.locator("#open-title").evaluate(el => el === document.activeElement));
+    const row = (n: number) => page.getByRole("listitem", { name: `Challenge from hero #${n}` });
+    const scout = (n: number, hero = 7) => row(n).getByRole("button", { name: `Scout #${hero}`, exact: true }).click();
+    const panel = row(24).locator(".duel-scout");
+    const sheet = page.getByRole("dialog", { name: "Accept with hero #7" });
+    const read = sheet.getByRole("combobox", { name: "Item" });
+    await scout(24);
+    await panel.getByText("+7 mastery on a full win").waitFor();
+    assert.ok(await panel.getByRole("button", { name: /Oak Ward.*Out of range/ }).isDisabled());
+    await panel.getByRole("button", { name: /Iron Blade.*58% practice wins/ }).click();
+    await panel.getByText("+12 mastery on a full win").waitFor();
+    assert.match(await panel.innerText(), /149 \/ 256/);
+    assert.match(await panel.innerText(), /Rookie 7 → Scout 19/);
+    await fits();
+    await panel.getByRole("button", { name: "Accept with #7" }).click();
+    await sheet.getByText("+12 mastery on a full win").waitFor();
+    assert.equal(await read.inputValue(), "1");
+    assert.match(await sheet.innerText(), /58% of 256 practice fights/);
+    assert.match(await sheet.innerText(), /nothing is staked/);
+    assert.match(await sheet.innerText(), /Auto-concede:/);
+    const digest = sheet.locator(".digest");
+    const armed = await digest.innerText();
+    await read.selectOption("0");
+    await sheet.getByText("+7 mastery on a full win").waitFor();
+    assert.notEqual(await digest.innerText(), armed);
+    await button("Cancel").click();
+    assert.ok(await accept.isChecked());
+    await scout(24, 12);
+    assert.equal(await panel.locator(".duel-gear").count(), 0);
+    await fits();
+
+    await page.goto(open + "#/arena/accept?o=25");
+    await accept.uncheck();
+    await scout(25);
+    const linked = page.locator(".arena-invite .duel-scout");
+    await linked.getByText(/No mastery.*481/).waitFor();
+    await linked.getByRole("button", { name: /Swift Boots/ }).click();
+    await linked.getByText(/No mastery.*483/).waitFor();
+    await fits();
+    await linked.getByRole("button", { name: "Accept with #7" }).click();
+    await sheet.getByText(/No mastery.*483/).waitFor();
+    assert.equal(await read.inputValue(), "3");
+    assert.equal(await sheet.getByTestId("facts").getByText("330 sat").count(), 1);
+    assert.doesNotMatch(await sheet.innerText(), /Auto-concede:/);
+    await button("Cancel").click();
+    assert.ok(!await accept.isChecked());
+    assert.deepEqual(await snapshot(), initial);
+
+    await page.goto(open + "&emptyBagAtReview#/arena");
+    await scout(24);
+    await panel.getByRole("button", { name: /Iron Blade/ }).click();
+    await panel.getByRole("button", { name: "Accept with #7" }).click();
+    await row(24).getByRole("alert").filter({ hasText: /no longer available/ }).waitFor();
+    await fits();
+
+    await page.goto(open + "&rookie" + duel);
+    await plan.getByText("No gear mark until level 10").waitFor();
+    await plan.getByText("+7 mastery").waitFor();
+    await scout(25);
+    await row(25).getByRole("button", { name: /Iron Blade/ }).click();
+    await row(25).getByText("No stat gain or gear mark").waitFor();
+    await row(25).getByText("+7 mastery on a full win").waitFor();
+    await fits();
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log("Duel gear, mastery preview, safe presets and hero changes passed at 390 and 1280px");
+  console.log("Duel planning, scouting, gear, mastery and unsigned review passed at 390 and 1280px");
 } finally {
   await browser.close();
   await server.close();

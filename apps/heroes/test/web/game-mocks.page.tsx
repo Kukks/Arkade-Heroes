@@ -41,6 +41,7 @@ import { Gallery } from "../../src/web/pages/Gallery.tsx";
 import { Icon, SoundToggle } from "../../src/web/ui/GameHud.tsx";
 import { Welcome } from "../../src/web/pages/Welcome.tsx";
 import { GameContext, sats } from "../../src/web/state.ts";
+import { MockDuel } from "./mock-duel.tsx";
 import { MockMarket, mockMarketClient, mockMarketDestination, mockMarketFetch, mockMarketState } from "./mock-market.tsx";
 import { MockWallet } from "./mock-wallet.tsx";
 import "./game-mocks.css";
@@ -107,10 +108,10 @@ const coin = (txid: string, value: number, script: string, holdings: Coin["asset
   txid, vout: 0, value, script, isSpent: false, isUnrolled: false, arkTxId: "", expiresAt: nowSeconds() + 172_800,
   assets: holdings, commitmentTxids: [],
 });
-const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0): Hero => {
+const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0, owner = key): Hero => {
   const serial = serialOf(0n, number);
   const round = roundAt(nowSeconds() + 50, EVMNET);
-  const sheet = eggSheet(serial, key, key);
+  const sheet = eggSheet(serial, owner, owner);
   const state = eggState(serial, BigInt(round));
   const breedsLeft = genome && generation > 0 ? BigInt(breedsOf(expressed(genome, Locus.VITALITY), generation)) : BREEDS;
   const items = number === 7n && new URLSearchParams(location.search).has("duelGear")
@@ -122,7 +123,15 @@ const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0
     state: genome ? { ...state, mode: Mode.IDLE, xp: BigInt(level * level * K.LEVEL_DIV), breedsLeft } : state,
   };
 };
-const defaults = [makeHero(7n, genomeA, 4, vector.a.level), makeHero(12n, genomeB, 5, vector.b.level)];
+const defaults = [
+  new URLSearchParams(location.search).has("rookie") ? makeHero(7n, new Uint8Array(32)) : makeHero(7n, genomeA, 4, vector.a.level),
+  makeHero(12n, genomeB, 5, vector.b.level),
+];
+const duelRivals = new URLSearchParams(location.search).has("joinDuel") ? [
+  makeHero(24n, genomeC, 0, 78, new Uint8Array(32).fill(24)),
+  makeHero(25n, genomeB, 2, 19, new Uint8Array(32).fill(25)),
+] as const : undefined;
+const hatchNumber = duelRivals ? 26n : 24n;
 const familyMember = (number: bigint, generation: number, genome: Uint8Array, dam = 0n, sire = 0n): FamilyMember => ({
   serial: serialOf(0n, number), generation, genome,
   dam: dam ? serialOf(0n, dam) : 0n, sire: sire ? serialOf(0n, sire) : 0n,
@@ -145,7 +154,7 @@ let snapshot: Snapshot = {
   refreshError: null, unlisted: [], problems: new Map(), halted: null,
 };
 const readComparison = async (serial: bigint): Promise<CompareRecord | undefined> => {
-  const hero = snapshot.heroes.find((entry) => entry.serial === serial);
+  const hero = snapshot.heroes.find((entry) => entry.serial === serial) ?? duelRivals?.find((entry) => entry.serial === serial);
   return hero && { hero };
 };
 const subscriptions = new Set<() => void>();
@@ -187,7 +196,7 @@ const fixture = {
   },
   inFlight: (snap: Snapshot) => snap.heroes.some(isEgg),
   pay: async () => {
-    const egg = makeHero(24n);
+    const egg = makeHero(hatchNumber);
     update({ heroes: [...defaults, egg], balance: 18430 - Number(lane.price + CARRIER) });
   },
   signer: () => async () => { throw new Error("This design mock has no signing keys."); },
@@ -250,7 +259,8 @@ function MockCanvas() {
     : path === "/" ? <Roster showMoves={false} />
     : path === "/collection" ? <FormBook key={route} query={params} />
     : path === "/hunt" ? <Hunt route={route} />
-    : path === "/arena" || path === "/arena/accept" ? (params.get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
+    : path === "/arena" || path === "/arena/accept" ? (params.get("mode") === "death" ? <ArenaDeath route={route} />
+      : duelRivals ? <MockDuel route={route} rivals={duelRivals} /> : <Arena route={route} />)
     : path === "/summon" ? <Summon />
     : path === "/breed" ? <Breed route={route} />
     : path === "/forge" ? <Forge key={route} route={route} />
@@ -282,7 +292,7 @@ function MockCanvas() {
       <main className={welcome ? "content title-content" : "content"}>
         {page}
         {eggInView && snap.heroes.some(isEgg) && (
-          <button type="button" className="btn ghost mock-advance" onClick={() => update({ heroes: [...defaults, makeHero(24n, genomeC)] })}>Advance to hatch</button>
+          <button type="button" className="btn ghost mock-advance" onClick={() => update({ heroes: [...defaults, makeHero(hatchNumber, genomeC)] })}>Advance to hatch</button>
         )}
       </main>
     </GameContext.Provider>

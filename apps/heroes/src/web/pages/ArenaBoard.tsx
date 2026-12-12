@@ -19,12 +19,13 @@ import { Creature } from "../render/Creature.tsx";
 import { sats, useGame, useSnapshot } from "../state.ts";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
-import { chime, Sparks } from "../ui/GameHud.tsx";
+import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import { DuelPlan } from "./DuelPlan.tsx";
+import { DuelScout } from "./DuelScout.tsx";
 import {
-  READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, choicesOf, hours, lengthsOf, linkOf, matchedRange, orderItem, ownedBy, pct, readBoard, readChallenge,
+  READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, choicesOf, choosing, hours, lengthsOf, linkOf, matchedRange, orderItem, ownedBy, pct, readBoard, readChallenge,
   type Accepting, type Board, type Choice, type EntryRefusal, type Kind, type PostRefusal, type PostTerms, type Read, type Row,
 } from "./challenges.ts";
 import "./Arena.css";
@@ -71,15 +72,17 @@ export function ItemChoice({ choices, value, onChange }: { choices: readonly Cho
 
 function Challenge({ row, chip, takers, preferredHero, status, onAccept }: {
   row: Row; chip: ReactNode; takers: readonly Taker[] | undefined; preferredHero: string;
-  status: Status | null; onAccept: (row: Row, h: Hero) => void;
+  status: Status | null; onAccept: (row: Row, h: Hero, gear?: number) => void;
 }) {
   const { world } = useGame();
+  const [scout, setScout] = useState<bigint>();
+  const duel = row.entry.kind === "duel";
   const item = heldKind(world, row.orderer, row.posted.item);
   const { roundCap } = orderRules(row.entry);
   const preferred = takers?.find((taker) => !taker.refusal && taker.hero.serial.toString() === preferredHero);
   const choices = preferred && takers ? [preferred, ...takers.filter((taker) => taker !== preferred)] : takers;
   return (
-    <li className="challenge" aria-label={`Challenge from hero ${serialLabel(row.orderer.serial)}`}>
+    <li className={duel ? "challenge duel-rival" : "challenge"} aria-label={`Challenge from hero ${serialLabel(row.orderer.serial)}`}>
       <div className="challenge-fighter">
         <Creature genome={row.orderer.sheet.genome as Uint8Array} transparent />
         <a href={`#/hero/${row.orderer.serial}?panel=record`}>Hero {serialLabel(row.orderer.serial)}</a>
@@ -98,15 +101,22 @@ function Challenge({ row, chip, takers, preferredHero, status, onAccept }: {
                   <li key={hero.serial.toString()} className={refusal ? "taker out" : "taker"}>
                     <a className="taker-fighter" href={`#/compare/${hero.serial}?with=${row.orderer.serial}`}>
                       <Creature genome={hero.sheet.genome as Uint8Array} transparent />
-                      <span><b>{k}</b><small>Rating {ratingOf(hero)}</small>Compare</span>
+                      <span><b>{k}</b><small>{scout === hero.serial ? "Base" : "Rating"} {ratingOf(hero)}</small>Compare</span>
                     </a>
                     {refusal ? <span>{row.entry.id}: {refusal}</span> : (
                       <>
                         <span className="chance" title={`${k} won ${pct(share)} of 256 practice fights against this hero`}>
                           <span className="chance-bar" aria-hidden="true"><i style={{ width: pct(share) }} /></span>
-                          <b className="mono">{pct(share)}</b> practice wins
+                          <b className="mono">{pct(share)}</b> {scout === hero.serial ? "without gear" : "practice wins"}
                         </span>
-                        <button type="button" className="btn primary sm" onClick={() => onAccept(row, hero)}>Accept with {k}</button>
+                        {duel ? <>
+                          <button type="button" className="btn sm scout-toggle" aria-expanded={scout === hero.serial}
+                            onClick={() => { chime("pick"); setScout(scout === hero.serial ? undefined : hero.serial); }}>
+                            {scout === hero.serial ? "Close" : `Scout ${k}`}
+                          </button>
+                          {scout === hero.serial && <DuelScout row={row} hero={hero} held={item} roundCap={roundCap}
+                            pending={status?.tone === "wait"} review={gear => onAccept(row, hero, gear)} />}
+                        </> : <button type="button" className="btn primary sm" onClick={() => onAccept(row, hero)}>Accept with {k}</button>}
                       </>
                     )}
                   </li>
@@ -301,6 +311,7 @@ export function ArenaBoard({ arena, post, chip, tip, extra, duel, onAccept, onPo
   const power = poster ? ratingOf(poster, item) : 0;
   const band = matchedRange(power);
   const postTitle = useRef<HTMLHeadingElement>(null);
+  const boardTitle = useRef<HTMLHeadingElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const ready = !!duel && !duel.auto && range === "matched" && form.stake === "0" && !customStake;
   const prepare = () => {
@@ -319,7 +330,14 @@ export function ArenaBoard({ arena, post, chip, tip, extra, duel, onAccept, onPo
     setCustomStake(false);
     setForm({ ...form, item: 0, stake: "0" });
   };
-  const accepting = (r: Row, h: Hero) => void arena.openAccept(r, h, onAccept);
+  const accepting = (r: Row, h: Hero, gear = 0) => void arena.openAccept(r, h, a => {
+    if (!gear) return onAccept(a);
+    const live = choicesOf(world, a.acceptor, a.row.order.terms.terms);
+    if (!live?.some(c => c.kind === gear && !c.out)) {
+      return say(r.text, "bad", "That item is no longer available for this duel. Choose another loadout.");
+    }
+    onAccept(choosing(world, a, gear));
+  });
 
   const openPost = async (e: FormEvent) => {
     e.preventDefault();
@@ -388,6 +406,13 @@ export function ArenaBoard({ arena, post, chip, tip, extra, duel, onAccept, onPo
 
       <div className="arena-board-layout" data-empty={!theirs.length && !yours.length && !statusAt("yours")}>
         <div className="challenge-stage" ref={stage}>
+          {duel && theirs.length > 0 && <button className="scout-board" type="button" onClick={() => {
+            chime("pick");
+            boardTitle.current?.focus({ preventScroll: true });
+            boardTitle.current?.scrollIntoView({ block: "start" });
+          }}>
+            <Icon name="trials" /> Scout {theirs.length} open {theirs.length === 1 ? "duel" : "duels"} <Icon name="arrow" />
+          </button>}
           <ArenaStage fighter={poster} rating={power} idle={idle} choose={selectHero} item={duel ? item : 0}
             opponent={duel && poster && range === "matched" ? `Ratings ${rangeText(band)}` : "Any eligible rival"}>
             {duel && poster && <DuelPlan key={String(poster.serial)} hero={poster} choices={choices} item={item}
@@ -424,7 +449,7 @@ export function ArenaBoard({ arena, post, chip, tip, extra, duel, onAccept, onPo
             <Line status={statusAt("yours")} />
           </section>}
           <section className="arena-board-section" aria-labelledby="open-title">
-            <h2 id="open-title">Open challenges</h2>
+            <h2 id="open-title" ref={boardTitle} tabIndex={-1}>Open challenges</h2>
             {served === null ? <p className="status-line"><span className="dot wait" />Finding opponents…</p>
               : !served ? <p className="muted">The board is offline. You can still open a challenge link.</p>
               : reading ?? (theirs.length === 0 ? <p className="muted">No other challenges yet. Post one and share its link with a friend.</p>

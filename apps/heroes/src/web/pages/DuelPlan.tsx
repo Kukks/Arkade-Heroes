@@ -49,6 +49,28 @@ function Reward({ m, item, gear }: { m: MasteryScore; item: number; gear: boolea
   </>;
 }
 
+export function DuelGear({ choices, item, choose, record, odds }: {
+  choices: readonly Choice[]; item: number; choose: (kind: number) => void; record?: MasteryScore | undefined;
+  odds?: (kind: number) => string;
+}) {
+  const { world } = useGame();
+  const gear = world.manifest.gear;
+  if (!gear || choices.length < 2) return null;
+  return <div role="group" aria-label="Duel gear" className="duel-gear">
+    {choices.map(c => {
+      const note = c.out ? "Out of range" : odds?.(c.kind);
+      return <button type="button" key={c.kind} aria-pressed={c.kind === item}
+        aria-label={note ? `${c.text}, ${note}${c.out ? "" : " practice wins"}` : c.text}
+        title={c.text} disabled={c.out} onClick={() => choose(c.kind)}>
+        {c.kind ? <GearGlyph kind={c.kind} /> : <span aria-hidden="true">–</span>}
+        {c.kind ? gear.kinds[c.kind - 1]!.name : "No item"}
+        {note && <b>{note}</b>}
+        {!!c.kind && record?.items.has(c.kind) && <i aria-hidden="true">★</i>}
+      </button>;
+    })}
+  </div>;
+}
+
 export function DuelPlan({ hero, choices, item, band, available, ready, prepare, choose }: Props) {
   const { world } = useGame();
   const { value, busy, error, retry } = useMastery(world, hero.serial, hero);
@@ -61,28 +83,19 @@ export function DuelPlan({ hero, choices, item, band, available, ready, prepare,
         <strong>{choices.length > 1 ? "Choose one item" : "No gear in this bag"}</strong>
         <a href={`#/hero/${hero.serial}?panel=kit${item ? "&item=" + item : ""}`}>Open kit ›</a>
       </div>
-      {choices.length > 1 && <div role="group" aria-label="Duel gear" className="duel-gear">
-        {choices.map(c => {
-          const marked = !!c.kind && complete?.items.has(c.kind);
-          return <button type="button" key={c.kind} aria-pressed={c.kind === item} aria-label={c.text}
-            title={c.text} disabled={c.out} onClick={() => choose(c.kind)}>
-            {c.kind ? <GearGlyph kind={c.kind} /> : <span aria-hidden="true">–</span>}
-            {c.kind ? gear.kinds[c.kind - 1]!.name : "No item"}
-            {marked && <i aria-hidden="true">★</i>}
-          </button>;
-        })}
-      </div>}
+      <DuelGear choices={choices} item={item} choose={choose} record={complete} />
       {choices.length > 1 && <div className="duel-bonus" role="status">
         {preview ? <>
           <span>{preview.stat} {preview.before} → <b>{preview.after}</b></span>
           <span>Rating {preview.rating} → <b>{preview.equipped}</b></span>
         </> : <span>Base stats · Choose gear to compare</span>}
         {complete?.items.has(item) && <span>★ Won with this item</span>}
+        {preview && preview.before === preview.after && <span>No gear mark{preview.next && ` until level ${preview.next.level}`}</span>}
       </div>}
     </>}
     <div className="duel-forecast" role="status" aria-atomic="true">
       <strong>Win a full duel against a {complete?.rivals === 4 ? "" : "new "}rival rated <b>{band.low}+</b></strong>
-      {complete ? <Reward m={complete} item={item} gear={!!gear} />
+      {complete ? <Reward m={complete} item={preview && preview.before !== preview.after ? item : 0} gear={!!gear} />
         : <div className="duel-pending">
           {busy ? "Checking battles…" : <>{error ? "Mastery unavailable" : "Partial battle record"}
             <button type="button" className="btn sm" onClick={retry}>{error ? "Try again" : "Check older fights"}</button></>}

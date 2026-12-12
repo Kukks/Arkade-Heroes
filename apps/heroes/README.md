@@ -263,6 +263,10 @@ In **Arena → Duels**, pick a hero and one item from its bag. The preview shows
 
 **Set up mastery duel** prepares a challenge with no stake, ratings within 10% and auto-concede off for that post. It leaves the acceptance setting alone. Review the terms before posting. The other player controls their own auto-concede setting.
 
+**Scout** an open duel or a challenge from a link to pit your fighter against that specific rival. Compare 256 practice fights per loadout. Items that put you outside the posted rating range are disabled. The preview checks the rival’s rating, hero and wallet against your record. A repeat win can still save an item mark for later. If an item’s bonus rounds to zero, the battle record shows no gear and awards no new item mark. Concessions earn no mastery.
+
+**Accept with** checks both heroes again and opens the signature review with your selected item. Check the stake and time limit there. You can change items or cancel. Practice results are estimates. Scouting costs nothing, signs nothing and leaves both auto-concede settings alone.
+
 The hero record and comparison view calculate [Mastery](src/web/mastery.ts) from XP and the hero's past outings in this world. A title follows the hero when it changes hands. Titles leave combat stats, Forge prices, signed orders and the XP awarded on entry unchanged.
 
 | Track | Points | How to earn them |
@@ -322,7 +326,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
 | `test:web:training` | Practice hits, relic tradeoffs, draft choices, cooldowns and saved progress on phone and desktop. | Google Chrome |
 | `test:web:audio` | Music and effects, mute, saved preferences, combat and browsers without audio. | Google Chrome |
-| `test:web:duel-mastery` | Equipped ratings, gear points, no-stake challenge setup and switching heroes in the local fixture. | Google Chrome |
+| `test:web:duel-mastery` | Duel setup, matchup scouting, gear points, linked challenges and unsigned review with local fixtures. | Google Chrome |
 | `test:web:race` | Rival targets, hidden builds, gate scores, both replays, partial runs and invalid links. | Google Chrome |
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |

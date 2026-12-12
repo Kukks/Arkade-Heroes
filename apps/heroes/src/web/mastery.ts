@@ -80,21 +80,34 @@ export function masteryOf(xp: bigint, history: History, gear: boolean) {
   return {
     score, ...rankFor(score),
     level, training, nextLevel: nextLevel <= K.LEVEL_CAP ? nextLevel : undefined, depths, zones, wilds, rivals, arena, equipment, items,
-    outings: history.outings.length, older: history.older,
+    opponents, outings: history.outings.length, older: history.older,
   };
 }
 
 export type MasteryScore = ReturnType<typeof masteryOf>;
 
-export function duelProgress(m: MasteryScore, item: number, gear: boolean) {
+function duelWin(m: MasteryScore, item: number, gear: boolean, rivals: number) {
   const items = m.items.size + (gear && GEAR[item - 1] && !m.items.has(item) ? 1 : 0);
-  const win = duelPoints(Math.min(MAX_RIVALS, m.rivals + 1), items, gear);
+  const win = duelPoints(rivals, items, gear);
   const rivalGain = win.arena - m.arena;
   const gearGain = win.equipment - m.equipment;
-  const repeatGain = duelPoints(m.rivals, items, gear).equipment - m.equipment;
   const scoreOnWin = m.score + rivalGain + gearGain;
   const { rank: rankOnWin, next: nextRank } = rankFor(scoreOnWin);
-  return { rivalGain, gearGain, scoreOnWin, rankOnWin, nextRank, repeatGain };
+  return { rivalGain, gearGain, scoreOnWin, rankOnWin, nextRank, items };
+}
+
+export function duelProgress(m: MasteryScore, item: number, gear: boolean) {
+  const { items, ...win } = duelWin(m, item, gear, Math.min(MAX_RIVALS, m.rivals + 1));
+  return { ...win, repeatGain: duelPoints(m.rivals, items, gear).equipment - m.equipment };
+}
+
+export function matchProgress(m: MasteryScore, item: number, gear: boolean,
+  rival: { serial: bigint; key: string; rating: number }, mine: number) {
+  if (m.older || !rival.key || rival.rating < rivalFloor(mine)) return;
+  const opponents = new Map(m.opponents);
+  opponents.set(rival.key, new Set(opponents.get(rival.key)).add(rival.serial));
+  const { rivalGain, gearGain, scoreOnWin, rankOnWin, items } = duelWin(m, item, gear, rivalCount(opponents));
+  return { rivalGain, gearGain, scoreOnWin, rankOnWin, saved: items > m.items.size && gearGain === 0 };
 }
 
 export function huntProgress(m: MasteryScore, element: number, depth: number, levelAfterEntry: number) {

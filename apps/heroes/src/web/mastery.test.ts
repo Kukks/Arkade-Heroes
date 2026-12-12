@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { K } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
 import type { Outing } from "../world/graves.ts";
-import { duelProgress, extendHistory, huntProgress, masteryHunt, masteryOf, rivalFloor } from "./mastery.ts";
+import { duelProgress, extendHistory, huntProgress, masteryHunt, masteryOf, matchProgress, rivalFloor } from "./mastery.ts";
 
 const fighter = { genome: new Uint8Array(32).fill(28), level: 20 };
 const fight = { seed: new Uint8Array(32), a: fighter, rounds: 20 };
@@ -139,6 +139,46 @@ test("duel forecasts match recorded new and repeat wins for every item and both 
           repeatGain: outings.length ? read(duel(1, item)).score - m.score : 0,
         });
       }
+    }
+  }
+});
+
+test("a specific match requires complete history, another wallet and the equipped rating floor", () => {
+  const rival = { serial: 1n, key: "key-1", rating: 190 };
+  assert.equal(matchProgress({ ...score(), older: true }, 1, true, rival, 211), undefined);
+  assert.equal(matchProgress(score(), 1, true, { ...rival, key: "" }, 211), undefined);
+  assert.equal(matchProgress(score(), 1, true, rival, 212), undefined);
+  assert.deepEqual(matchProgress(score(), 1, true, rival, 211), {
+    rivalGain: 7, gearGain: 5, scoreOnWin: 12, rankOnWin: "Scout", saved: false,
+  });
+});
+
+test("a traded hero can increase the matching even when both the wallet and hero have been beaten", () => {
+  const outings = [duel(1, 0), { ...duel(2, 0), rivalKey: "key-1" }, { ...duel(3, 0), rivalKey: "key-1" },
+    { ...duel(2, 0), against: 1n }, { ...duel(3, 0), against: 1n }];
+  const m = score(...outings);
+  assert.equal(m.rivals, 2);
+  assert.equal(matchProgress(m, 0, true, { serial: 2n, key: "key-2", rating: 500 }, 500)?.rivalGain, 7);
+  assert.equal(matchProgress(m, 0, true, { serial: 1n, key: "key-4", rating: 500 }, 500)?.rivalGain, 0);
+  assert.deepEqual(m, score(...outings));
+});
+
+test("specific match forecasts match recorded wins across repeats, saved gear, caps and legacy worlds", () => {
+  for (const gear of [true, false]) {
+    for (const outings of [[duel(1, 0)], [duel(1, 1)], [duel(1, 1), duel(1, 2)], [1, 2, 3, 4].map(i => duel(i, i))]) {
+      const read = (...extra: Outing[]) => masteryOf(max, { outings: [...outings, ...extra], older: false }, gear);
+      const m = read();
+      for (const id of [1, 5]) {
+        for (const item of [0, 1, 2, 3, 4, 5]) {
+          const next = duel(id, item, false);
+          const win = read(next);
+          assert.deepEqual(matchProgress(m, item, gear, { serial: next.against, key: next.rivalKey, rating: 500 }, 500), {
+            rivalGain: win.arena - m.arena, gearGain: win.equipment - m.equipment,
+            scoreOnWin: win.score, rankOnWin: win.rank, saved: win.items.size > m.items.size && win.equipment === m.equipment,
+          });
+        }
+      }
+      assert.deepEqual(m, read());
     }
   }
 });

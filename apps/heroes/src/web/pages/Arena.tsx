@@ -8,8 +8,9 @@ import { go, sats } from "../state.ts";
 import { Icon } from "../ui/GameHud.tsx";
 import { serialLabel } from "../ui/HeroCard.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
-import { ArenaBoard, ArenaTabs, ItemChoice, useArena, type Posting } from "./ArenaBoard.tsx";
+import { ArenaBoard, ArenaTabs, ItemChoice, useArena, type ArenaState, type Posting } from "./ArenaBoard.tsx";
 import { choicesOf, choosing, clock, declares, hours, opponentLines, type Accepting } from "./challenges.ts";
+import { MatchReward } from "./DuelScout.tsx";
 
 interface Post extends Posting { readonly kind: "post"; readonly auto: boolean }
 interface Accept extends Accepting { readonly kind: "accept"; readonly auto: boolean }
@@ -17,6 +18,10 @@ type Sheet = Post | Accept;
 
 export function Arena({ route }: { route: string }) {
   const arena = useArena("duel", route, entryRefusal);
+  return <ArenaView arena={arena} route={route} />;
+}
+
+export function ArenaView({ arena, route }: { arena: ArenaState; route: string }) {
   const { game, world, say } = arena;
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [acceptAuto, setAcceptAuto] = useState(true);
@@ -99,6 +104,7 @@ export function Arena({ route }: { route: string }) {
             ]}
             onConfirm={(sign) => accept(sheet, sign)} onCancel={() => setSheet(null)}>
             <ItemChoice choices={choicesOf(world, sheet.acceptor, sheet.row.order.terms.terms)} value={sheet.item} onChange={(item) => setSheet({ ...sheet, ...choosing(world, sheet, item) })} />
+            <MatchReward hero={sheet.acceptor} rival={sheet.orderer} item={sheet.item} rating={sheet.live.rating} />
           </SignSheet>
         );
       })()}
