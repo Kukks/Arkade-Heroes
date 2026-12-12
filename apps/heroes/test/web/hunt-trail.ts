@@ -25,15 +25,41 @@ try {
     const fits = async () => {
       const spill = await page.evaluate(async () => {
         await document.fonts.ready;
-        return [...document.querySelectorAll("html, .hunt-trail, .hunt-forecast, .hunt-xp, dialog[open]")]
+        return [...document.querySelectorAll("html, .mastery-goal, .mastery-goal a, .hunt-trail, .hunt-forecast, .hunt-xp, dialog[open]")]
           .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
       });
       assert.deepEqual(spill, [], "Overflow at " + width + "px in " + spill.join(", "));
     };
     const heroState = () => page.locator(".xp-gauge, .energy-gauge, .mastery-meter, .mock-game-topbar .pill").allTextContents();
-    await page.goto(base + "test/web/game-mocks.html?canvas#/hero/4294967303");
-    const goal = page.locator(".mastery-goal a");
-    await goal.filter({ hasText: /Frost at depth 8.*\+2 on win/ }).waitFor();
+    const fixture = base + "test/web/game-mocks.html?canvas";
+    const hero = "#/hero/4294967303";
+    const goal = page.locator('.mastery-goal a[href^="#/hunt"]');
+    const rival = page.locator('.mastery-goal a[href^="#/arena"]');
+    const checkDuel = async (item: number, gain: number) => {
+      await rival.waitFor();
+      const score = "7 → " + (7 + gain);
+      const link = await rival.innerText();
+      for (const text of ["New rival", "+" + gain + " on win", score, "Scout"]) assert.ok(link.includes(text), link);
+      await fits();
+      const state = await heroState();
+      await rival.click();
+      const plan = page.locator(".duel-plan");
+      await plan.filter({ hasText: "+" + gain + " mastery" }).waitFor();
+      const params = new URLSearchParams(new URL(page.url()).hash.split("?")[1]);
+      assert.equal(params.get("hero"), "4294967303");
+      assert.equal(Number(params.get("item")), item);
+      assert.ok((await plan.innerText()).includes(score));
+      assert.equal(await page.locator("dialog[open]").count(), 0);
+      await page.goBack();
+      await rival.waitFor();
+      assert.deepEqual(await heroState(), state);
+    };
+    await page.goto(fixture + hero);
+    await goal.waitFor();
+    const hunt = await goal.innerText();
+    for (const text of ["Frost at depth 8", "+2 on win", "7 → 9"]) assert.ok(hunt.includes(text), hunt);
+    assert.equal(await goal.getAttribute("href"), "#/hunt?hero=4294967303&element=5&depth=8");
+    await checkDuel(0, 7);
     const before = await heroState();
     await goal.click();
     await page.getByRole("heading", { name: "Frost Wilds" }).waitFor();
@@ -86,10 +112,27 @@ try {
     await page.locator(".hunt-hero a").click();
     await goal.waitFor();
     assert.deepEqual(await heroState(), before);
+
+    await page.goto(fixture + "&rookie" + hero);
+    await goal.waitFor();
+    const rookie = await goal.innerText();
+    for (const text of ["+1 on entry", "+1 on win", "0 → 2"]) assert.ok(rookie.includes(text), rookie);
+    await fits();
+    const fresh = await heroState();
+    await goal.click();
+    await forecast.filter({ hasText: "+1 mastery on win" }).waitFor();
+    assert.match(await forecast.innerText(), /\+1 training on entry/);
+    assert.match(await forecast.innerText(), /0 → 2/);
+    await page.locator(".hunt-hero a").click();
+    await goal.waitFor();
+    assert.deepEqual(await heroState(), fresh);
+
+    await page.goto(fixture + "&duelGear" + hero + "?panel=record");
+    await checkDuel(1, 12);
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log("Hunt mastery, mark selection, XP preview, depth presets and free scouting passed at 390 and 1280px");
+  console.log("Mastery paths, duel gear, hunt marks, XP preview, depth presets and free scouting passed at 390 and 1280px");
 } finally {
   await browser.close();
   await server.close();

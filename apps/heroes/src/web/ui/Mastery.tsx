@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { K, levelOf } from "../../engine/fight.ts";
 import { ELEMENTS, elementOf } from "../../engine/genome.ts";
+import { itemsOf } from "../../world/forge.ts";
 import { historyOf, type History } from "../../world/graves.ts";
 import { publicHeroBySerial } from "../../world/heroes.ts";
+import { XP_PER_ENERGY } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
+import { HUNT_ENERGY } from "../../world/wilds.ts";
 import type { World } from "../../world/world.ts";
-import { extendHistory, masteryHunt, masteryOf } from "../mastery.ts";
+import { extendHistory, huntProgress, masteryDuel, masteryHunt, masteryOf, type MasteryScore } from "../mastery.ts";
 import { plain } from "../plain.ts";
+import { Icon } from "./GameHud.tsx";
 import { GearGlyph } from "./GearGlyph.tsx";
 import { Rune, ZONE_LIGHT } from "./WildsControls.tsx";
 import "./Mastery.css";
@@ -75,6 +80,49 @@ export function Crest({ tier }: { tier: number }) {
   );
 }
 
+function Outcome({ m, win }: { m: MasteryScore; win: { scoreOnWin: number; rankOnWin: string } }) {
+  return <span className="mastery-outcome">
+    <b>{m.score} → {win.scoreOnWin}</b>
+    {win.rankOnWin !== m.rank && <strong><Icon name="crown" />{win.rankOnWin}</strong>}
+  </span>;
+}
+
+function Routes({ m, world, hero }: { m: MasteryScore; world: World; hero: Hero }) {
+  const gear = world.manifest.gear;
+  const genome = hero.sheet.genome as Uint8Array;
+  const target = masteryHunt(m, elementOf(genome));
+  const xp = hero.state.xp as bigint;
+  const perHunt = HUNT_ENERGY * XP_PER_ENERGY;
+  const level = levelOf(xp + perHunt);
+  const entries = m.nextLevel && Math.ceil((m.nextLevel ** 2 * K.LEVEL_DIV - Number(xp)) / Number(perHunt));
+  const hunt = target && huntProgress(m, target.element, target.depth, level);
+  const duel = masteryDuel(m, genome, gear && itemsOf(gear, hero.coin).map(item => item.kind));
+  const name = duel?.item ? gear?.kinds[duel.item - 1]?.name : undefined;
+  const serial = hero.serial;
+  return <nav className="mastery-goal" aria-label="Mastery routes">
+    {target && hunt ? <a href={`#/hunt?hero=${serial}&element=${target.element}&depth=${target.depth}`}
+      style={{ "--route": ZONE_LIGHT[target.element] } as CSSProperties}>
+      <Rune element={target.element} />
+      <span>Hunt {ELEMENTS[target.element]} at depth {target.depth}
+        <small>{hunt.trainingGain > 0 && `+${hunt.trainingGain} on entry · `}+{hunt.zoneGain} on win</small>
+      </span>
+      <Outcome m={m} win={hunt} />
+    </a> : m.nextLevel && <a href={`#/hunt?hero=${serial}`}>
+      <Icon name="star" /><span>Train to level {m.nextLevel}<small>+1 after {entries} {entries === 1 ? "hunt" : "hunts"}</small></span>
+    </a>}
+    {duel ? <a href={`#/arena?hero=${serial}${duel.item ? "&item=" + duel.item : ""}`}>
+      <GearGlyph kind={duel.item} />
+      <span>{duel.rivalGain ? "New rival" : "Rival"} rated {duel.floor}+
+        <small>+{duel.scoreOnWin - m.score} on win · {name ?? (duel.gearGain ? "Saved gear mark" : "Full duel")}</small>
+        <span className="sr-only">Win a full duel{duel.rivalGain > 0 && " against a new hero from a new wallet"}. Turn off auto-concede.</span>
+      </span>
+      <Outcome m={m} win={duel} />
+    </a> : gear && m.equipment < 20 && <a href={`#/hero/${serial}?panel=kit`}>
+      <Icon name="trials" /><span>Choose another item<small>Win a full duel for a new gear mark</small></span>
+    </a>}
+  </nav>;
+}
+
 export function MasteryView({ read, world, serial, hero, owned = false, compact = false }: Subject & {
   read: MasteryRead; compact?: boolean; owned?: boolean;
 }) {
@@ -87,14 +135,8 @@ export function MasteryView({ read, world, serial, hero, owned = false, compact 
   </div>;
   if (!m) return foot;
   const gear = world.manifest.gear;
-  const target = hero && masteryHunt(m, elementOf(hero.sheet.genome as Uint8Array));
   const hunt = (element: number, depth: number) => `#/hunt?hero=${serial}&element=${element}&depth=${depth}`;
   const arena = `#/arena?hero=${serial}`;
-  const goal = target
-    ? <a href={hunt(target.element, target.depth)}><Rune element={target.element} /> Hunt {ELEMENTS[target.element]} at depth {target.depth} · {m.older && "up to "}+{target.gain} on win →</a>
-    : m.rivals < 4 ? <a href={arena}>Beat a new rival →</a>
-    : gear && m.equipment < 20 ? <a href={`#/hero/${serial}?panel=kit`}>Choose another item →</a>
-    : m.nextLevel ? <a href={`#/hunt?hero=${serial}`}>Reach level {m.nextLevel} →</a> : null;
 
   return (
     <section className={compact ? "mastery mastery-mini" : "mastery"} data-tier={m.tier} aria-label="Mastery">
@@ -102,11 +144,12 @@ export function MasteryView({ read, world, serial, hero, owned = false, compact 
         <Crest tier={m.tier} />
         <div className="mastery-title"><span>Mastery</span><strong>{m.rank}</strong></div>
         <div className="mastery-meter">
-          <div><b>{m.score}{m.older && "+"} / 100</b>{!compact && m.next && <span>{m.next.at - m.score} to {m.next.name}</span>}</div>
+          <div><b>{m.score}{m.older && "+"} / 100</b>{!compact && !more && m.next && <span>{m.next.at - m.score} to {m.next.name}</span>}</div>
           <div aria-hidden="true"><i style={{ width: `${m.score}%` }} /></div>
         </div>
-        {!compact && owned && goal && <div className="mastery-goal">{goal}</div>}
+        {!compact && owned && hero && m.next && !more && <Routes m={m} world={world} hero={hero} />}
       </div>
+      {!compact && owned && more && foot}
       {!compact && <details>
         <summary>Mastery goals</summary>
         <div className="mastery-track">
@@ -142,7 +185,7 @@ export function MasteryView({ read, world, serial, hero, owned = false, compact 
           <span>{m.nextLevel ? `Reach level ${m.nextLevel} for another point.` : "Maximum training reached."} Mastery awards a title and leaves combat stats unchanged.</span>
         </div>
       </details>}
-      {foot}
+      {(compact || !owned || !more) && foot}
     </section>
   );
 }

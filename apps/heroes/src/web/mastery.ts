@@ -101,6 +101,17 @@ export function duelProgress(m: MasteryScore, item: number, gear: boolean) {
   return { ...win, repeatGain: duelPoints(m.rivals, items, gear).equipment - m.equipment };
 }
 
+export function masteryDuel(m: MasteryScore, genome: Uint8Array, held?: number[]) {
+  if (m.older) return;
+  const base = block(genome, m.level);
+  const item = held?.find(kind => {
+    const stat = GEAR[kind - 1]?.stat;
+    return stat && !m.items.has(kind) && equip(base, kind)[stat] > base[stat];
+  }) ?? 0;
+  const win = duelProgress(m, item, !!held);
+  if (win.scoreOnWin > m.score) return { ...win, item, floor: rivalFloor(rating(equip(base, item))) };
+}
+
 export function matchProgress(m: MasteryScore, item: number, gear: boolean,
   rival: { serial: bigint; key: string; rating: number }, mine: number) {
   if (m.older || !rival.key || rival.rating < rivalFloor(mine)) return;

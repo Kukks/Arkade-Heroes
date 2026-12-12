@@ -27,14 +27,30 @@
 .mastery-meter b { font: 700 .88rem var(--font-hud); color: var(--text); }
 .mastery-meter > div:last-child { height: .55rem; background: var(--line); }
 .mastery-meter i { display: block; height: 100%; background: var(--rank); transform-origin: left; }
-.mastery-goal a {
-    display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; padding: .3rem .65rem;
-    border-block: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
-    background: color-mix(in srgb, var(--gold) 8%, transparent);
-    color: var(--gold); font-weight: 700; font-size: .94rem;
+.mastery-goal {
+    display: grid; flex: 1 1 39rem; min-width: 0; gap: .45rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
 }
-.mastery-goal a:hover { background: color-mix(in srgb, var(--gold) 15%, transparent); }
-.mastery-goal svg { flex: none; }
+.mastery-goal a {
+    --route: var(--gold);
+    display: flex; align-items: center; gap: .55rem; min-height: 52px; padding: .38rem .55rem;
+    background: linear-gradient(110deg, color-mix(in srgb, var(--route) 17%, transparent), transparent 80%), #0b1429;
+    border-block: 1px solid color-mix(in srgb, var(--route) 34%, transparent);
+    border-left: 3px solid var(--route);
+    color: var(--text); font-weight: 700; font-size: .94rem; line-height: 1.25;
+}
+.mastery-goal a::after {
+    content: ""; width: .44rem; height: .44rem; flex: none; transform: rotate(45deg);
+    border: solid var(--route); border-width: 2px 2px 0 0; margin-right: .25rem;
+}
+.mastery-goal a:is(:hover, :focus-visible) { background-color: var(--surface-2); outline: 2px solid var(--route); }
+.mastery-goal a > svg { flex: none; width: 1.85rem; height: 1.85rem; color: var(--route); }
+.mastery-goal .gear-glyph { width: 2.3rem; }
+.mastery-goal small { display: block; font-size: .82rem; font-weight: 500; color: var(--route); }
+.mastery-outcome { display: grid; justify-items: end; margin-left: auto; white-space: nowrap; }
+.mastery-outcome b { font: 700 .88rem var(--font-hud); }
+.mastery-outcome strong { display: flex; align-items: center; gap: .26rem; font-size: .8rem; color: var(--gold); }
+.mastery-outcome svg { width: .9rem; height: .9rem; }
 .mastery details { margin-top: .55rem; }
 .mastery summary { cursor: pointer; color: var(--text); font-weight: 700; width: fit-content; padding-block: .3rem; }
 .mastery summary:focus-visible, .mastery-source button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -85,6 +101,11 @@
     .mastery-mini .mastery-meter { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: no-preference) {
+    .mastery-goal a { animation: mastery-route .32s ease-out backwards; }
+    .mastery-goal a + a { animation-delay: .08s; }
+    .mastery-outcome strong { animation: mastery-crest .45s .26s cubic-bezier(.15,.85,.25,1.3) backwards; }
+    .mastery-goal a:is(:hover, :focus-visible) > :is(svg, .gear-glyph) { animation: mastery-crest .32s ease-out; }
+    @keyframes mastery-route { from { transform: translateX(-.6rem); opacity: .2; } }
     .mastery-meter i { transition: width .5s ease-out; animation: mastery-fill .6s ease-out; }
     .mastery-crest { animation: mastery-crest .45s cubic-bezier(.15,.85,.25,1.3); }
     @keyframes mastery-fill { from { transform: scaleX(0); } }

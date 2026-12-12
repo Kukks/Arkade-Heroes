@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { K } from "../engine/fight.ts";
+import { rating } from "../engine/duel.ts";
+import { K, block, equip } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
 import type { Outing } from "../world/graves.ts";
-import { duelProgress, extendHistory, huntProgress, masteryHunt, masteryOf, matchProgress, rivalFloor } from "./mastery.ts";
+import { duelProgress, extendHistory, huntProgress, masteryDuel, masteryHunt, masteryOf, matchProgress, rivalFloor } from "./mastery.ts";
 
 const fighter = { genome: new Uint8Array(32).fill(28), level: 20 };
 const fight = { seed: new Uint8Array(32), a: fighter, rounds: 20 };
@@ -92,6 +93,30 @@ test("the next hunt targets an unearned milestone near the hero's level, preferr
   assert.deepEqual(masteryHunt(veteran, 4), { element: 6, depth: 8, gain: 2 });
   assert.equal(masteryHunt(score(...ELEMENTS.map((_, element) => hunt(element, 1))), 3), undefined);
   assert.equal(rivalFloor(211), 190);
+});
+
+test("the duel route skips zero bonuses and marked gear, and checks the chosen loadout's rating", () => {
+  const genome = new Uint8Array(32);
+  const m = score(duel(1, 3));
+  const route = masteryDuel(m, genome, [1, 3, 4])!;
+  assert.equal(route.item, 4);
+  assert.equal(route.floor, rivalFloor(rating(equip(block(genome, 0), 4))));
+  assert.equal(route.scoreOnWin, score(duel(1, 3), duel(2, 4)).score);
+  assert.equal(masteryDuel(m, genome, [1, 3])!.item, 0);
+  assert.equal(masteryDuel(m, genome, [])!.rivalGain, 7);
+  assert.equal(masteryDuel({ ...m, older: true }, genome, [4]), undefined);
+  const legacy = masteryOf(0n, { outings: [], older: false }, false);
+  assert.equal(masteryDuel(legacy, genome)!.rivalGain, 10);
+});
+
+test("a saved item can unlock a promotion and a full rival roster only suggests missing gear", () => {
+  const { genome } = fighter;
+  const saved = score(duel(1, 1), duel(1, 2), duel(1, 3), duel(2, 0));
+  assert.equal(masteryDuel(saved, genome, [])!.rankOnWin, "Ranger");
+  const full = score(...[1, 2, 3, 4].map(i => duel(i, 3)));
+  assert.equal(masteryDuel(full, genome, [3]), undefined);
+  assert.equal(masteryDuel(full, genome, [4])!.scoreOnWin, full.score + 5);
+  assert.equal(masteryDuel(full, genome, [4])!.rivalGain, 0);
 });
 
 test("only fought, competitive wins against other owners count, using the winner's equipped side", () => {

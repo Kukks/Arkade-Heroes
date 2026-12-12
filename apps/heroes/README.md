@@ -287,6 +287,10 @@ Each recipe faces the same 256 practice draws as **No gear**. The change in wins
 
 ### Mastery
 
+On your hero’s **Play** or **Record** tab, compare the next hunt with a full duel. Each route shows your score now and after a win. A crown marks a new title. Hunts separate the Training point earned on entry from the Wilds points earned on victory. If you have cleared the nearby marks, the route counts hunts to the next Training point.
+
+The duel route suggests the first unmarked item in catalog order that your hero carries and can use for a stat increase. Its rating requirement includes the bonus. A new rival means a new hero from another wallet you haven’t beaten yet. Follow either route to review the setup. Nothing starts or posts until you confirm. Complete a partial record to see both forecasts.
+
 In **Arena → Duels**, pick a hero and one item from its bag. The preview shows the rival rating needed for mastery, the stat change and the title you could reach by winning a full duel against a new hero from a new wallet. Stars mark items already used in qualifying wins. A repeat win can add a missing item mark. Each distinct rival unlocks credit for one mark, including ones saved from earlier wins. Select **Check older fights** to complete a partial record before comparing points.
 
 **Set up mastery duel** prepares a challenge with no stake, ratings within 10% and auto-concede off for that post. It leaves the acceptance setting alone. Review the terms before posting. The other player controls their own auto-concede setting.
