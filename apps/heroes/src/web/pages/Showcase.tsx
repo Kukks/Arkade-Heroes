@@ -7,6 +7,7 @@ import { GameContext } from "../state.ts";
 import { chime, Icon } from "../ui/GameHud.tsx";
 import { tierName } from "../ui/HeroCard.tsx";
 import { BookCover } from "./BookCover.tsx";
+import { Wardrobe } from "./Wardrobe.tsx";
 import { STARTERS, frameStyle, lookHref } from "./Gallery.tsx";
 import "./Showcase.css";
 
@@ -66,6 +67,7 @@ function Collection({ frames, look }: Showcase) {
         <div className="btn-row">
           <a className="btn primary" href={wearHref("#/trials", costume, 1)}><Icon name="trials" />Wear in Trials</a>
           <a className="btn" href={lookHref(costume)}>Remix look</a>
+          <Wardrobe look={costume} />
         </div>
         <p>Free costume. Your fighter keeps the same stats.</p>
       </div>

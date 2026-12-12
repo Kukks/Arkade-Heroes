@@ -106,7 +106,10 @@ export function App() {
   const [boot_, setBoot] = useState<Boot>({ phase: "loading" });
   const [audited, setAudited] = useState<Opened | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [phrase, setPhrase] = useState(storedPhrase);
+  const [phrase, setPhrase] = useState(() => {
+    try { return storedPhrase(); } catch { return undefined; }
+  });
+  const storageBlocked = phrase === undefined;
   const [notice, setNotice] = useState<string | null>(null);
   const [game, setGame] = useState<Game | { error: string } | null>(null);
   const standalone = path === "/trials" || path === "/gallery" || path === "/fight" || path === "/guide" || path === "/showcase";
@@ -120,7 +123,7 @@ export function App() {
   useSyncExternalStore(active?.subscribe ?? idle, () => active?.lane?.id);
 
   useEffect(() => {
-    if (!requested) return;
+    if (!requested || storageBlocked) return;
     let live = true;
     setBoot({ phase: "loading" });
     openPinnedWorld().then(
@@ -128,7 +131,7 @@ export function App() {
       (e: { what?: string; why?: string; final?: boolean }) => live && setBoot({ phase: "failed", what: e.what ?? "Could not start.", why: e.why ?? startupReason(e), final: e.final === true }),
     );
     return () => { live = false; };
-  }, [attempt, requested]);
+  }, [attempt, requested, storageBlocked]);
 
   const world = boot_.phase === "ready" ? boot_.world : null;
   const opened = audited?.world === world ? audited : null;
@@ -171,10 +174,13 @@ export function App() {
   const comparisonHeroes = useSyncExternalStore(comparisonGame?.subscribe ?? idle, () => comparisonGame?.snapshot.heroes);
 
   let page;
-  const guest = !phrase && !unaudited && (path === "/" || path === "/arena/accept");
+  const guest = !phrase && !unaudited && (path === "/" || path === "/arena/accept" || (storageBlocked && !standalone));
   const failed = boot_.phase === "failed" && <Failure what={boot_.what} why={boot_.why} retry={boot_.final ? undefined : retry} />;
   if (path === "/trials") page = <Trials query={query} key={route} />;
   else if (path === "/guide") page = <Suspense fallback={<p role="status">Opening the field guide…</p>}><Guide query={query} /></Suspense>;
+  else if (storageBlocked && !standalone) page = <Welcome offline={<p role="status">
+    This browser blocked site storage. Allow storage and reload to open your wallet or save looks.
+  </p>} />;
   else if (guest) page = opened ? <Welcome onEnter={enter} invite={path === "/arena/accept"} />
     : <Welcome offline={failed ? <details className="page-disclosure" open={Boolean(import.meta.env.VITE_WORLD) || (boot_.phase === "failed" && boot_.what === "The operator does not run this world.")}><summary>Online world unavailable</summary>{failed}</details>
       : <p className="status-line"><span className="dot wait" />Opening the world…</p>} />;

@@ -101,10 +101,62 @@ try {
       assert.equal(await friend.getByRole("button", { name: /Use original|Wear look/ }).count(), 0);
     }
     await friend.close();
+
+    const atlas = "47-12-14-0-1-1";
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("heroes.wardrobe.v1") ?? "[]"));
+    const wardrobe = page.getByRole("dialog", { name: "Wardrobe" });
+    const slots = wardrobe.locator("button.wardrobe-slot");
+    await page.goto(base + "#/showcase?book=ffffffffffff&look=" + atlas);
+    await press("Save look");
+    assert.deepEqual(await saved(), [atlas]);
+    await page.goto(base + "#/gallery?look=" + look + "&hero=2&relic=1&day=2026-03-15&rival=0");
+    await press("Save look");
+    await page.reload();
+    await press("Open wardrobe");
+    assert.deepEqual(await saved(), [look, atlas]);
+    await slots.last().click();
+    await wardrobe.getByRole("button", { name: "Share", exact: true }).click();
+    await wardrobe.getByText("Link copied.").waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), base + "#/gallery?look=" + atlas);
+    await fits(page);
+    await page.keyboard.press("Escape");
+    await wardrobe.waitFor({ state: "hidden" });
+    const course = (code: string) => "#/trials?day=2026-03-15&rival=0&hero=2&look=" + code + "&relic=1";
+    assert.equal(await play.getAttribute("href"), course(look));
+    await press("Open wardrobe");
+    await slots.last().click();
+    await press("Use look");
+    await wardrobe.waitFor({ state: "hidden" });
+    assert.equal(await play.getAttribute("href"), course(atlas));
+    assert.equal(await page.locator('.gallery-pieces [aria-pressed="true"]').innerText(), "Atlas Prime");
+    assert.equal(await page.locator('.gallery-tiers [aria-pressed="true"]').innerText(), "Legendary");
+    await fits(page);
+    await press("Saved look");
+    await press("Remove");
+    await press("Remove look");
+    assert.deepEqual(await saved(), [look]);
     await page.close();
   }
+  const blocked = await guest(390);
+  await blocked.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Blocked", "SecurityError"); } });
+  });
+  await blocked.goto(base + "#/gallery?look=" + look);
+  await blocked.getByRole("button", { name: "Save look", exact: true }).click();
+  const unable = blocked.getByRole("dialog", { name: "Wardrobe" });
+  await unable.getByText(/couldn’t save changes/).waitFor();
+  await unable.getByRole("button", { name: "Share", exact: true }).click();
+  await unable.getByText("Link copied.").waitFor();
+  assert.equal(await blocked.evaluate(() => navigator.clipboard.readText()), base + "#/gallery?look=" + look);
+  await blocked.keyboard.press("Escape");
+  await blocked.getByRole("link", { name: /Play trials/ }).click();
+  await blocked.locator(".trial-costume").waitFor();
+  await blocked.goto(base + "#/wallet");
+  await blocked.getByText(/blocked site storage/).waitFor();
+  assert.equal(await blocked.locator(".start-world, #restore-wallet").count(), 0);
+  await blocked.close();
   assert.deepEqual(errors, []);
-  console.log("Gallery costume, scouting, combat, challenge and invalid links passed at 390, 681 and 1280px");
+  console.log("Gallery wardrobe, scouting, combat, challenge and invalid links passed at 390, 681 and 1280px");
 } finally {
   await browser.close();
   await server.close();

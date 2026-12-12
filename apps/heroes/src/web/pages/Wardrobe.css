@@ -1,0 +1,98 @@
+.gallery-preview { position: relative; }
+.wardrobe-tools {
+  position: absolute; z-index: 1; inset: .72rem .72rem auto; pointer-events: none;
+  display: flex; justify-content: space-between; align-items: flex-start;
+}
+.wardrobe-tools button, .wardrobe-save {
+  display: inline-flex; gap: .42rem; align-items: center; justify-content: center;
+  min-height: 44px; padding: .38rem .7rem; border: 1px solid #9faecb; border-radius: 5px;
+  font: 700 .88rem/1 var(--font-body); background: #0b152fef; color: var(--text);
+  box-shadow: 0 3px #081122; pointer-events: auto; cursor: pointer;
+}
+.wardrobe-tools b { color: var(--accent); font-family: var(--font-hud); }
+.wardrobe-tools button:hover, .wardrobe-save:hover { color: white; border-color: var(--gold); background: #203250; }
+.wardrobe-tools .wardrobe-save, .wardrobe-save { color: var(--gold); border-color: #efc566; }
+.wardrobe-save .hud-icon { width: 1.05rem; }
+.wardrobe-tools .wardrobe-save[data-saved=true], .wardrobe-save[data-saved=true] {
+  background: linear-gradient(#fff0aa,#ffc957); border-color: #fff3bd; color: #442711; box-shadow: 0 3px #895026;
+}
+body:has(.wardrobe[open]) { overflow: hidden; }
+dialog.wardrobe {
+  width: min(94vw, 48rem); max-width: none; max-height: 94dvh; padding: 0; overflow: auto; overscroll-behavior: contain;
+  border: 2px solid #c3954f; border-radius: 9px; background: #0c1932; color: var(--text);
+  box-shadow: inset 0 0 0 4px #162645, 0 6px #603c25, 0 12px 54px #020613;
+}
+.wardrobe::backdrop { background: #03081bd9; }
+.wardrobe header, .wardrobe footer, .wardrobe h2 { display: flex; align-items: center; gap: .7rem; }
+.wardrobe header { padding: .6rem .8rem; }
+.wardrobe header h2 { margin: 0; color: var(--gold); font: 2.1rem/1 var(--font-display); }
+.wardrobe header b { color: var(--muted); font: 700 .84rem var(--font-hud); }
+.wardrobe header .btn { margin-left: auto; padding: 0; width: 44px; min-height: 42px; font-size: 1.5rem; }
+.wardrobe-room { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); align-items: stretch; background: #080f24; }
+.wardrobe-mirror {
+  display: grid; position: relative; isolation: isolate; overflow: hidden; align-items: center; justify-items: center;
+  background: linear-gradient(#180d3a33, #160e2a11 45%, #050920f2 100%), url("../art/realm.webp") center 66%/cover;
+}
+.wardrobe-mirror .creature {
+  position: absolute; top: 3%; height: 75%; width: 95%; object-fit: contain; filter: drop-shadow(0 7px 5px #06112999);
+}
+.wardrobe-mirror div {
+  z-index: 1; align-self: end; padding: .3rem .6rem .75rem; width: 100%; text-align: center;
+  text-shadow: 0 2px 3px #010613; background: linear-gradient(transparent, #070e24b0 55%); font-size: .79rem;
+}
+.wardrobe-mirror strong { display: block; font: 2rem/1.1 var(--font-display); color: #fff4cd; }
+.wardrobe-rack {
+  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .45rem; align-content: center; padding: 1rem;
+  background: repeating-linear-gradient(90deg, transparent 0 24px, #94c2ff08 24px 25px), #101d39;
+}
+.wardrobe-rack > * {
+  display: grid; place-items: center; padding: 0; position: relative; min-width: 0; aspect-ratio: 1;
+  border: 1px solid #304464; border-radius: 5px; background: #0a162b; color: #33486b;
+}
+.wardrobe-rack button { cursor: pointer; border-color: #587198; background: radial-gradient(ellipse at 50% 30%, #3b527b, #101c34); }
+.wardrobe-rack .creature { position: absolute; height: 100%; width: 100%; object-fit: contain; }
+.wardrobe-rack [aria-pressed=true] {
+  border-color: #fff2a3; box-shadow: 0 0 0 2px #e79e3d, 0 0 12px #ec912944;
+  background: radial-gradient(ellipse at 50% 30%,#bb7b35,#372336);
+}
+.wardrobe-rack button:hover { border-color: var(--accent); }
+.wardrobe-draft b { position: absolute; bottom: 1px; border-radius: 2px; background: #04152fed; color: var(--accent); padding: 1px 5px; font: bold .72rem var(--font-body); }
+.wardrobe-note { min-height: 2rem; padding: .7rem .8rem .1rem; text-align: center; color: #d3e2f8; font-size: .9rem; }
+.wardrobe footer { padding: .65rem .85rem 1rem; flex-wrap: wrap; justify-content: center; }
+.wardrobe footer .btn { min-height: 44px; }
+.wardrobe footer .wardrobe-remove { color: #ffb7bd; border-color: var(--danger); }
+.wardrobe footer .share-copied, .wardrobe footer .share-manual { order: 2; flex-basis: 100%; text-align: center; }
+@media (max-width: 800px) {
+  .showcase .wardrobe-save { width: 44px; padding: 0; }
+  .showcase .wardrobe-save span { display: none; }
+  .wardrobe-tools { inset: .5rem .5rem auto; }
+  .wardrobe-tools button { font-size: .81rem; padding-inline: .5rem; gap: .3rem; }
+}
+@media (max-width: 650px) {
+  .wardrobe-room { grid-template-columns: minmax(0, 1fr); }
+  .wardrobe-mirror { height: clamp(9rem, 28dvh, 15rem); }
+  .wardrobe-mirror .creature { height: 74%; top: 0; }
+  .wardrobe-mirror div { padding: .1rem .4rem .45rem; }
+  .wardrobe-mirror strong { font-size: 1.7rem; }
+  .wardrobe-rack { grid-template-columns: repeat(4, minmax(0, min(10.8dvh, 6rem))); justify-content: center; padding: .75rem; }
+  .wardrobe footer { gap: .5rem; padding-inline: .5rem; }
+  .wardrobe footer .btn { padding-inline: .75rem; }
+  .wardrobe-note { font-size: .84rem; }
+}
+@media (max-width: 365px) {
+  .showcase .btn-row > a.btn { padding-inline: .4rem; }
+  .showcase .btn-row > a.primary { font-size: 1.2rem; }
+  .showcase .btn-row > a .hud-icon { display: none; }
+  .wardrobe-tools button span { display: none; }
+  .wardrobe-tools .wardrobe-save { width: 44px; }
+  .wardrobe footer .btn { padding-inline: .5rem; }
+  .wardrobe footer .share-trigger svg { display: none; }
+}
+@keyframes wardrobe-spark { 40% { transform: scale(1.42) rotate(-12deg); filter: brightness(1.7); } }
+@media (prefers-reduced-motion: no-preference) {
+  .wardrobe[open] { animation: page-in .22s ease-out; }
+  .wardrobe-mirror .creature { animation: title-land .28s ease-out; }
+  .wardrobe-save[data-saved=true] .hud-icon { animation: wardrobe-spark .42s ease-out; }
+  .wardrobe-slot .creature { transition: transform .18s ease-out; }
+  .wardrobe-slot:hover .creature { transform: translateY(-4%); }
+}

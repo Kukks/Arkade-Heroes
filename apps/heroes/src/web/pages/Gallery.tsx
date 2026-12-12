@@ -5,6 +5,7 @@ import { CHAMPIONS, readRun, trialDay, trialUrl } from "../trials.ts";
 import { Creature } from "../render/Creature.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { Icon, Sparks, chime } from "../ui/GameHud.tsx";
+import { Wardrobe } from "./Wardrobe.tsx";
 import { TIERS } from "../ui/HeroCard.tsx";
 import {
   BODY_PAINTS, CRESTS, CREST_FINISHES, FRAMES, MANTLE_PAINTS, MANTLES, PORTRAIT_COMBINATIONS,
@@ -26,6 +27,7 @@ export const STARTERS = FRAMES.map((_, index): HeroLook => ({
 }));
 
 const randomIndex = (size: number) => Math.floor(Math.random() * size);
+const tierFor = (look: HeroLook) => Math.max(...LAYERS.map(layer => pieceTier(look[layer.part])));
 
 function pieceStyle(layer: typeof LAYERS[number], index: number): CSSProperties {
   const rows = Math.ceil(layer.parts.length / 3);
@@ -56,7 +58,7 @@ export function Gallery({ query }: { query: URLSearchParams }) {
   const relic = query.get("relic");
   const play = wearHref(course, look, hero) + (relic && /^[0-3]$/.test(relic) ? `&relic=${relic}` : "");
   const [active, setActive] = useState<number>(0);
-  const [tier, setTier] = useState(() => Math.max(...LAYERS.map(l => pieceTier(look[l.part]))));
+  const [tier, setTier] = useState(() => tierFor(look));
   const preview = useRef<HTMLElement>(null);
   const pieces = useRef<HTMLDivElement>(null);
   const layer = LAYERS[active]!;
@@ -71,12 +73,19 @@ export function Gallery({ query }: { query: URLSearchParams }) {
     const list = pieces.current;
     const tile = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
     if (!list || !tile) return;
-    if (tile.offsetLeft < list.scrollLeft) list.scrollLeft = tile.offsetLeft;
-    const right = tile.offsetLeft + tile.offsetWidth;
-    if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
-    if (tile.offsetTop < list.scrollTop) list.scrollTop = tile.offsetTop;
-    const bottom = tile.offsetTop + tile.offsetHeight;
-    if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+    const reveal = () => {
+      if (tile.offsetLeft < list.scrollLeft) list.scrollLeft = tile.offsetLeft;
+      const right = tile.offsetLeft + tile.offsetWidth;
+      if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
+      if (tile.offsetTop < list.scrollTop) list.scrollTop = tile.offsetTop;
+      const bottom = tile.offsetTop + tile.offsetHeight;
+      if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+    };
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(list);
+    resize.observe(tile);
+    return () => resize.disconnect();
   }, [active, partIndex, tier]);
 
   function shuffle() {
@@ -89,8 +98,10 @@ export function Gallery({ query }: { query: URLSearchParams }) {
     setLook(next);
   }
 
-  function exploreStarter(index: number) {
-    setLook(STARTERS[index]!);
+  function loadDesign(next: HeroLook) {
+    setLook(next);
+    setTier(tierFor(next));
+    setActive(0);
     preview.current?.focus({ preventScroll: true });
     preview.current?.scrollIntoView({ block: "start" });
   }
@@ -111,6 +122,7 @@ export function Gallery({ query }: { query: URLSearchParams }) {
 
       <section className="gallery-workbench" ref={preview} tabIndex={-1} aria-labelledby="gallery-preview-heading" data-gallery-tier={TIERS[tier]?.toLowerCase()}>
         <figure className="gallery-preview">
+          <Wardrobe look={look} onUse={loadDesign} />
           <div className="gallery-stage">
             <Sparks />
             <Creature genome={PREVIEW_GENOME} look={look} label={appearance.name} transparent />
@@ -176,7 +188,7 @@ export function Gallery({ query }: { query: URLSearchParams }) {
         <h2 id="gallery-roster-heading">{TIERS[tier]} hero forms</h2>
         <div className="gallery-archetypes">
           {FRAMES.slice(tierStart, available).map(({ name, role }, index) => (
-            <button key={name} type="button" className="gallery-archetype" data-piece-tier={TIERS[tier]?.toLowerCase()} onClick={() => exploreStarter(tierStart + index)}>
+            <button key={name} type="button" className="gallery-archetype" data-piece-tier={TIERS[tier]?.toLowerCase()} onClick={() => loadDesign(STARTERS[tierStart + index]!)}>
               <Creature genome={PREVIEW_GENOME} look={STARTERS[tierStart + index]!} transparent />
               <strong>{name}</strong>
               <span>{role}</span>

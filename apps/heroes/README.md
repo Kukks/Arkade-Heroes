@@ -257,6 +257,12 @@ The forecast counts the same visible body rolls as hatching, including hidden ge
 
 ### Gallery costumes
 
+Tap the star on a shared Form book or **Save look** in the gallery to keep up to 12 costumes in **Wardrobe** on this browser. The star turns gold when a look is saved. The wardrobe stores the six visual choices for each look. Saving a costume leaves your roster, stats and collection marks unchanged.
+
+Open **Wardrobe** and pick a portrait to preview it. **Use look** loads the selection into the editor. Close the wardrobe to keep editing the original draft. If the wardrobe fills up, choose **Remove** and confirm the look to discard before saving the draft. **Share** sends a link to the selected look alone. Keep a link if you want to move a look to another browser.
+
+When the browser blocks storage, guest pages and free trials still open. You can share a look to keep it. Online play stays closed until the browser can read site storage again and you reload.
+
 Follow **Remix look** from the Form book, or open `#/gallery` as a guest. Pick the body, mantle, crest and finishes, then choose **Play trials in this look**. In Sky Trials, **Style hero** opens the gallery for your selected champion. Returning keeps the course, rival and selected relic if it is available.
 
 **Use original** restores the champion’s usual portrait, including any unlocked gilded mantle. Select another champion and choose **Wear look** to move the costume. Scouting, battles and gate replays show the current outfit. Stats, marks, cooldowns and scores still come from the original champion and relic.
@@ -382,7 +388,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:pocket-guide` | In-game guide, chapter and script navigation, keyboard focus and keeping hunt and duel choices. | Google Chrome |
 | `test:web:world-map` | Map scouting, direct travel, destination guides, prices and pending summons on touch and desktop. | Google Chrome |
-| `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
+| `test:web:costume` | Wardrobe saves, sharing and storage restrictions, gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:body-odds` | Form book goals, ranked pair previews, kinship, low purses, missing bodies and rare outcomes with fixture heroes. | Google Chrome |
 | `test:web:showcase` | Share a local snapshot, browse as a guest, try the cover costume and compare with another roster. | Google Chrome |
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
