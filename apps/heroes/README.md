@@ -191,6 +191,12 @@ In **Transactions**, pick any box or underlined term to ask Pip about it. For ex
 
 Select **See in game** in the script library to preview the scenes that cite that file or function. The scene counter opens a list. A function with no direct citation shows a notice and the file’s other scenes. Switch between **Story** and **Transactions** to follow the same action. **Copy scene** shares a link to that step and view. **Open chapter** continues there, while **Back to code** keeps your place in the source. These links follow the guide’s examples and don’t attempt to trace every call in a script.
 
+### Practice hatch
+
+On an empty **Roster**, tap the egg or focus **Practice hatch** and press Enter. Each hatch introduces one of the three Sky Trials champions. Choose **Hatch another** to cycle through them or **Play as** to take that champion into the trials. These are free previews. They leave the roster unchanged and don’t predict the outcome of a paid summon.
+
+**How summoning works** opens the Field guide at the egg reservation. The roster shows the amount still needed or opens a separate review when the wallet can cover the cost. During an outstanding payment it shows the payment status and any recovery action instead.
+
 ### Music and sound
 
 The music note toggles the score. The speaker toggles sound effects. Both start off and the browser remembers each choice independently. Tap or press a key after reloading to start the music again. The controls are also inside the Practice yard.
@@ -335,6 +341,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
 | `test:web:training` | Practice hits, relic tradeoffs, draft choices, cooldowns and saved progress on phone and desktop. | Google Chrome |
+| `test:web:first-hatch` | Empty roster, free champion reveals, Trials handoff, guide and summon payment states using local fixtures. | Google Chrome |
 | `test:web:audio` | Music and effects, mute, saved preferences, combat and browsers without audio. | Google Chrome |
 | `test:web:duel-mastery` | Duel setup, matchup scouting, gear points, linked challenges and unsigned review with local fixtures. | Google Chrome |
 | `test:web:race` | Rematch targets, hidden builds, gate scores, both replays, current and best challenge links, partial runs and invalid links. | Google Chrome |

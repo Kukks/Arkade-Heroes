@@ -8,13 +8,14 @@ import { Creature } from "../render/Creature.tsx";
 import { FRAMES, lookForGenome } from "../render/foundry/appearance.ts";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
-import { NO_LANE, roundOf } from "../game.ts";
+import { roundOf } from "../game.ts";
 import { rosterForms } from "../forms.ts";
 import { nextAction } from "../modules.ts";
 import { Move } from "../panels/Move.tsx";
-import { go, sats, useGame, useNow, useSnapshot } from "../state.ts";
+import { go, useGame, useNow, useSnapshot } from "../state.ts";
 import { HeroCard, serialLabel } from "../ui/HeroCard.tsx";
 import { EggSprite } from "../ui/Incubation.tsx";
+import { FirstHatch } from "./FirstHatch.tsx";
 import { Offers, genomeOf } from "./Summon.tsx";
 import "./Roster.css";
 
@@ -64,7 +65,6 @@ export function Roster({ showMoves }: { showMoves: boolean }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const now = useNow();
-  const canPay = snap.balance !== null && snap.balance >= Number(game.cost);
 
   return (
     <>
@@ -80,25 +80,7 @@ export function Roster({ showMoves }: { showMoves: boolean }) {
       </header>
       <Offers />
       {!snap.loaded ? <p className="status-line"><span className="dot wait" />Reading the ledger…</p>
-        : snap.heroes.length === 0 ? (
-          <section className="roster-sanctuary">
-            <Sparks />
-            <div className="sanctuary-art" aria-hidden="true"><EggSprite /></div>
-            <h2>No heroes yet</h2>
-            {game.cost === undefined ? <p className="muted">{game.noLane(NO_LANE)}</p>
-              : canPay
-              ? <p className="muted">Summon an egg for {sats(game.cost)} and watch it hatch.</p>
-              : <p className="muted">A summon costs {sats(game.cost)}. Add sats to your wallet first.</p>}
-            <div className="btn-row">
-              {game.cost === undefined
-                ? <a className="btn" href="#/summon">Open hatchery</a>
-                : canPay
-                ? <button type="button" className="btn primary" onClick={() => go("/summon")}>Summon a hero</button>
-                : <button type="button" className="btn primary" onClick={() => go("/wallet")}>Go to your wallet</button>}
-              <a className="btn" href="#/trials">Play free trials</a>
-            </div>
-          </section>
-        ) : (
+        : snap.heroes.length === 0 ? <FirstHatch snap={snap} /> : (
           <>
           <Spotlight heroes={snap.heroes} now={now} />
           <div className="collection-bar"><h2>Collection · {snap.heroes.length}</h2>

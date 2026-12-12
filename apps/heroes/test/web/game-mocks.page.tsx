@@ -23,6 +23,7 @@ import { assetIds } from "../../src/world/world.ts";
 import { listing } from "../listing.ts";
 import { fightPath } from "../../src/web/fight-link.ts";
 import { type Game, type Snapshot, isEgg, nowSeconds } from "../../src/web/game.ts";
+import Guide from "../../src/web/guide/Guide.tsx";
 import { Arena } from "../../src/web/pages/Arena.tsx";
 import { ArenaDeath } from "../../src/web/pages/ArenaDeath.tsx";
 import { Breed } from "../../src/web/pages/Breed.tsx";
@@ -133,7 +134,11 @@ function nursery() {
   ];
   return params.has("lowPurses") ? parents.map(h => ({ ...h, coin: { ...h.coin, value: Number(CARRIER) } })) : parents;
 }
-const defaults = params.has("nursery") ? nursery() : [first, second];
+const newcomer = params.has("newcomer");
+const noLane = newcomer && params.has("noLane");
+const stuck = newcomer && params.has("stuckOffer");
+const cost = lane.price + CARRIER;
+const defaults = newcomer ? [] : params.has("nursery") ? nursery() : [first, second];
 const duelRivals = new URLSearchParams(location.search).has("joinDuel") ? [
   makeHero(24n, genomeC, 0, 78, new Uint8Array(32).fill(24)),
   makeHero(25n, genomeB, 2, 19, new Uint8Array(32).fill(25)),
@@ -157,8 +162,13 @@ const family = [
 ];
 const readFamily = async (serial: bigint) => family.find((member) => member.serial === serial);
 let snapshot: Snapshot = {
-  heroes: defaults, offers: [], balance: 18430, recoverable: 0, loaded: true,
-  refreshError: null, unlisted: [], problems: new Map(), halted: null,
+  heroes: newcomer && params.has("firstEgg") ? [makeHero(hatchNumber)] : defaults,
+  offers: newcomer && (params.has("pendingOffer") || stuck) ? [coin("69".repeat(32), Number(cost), program("11"))] : [],
+  balance: !newcomer ? 18430 : params.has("checkingFunds") ? null
+    : params.has("readyFunds") ? Number(cost) : params.has("partialFunds") ? 900 : 0,
+  recoverable: 0, loaded: true,
+  refreshError: newcomer && params.has("staleFunds") ? "Ledger is unavailable" : null,
+  unlisted: newcomer && params.has("unlisted") ? ["70".repeat(32)] : [], problems: new Map(), halted: null,
 };
 const readComparison = async (serial: bigint): Promise<CompareRecord | undefined> => {
   const hero = snapshot.heroes.find((entry) => entry.serial === serial) ?? duelRivals?.find((entry) => entry.serial === serial);
@@ -172,7 +182,7 @@ function update(changes: Partial<Snapshot>) {
 
 const walletCoin = {
   txid: "68".repeat(32), vout: 0, value: snapshot.balance,
-  assets: [{ assetId: manifest.wilds.trophy, amount: 8n }, { assetId: kindId(gear, 1), amount: 1n }],
+  assets: newcomer ? [] : [{ assetId: manifest.wilds.trophy, amount: 8n }, { assetId: kindId(gear, 1), amount: 1n }],
 };
 const forgeCoin = coin("47".repeat(32), 330, gear.script, [{ assetId: gear.ctrl, amount: "1" }]);
 const walletScript = program("0d");
@@ -181,11 +191,13 @@ const demoContract = {
   vtxoScript: { functionByName: () => ({ arkadeScript: Uint8Array.of(0x51) }) },
 };
 const fixture = {
-  lane, cost: lane.price + CARRIER, dest: mockMarketDestination, market: mockMarketState,
+  lane: noLane ? undefined : lane, cost: noLane ? undefined : cost, noLane: (closed: string) => closed,
+  dest: mockMarketDestination, market: mockMarketState,
   world: listing({
     manifest, assets, worldId: key, sources: [], client: mockMarketClient,
     duel: { ...demoContract, pkScript: hex.decode(program("0f")) },
     deathMatch: { ...demoContract, pkScript: hex.decode(program("10")) },
+    offer: () => ({ ...demoContract, pkScript: hex.decode(program("11")) }),
     heroScript: () => hex.decode(program("0c")), hero: () => demoContract, fund: () => demoContract,
   }),
   player: {
@@ -195,16 +207,19 @@ const fixture = {
       getWalletScripts: async () => [walletScript],
     },
   },
-  closed: new Set<bigint>(), closedForge: new Set<string>(),
+  closed: new Set<bigint>(noLane ? [lane.id] : []), closedForge: new Set<string>(),
   get snapshot() { return snapshot; },
   subscribe: (notify: () => void) => {
     subscriptions.add(notify);
     return () => { subscriptions.delete(notify); };
   },
-  inFlight: (snap: Snapshot) => snap.heroes.some(isEgg),
+  summonable: (offer: Coin) => !stuck && snapshot.offers.includes(offer),
+  offerAcknowledged: (offer: Coin) => !stuck && snapshot.offers.includes(offer),
+  offerNotice: () => undefined,
+  inFlight: (snap: Snapshot) => snap.heroes.some(isEgg) || (!stuck && snap.offers.length > 0) || snap.unlisted.length > 0,
   pay: async () => {
     const egg = makeHero(hatchNumber);
-    update({ heroes: [...defaults, egg], balance: 18430 - Number(lane.price + CARRIER) });
+    update({ heroes: [...defaults, egg], balance: newcomer ? 0 : 18430 - Number(cost) });
   },
   signer: () => async () => { throw new Error("This design mock has no signing keys."); },
 };
@@ -234,7 +249,7 @@ function installFixtureReads() {
 }
 
 function useRoute() {
-  const read = () => location.hash.slice(1) || "/play";
+  const read = () => location.hash.slice(1) || (newcomer ? "/" : "/play");
   const [route, setRoute] = useState(read);
   useEffect(() => {
     const change = () => setRoute(read());
@@ -261,6 +276,7 @@ function MockCanvas() {
   const welcome = path === "/welcome";
   const page = path === "/play" ? <Play />
     : path === "/trials" ? <Trials query={params} key={route} />
+    : path === "/guide" ? <Guide query={params} />
     : path === "/gallery" ? <Gallery query={params} key={route} />
     : welcome ? <Welcome onEnter={() => { location.hash = "/play"; }} />
     : path === "/" ? <Roster showMoves={false} />
@@ -293,7 +309,7 @@ function MockCanvas() {
           <a className={path === "/wallet" ? "active" : undefined} href="#/wallet"><Icon name="wallet" />Wallet</a>
         </nav>}
         <span className="spacer" />
-        <span className="mock-indicator">Mock</span>{!welcome && <a className="pill" href="#/wallet">{sats(snap.balance ?? 0)}</a>}
+        <span className="mock-indicator">Mock</span>{!welcome && <a className="pill" href="#/wallet">{snap.balance === null ? "…" : sats(snap.balance)}</a>}
         <SoundToggle />
       </header>
       <main className={welcome ? "content title-content" : "content"}>

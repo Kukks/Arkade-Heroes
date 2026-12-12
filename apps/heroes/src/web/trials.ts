@@ -26,6 +26,8 @@ export const CHAMPIONS = [
   champion("Rift Mage", 9, 7, [11, 12], [12, 24, 24, 51, 36], 2),
 ];
 
+export const CHAMPION_STYLES = ["Fast ambush · Burns foes", "Heavy hits · Raises a shield", "Can stun · Drains health"];
+
 export const RELICS = [
   { name: "Sunblade", gain: "+10 attack", cost: "−6 defence", atk: 10, def: -6 },
   { name: "Aegis", gain: "+12 defence", cost: "−7 initiative", def: 12, init: -7 },

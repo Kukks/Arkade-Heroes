@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Creature } from "../render/Creature.tsx";
-import { CHAMPIONS, GATES, itemOf, trialSkin, trialUrl } from "../trials.ts";
+import { CHAMPIONS, CHAMPION_STYLES, GATES, itemOf, trialSkin, trialUrl } from "../trials.ts";
 import { useDailyTrial } from "../trial-save.ts";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
@@ -8,8 +8,6 @@ import { TrainingYard } from "../ui/TrainingYard.tsx";
 import { isPhrase, newPhrase, normalPhrase } from "../wallet-local.ts";
 import { useWorldContent } from "../world-content.ts";
 import "./Welcome.css";
-
-const styles = ["Fast ambush · Burns foes", "Heavy hits · Raises a shield", "Can stun · Drains health"];
 
 export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: string) => void; offline?: ReactNode; invite?: boolean }) {
   const { lore } = useWorldContent();
@@ -43,7 +41,7 @@ export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: strin
       </div>
       <div className="start-menu">
         {cleared < GATES.length && <div className="start-training">
-          <span role="status" key={hero}>{styles[hero]}</span>
+          <span role="status" key={hero}>{CHAMPION_STYLES[hero]}</span>
           <button type="button" aria-haspopup="dialog" onClick={() => { chime("pick"); practice(true); }}>
             Try moves <Icon name="arrow" />
           </button>

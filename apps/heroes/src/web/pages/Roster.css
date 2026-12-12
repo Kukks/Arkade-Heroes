@@ -32,10 +32,29 @@
 .roster-grid .hero-tile::after { display:none; }
 .roster-grid .hero-body { gap:.28rem; padding:.75rem; }
 .roster-grid .hero-card { border-top: 2px solid var(--tier,var(--gold)); }
-.roster-sanctuary { background: linear-gradient(90deg,#0d1932ef 8%,#0d1932a8 50%,transparent 85%), url("../art/wilds.webp") center/cover; align-content:center; padding: 2.4rem; margin-bottom:1.5rem; min-height:23rem; }
-.sanctuary-art { position:absolute; right: 9%; width:32%; top:50%; transform:translateY(-50%); display:grid; place-items:center; }
-.sanctuary-art .egg-sprite { width:min(80%, 17rem); }
-.roster-sanctuary p { max-width:32ch; color:#e4e6f4; }
+.roster-sanctuary { grid-template-columns:minmax(0, .95fr) minmax(0, 1.05fr); align-items:center; margin-bottom:1.5rem; background:linear-gradient(90deg,transparent 12%,#0d1932bd 48%,#0b152dfa 87%),url("../art/wilds.webp") center/cover; }
+.sanctuary-art { position:relative; display:grid; place-items:center; padding:1rem 0 4.5rem; }
+.sanctuary-art :is(.egg-sprite,.hatch-portrait) { width:min(85%,19rem); transition:scale .18s; }
+.sanctuary-art .hatch-portrait::before { content:""; position:absolute; inset:-8%; z-index:-1; background:radial-gradient(ellipse,#fff5bc 8%,#ffda7899 32%,transparent 65%); }
+.sanctuary-art .hatch-portrait::after { content:""; position:absolute; z-index:-1; bottom:11%; width:73%; height:12%; border:2px solid #fff3a7; border-radius:50%; box-shadow:inset 0 0 .8rem #ffbc39,0 0 1.2rem #ffc43c; background:#38182a99; }
+.sanctuary-art .creature { width:100%; filter:drop-shadow(0 .6rem .5rem #081328cb); }
+.practice-hatch { position:absolute; inset:0; display:grid; align-items:end; justify-items:center; cursor:pointer; padding:0 0 1.6rem; border:0; background:transparent; }
+.practice-hatch:focus-visible { outline:none; }
+.practice-hatch:focus-visible span { outline:3px solid white; outline-offset:5px; }
+.practice-hatch:hover span { filter:brightness(1.1); }
+.practice-hatch:active span { transform:translateY(2px); }
+.sanctuary-copy { position:relative; padding:1.4rem 1.4rem 1.4rem 0; }
+.sanctuary-copy .hud, .summon-path strong span { color:var(--gold); }
+.sanctuary-copy h2 { font-size:clamp(2.6rem,5.1vw,4.7rem); margin-block:.55rem; }
+.sanctuary-copy p { margin:.5rem 0; }
+.sanctuary-copy .muted { max-width:38ch; margin-bottom:1rem; }
+.summon-path { grid-column:1/-1; position:relative; display:flex; flex-wrap:wrap; gap:.75rem 1.25rem; align-items:center; padding:1.35rem clamp(1rem,3vw,2rem); background:#0b152df5; border-top:1px solid #53688a; }
+.summon-path div { flex:1 1 17rem; }
+.summon-path p { margin:.25rem 0 0; }
+.summon-path a:not(.btn) { display:inline-flex; align-items:center; gap:.45rem; min-height:2.5rem; }
+@media (prefers-reduced-motion:no-preference) {
+  .sanctuary-art:has(.practice-hatch:hover,.practice-hatch:focus-visible) :is(.egg-sprite,.hatch-portrait) { scale:1.06; }
+}
 @media (max-width:740px) {
   .roster-actions { gap:.42rem; }
   .roster-actions .btn { padding:.5rem .65rem; }
@@ -47,7 +66,13 @@
   .spotlight-copy .btn-row .btn { padding-inline:.65rem; }
   .roster-grid.grid.cols { grid-template-columns: repeat(2, minmax(0,1fr)); gap:.65rem; }
   .roster-grid .hero-head { flex-wrap:wrap; }
-  .roster-sanctuary { padding: 1.3rem; background: linear-gradient(transparent,#0b152dfa 65%), url("../art/wilds.webp") center/cover; }
-  .sanctuary-art { position:static; width:100%; transform:none; }
-  .sanctuary-art .egg-sprite { width:10rem; }
+  .roster-sanctuary { grid-template-columns:minmax(0,1fr); background:linear-gradient(transparent 8rem,#0b152df5 16rem),url("../art/wilds.webp") center top / auto 24rem no-repeat; text-align:center; }
+  .sanctuary-art { padding:.35rem 0 3.2rem; }
+  .sanctuary-art :is(.egg-sprite,.hatch-portrait) { width:11rem; }
+  .practice-hatch { padding-bottom:.5rem; }
+  .sanctuary-copy { padding:1rem .7rem; }
+  .sanctuary-copy h2 { margin:.25rem 0; }
+  .sanctuary-copy .muted { margin:.35rem auto .7rem; }
+  .summon-path { justify-content:center; padding:1rem .7rem; gap:.45rem 1rem; }
+  .summon-path div { flex-basis:100%; }
 }
