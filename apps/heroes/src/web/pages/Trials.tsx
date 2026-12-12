@@ -4,32 +4,27 @@ import { ELEMENTS } from "../../engine/genome.ts";
 import { costumeSkin, lookCode, trialLook, wearHref } from "../costume.ts";
 import { FRAMES, lookForGenome } from "../render/foundry/appearance.ts";
 import { bestRun, MARKS, mergeTrialMarks, trialSave } from "../trial-save.ts";
-import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "../trials.ts";
+import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, marksFor, points, readLosses, readRun, retryAdvice, scoreAt, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "../trials.ts";
 import { Creature } from "../render/Creature.tsx";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { Scout } from "../ui/Scout.tsx";
 import { BattlePlayer } from "./Fight.tsx";
+import { GateScores } from "./GateScores.tsx";
 import { Mantle, MarkReward } from "./Mantle.tsx";
 import "./Trials.css";
 
 const fresh = { picks: [] as number[], score: 0, splits: [] as number[] };
-
-function playGate(gate: ReturnType<typeof gateFor>, pick: number, skins: Uint8Array[]): ReturnType<typeof trialBattle> {
-  const result = trialBattle(gate, pick);
-  return { ...result, corners: [{ ...result.corners[0], genome: skins[heroOf(pick)]! }, result.corners[1]] };
-}
 
 function VictoryParty({ day, run, skins, target }: {
   day: string; run: typeof fresh; skins: Uint8Array[]; target: typeof fresh | null;
 }) {
   const replay = useRef<HTMLDialogElement>(null);
   const [watch, setWatch] = useState<{ index: number; battle: ReturnType<typeof trialBattle> }>();
-  const scoreAt = (record: typeof fresh, index: number) => record.splits[index]! - (record.splits[index - 1] ?? 0);
   function show(index: number) {
     const pick = run.picks[index]!;
-    setWatch({ index, battle: playGate(gateFor(day, index), pick, skins) });
+    setWatch({ index, battle: trialBattle(gateFor(day, index), pick, skins) });
     replay.current?.showModal();
   }
   return <>
@@ -59,7 +54,9 @@ function VictoryParty({ day, run, skins, target }: {
   </>;
 }
 
-function Race({ run, rival, personal = false }: { run: typeof fresh; rival: typeof fresh; personal?: boolean }) {
+function Race({ run, rival, personal, busy, compare }: {
+  run: typeof fresh; rival: typeof fresh; personal: boolean; busy: boolean; compare: () => void;
+}) {
   const count = run.picks.length;
   const delta = run.score - (rival.splits[count - 1] ?? 0);
   const ahead = count > rival.picks.length;
@@ -74,8 +71,11 @@ function Race({ run, rival, personal = false }: { run: typeof fresh; rival: type
   else if (!delta) standing = `Tied at gate ${count}`;
   else standing = `${margin} ${delta > 0 ? "ahead" : "behind"} at gate ${count}`;
   return <div className="rival-goal">
-    <span><Icon name="trials" /> {target} · {rival.score} pts</span>
-    <strong aria-live="polite" data-behind={!ahead && delta < 0}>{standing}</strong>
+    <div>
+      <span><Icon name="trials" /> {target} · {rival.score} pts</span>
+      <strong aria-live="polite" data-behind={!ahead && delta < 0}>{standing}</strong>
+    </div>
+    <button type="button" className="btn sm" aria-haspopup="dialog" disabled={busy} onClick={compare}>Compare runs <Icon name="arrow" /></button>
   </div>;
 }
 
@@ -88,6 +88,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
   const [earned, setEarned] = useState(saved.marks);
   const [newMark, setNewMark] = useState(false);
   const [inspecting, inspect] = useState<number | null>(null);
+  const [scores, showScores] = useState(false);
   const draft = useRef<HTMLDivElement>(null);
   const [best, setBest] = useState(saved.best);
   const [current, setCurrent] = useState(saved.current ?? fresh);
@@ -133,7 +134,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
   function start() {
     if (!gate) return;
     chime("fight");
-    setBout(playGate(gate, pick, skins));
+    setBout(trialBattle(gate, pick, skins));
     setStage("battle");
     window.scrollTo(0, 0);
   }
@@ -203,6 +204,11 @@ export function Trials({ query }: { query: URLSearchParams }) {
     draft.current?.scrollIntoView({ block: "center" });
   }
   const challenge = trialUrl(day, summary?.picks);
+  const target = rival || pace;
+  function compare() {
+    chime("pick");
+    showScores(true);
+  }
   const invite = <ShareButton href={look && wearer !== null ? wearHref(challenge, look, wearer) : challenge} className="btn"
     title="Sky Trials · Arkade Heroes" label={summary ? "Challenge a friend" : "Invite a friend"}
     text={summary ? `I cleared ${summary.picks.length}/5 gates for ${summary.score} points. Can you beat me?` : "Play the same five gates as me."} />;
@@ -224,14 +230,21 @@ export function Trials({ query }: { query: URLSearchParams }) {
       <ol aria-label="Gates">{GATES.map((name, i) => <li key={name} title={name} aria-current={index === i ? "step" : undefined} data-cleared={i < current.picks.length}>
         <span className="sr-only">{name} </span>{i < current.picks.length ? <Icon name="star" /> : i + 1}
       </li>)}</ol>
-      <div className="trial-score"><strong>{current.score} pts</strong><span>Best {best?.score ?? 0}</span></div>
+      <div className="trial-score">
+        {!target && current.picks.length ? <button type="button" aria-haspopup="dialog" disabled={stage === "battle"}
+          aria-label={`Gate scores, ${current.score} points`} onClick={compare}>
+          <strong>{current.score} pts</strong><Icon name="arrow" />
+        </button> : <strong>{current.score} pts</strong>}
+        <span>Best {best?.score ?? 0}</span>
+      </div>
     </header>
-    {rival ? <Race run={current} rival={rival} /> : pace && <Race run={current} rival={pace} personal />}
+    {target && <Race run={current} rival={target} personal={!rival} busy={stage === "battle"} compare={compare} />}
+    {scores && <GateScores day={day} run={current} target={target} personal={!rival} skins={skins} dismiss={() => showScores(false)} />}
     {rivalCode && !rival && <p role="status">That score couldn’t be replayed. You can still play the challenge.</p>}
     {complete ? <div className="trial-complete">
       <Sparks /><GearGlyph kind={0} /><h2>Sky champion</h2>
       <p>Five gates cleared · {current.score} points</p>
-      <VictoryParty day={day} run={current} skins={skins} target={rival || pace} />
+      <VictoryParty day={day} run={current} skins={skins} target={target} />
       {costume}
       <div className="btn-row">{invite}<button className="btn primary" onClick={restart}>Beat your best</button></div>
       <a href="#/">Return home</a>

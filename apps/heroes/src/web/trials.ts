@@ -77,13 +77,23 @@ export function gateFor(day: string, index: number): Gate {
   return gateFor("2026-03-15", index);
 }
 
-export const trialBattle = (gate: Gate, pick: number) => battle(gate.seed, [gate.builds[pick]!, gate.opponent], ROUNDS);
-
-export function points(gate: Gate, pick: number): number {
-  const hero = gate.builds[pick]!.block;
-  const r = fight(gate.seed, hero, gate.opponent.block, ROUNDS);
-  return r.winner === 0 ? 100 + Math.floor(100 * r.state[0].hp / hero.hp) + (ROUNDS - r.rounds) * 10 : 0;
+export function trialBattle(gate: Gate, pick: number, skins?: Uint8Array[]): FightReplay {
+  const result = battle(gate.seed, [gate.builds[pick]!, gate.opponent], ROUNDS);
+  if (!skins) return result;
+  return { ...result, corners: [{ ...result.corners[0], genome: skins[heroOf(pick)]! }, result.corners[1]] };
 }
+
+export function scoreBreakdown(gate: Gate, pick: number) {
+  const hero = gate.builds[pick]!.block;
+  const { winner, state, rounds } = fight(gate.seed, hero, gate.opponent.block, ROUNDS);
+  const hp = state[0].hp, maxHp = hero.hp;
+  const base = winner === 0 ? 100 : 0;
+  const health = winner === 0 ? Math.floor(100 * hp / maxHp) : 0;
+  const speed = winner === 0 ? (ROUNDS - rounds) * 10 : 0;
+  return { base, health, speed, total: base + health + speed, hp, maxHp, rounds };
+}
+
+export const points = (gate: Gate, pick: number) => scoreBreakdown(gate, pick).total;
 
 // Losses are notes about a single gate. They never enter a run, a cooldown or a challenge link.
 export function readLosses(gate: Gate, code: string) {
@@ -131,6 +141,9 @@ export function readRun(day: string, code: string) {
   }
   return { picks, score, splits };
 }
+
+export type TrialRun = NonNullable<ReturnType<typeof readRun>>;
+export const scoreAt = (run: TrialRun, index: number) => run.splits[index]! - (run.splits[index - 1] ?? 0);
 
 export function marksFor(earned: string, hero: number) {
   return RELICS.map((_, i) => earned.includes(encodeRun([choice(hero, i)])));

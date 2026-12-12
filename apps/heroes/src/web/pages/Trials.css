@@ -12,7 +12,12 @@
 .trial-head [aria-current]::before { border-color: var(--gold); background:#583627; box-shadow:0 0 16px #fbc0344a; }
 .trial-head [data-cleared=true] { color: var(--gold); }
 .trial-head [data-cleared=true]::before { border-color:#c6913d; }
-.rival-goal { background: #222c4e; color: #ffdb7b; display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; padding: .6rem 1rem; }
+.trial-score button {
+  border:0; background:none; padding:0; cursor:pointer; display:flex; align-items:center;
+  justify-content:flex-end; color:var(--gold); gap:.3rem; min-height:2.6rem;
+}
+.trial-score button:hover strong { color:var(--accent); }
+.trial-score button .hud-icon { width:.85rem; }
 .trial-scene, .trial-complete {
   --field: url("../art/wilds.webp");
   position:relative; isolation:isolate; background: linear-gradient(#0b152d9c, transparent 30%, #040c1c18 60%, #090f23 100%), var(--field) center 68%/cover;
@@ -152,10 +157,28 @@
 .trial-marks .gear-glyph { width: min(90%, 2.25rem); }
 .mark-missing { opacity:.38; filter:grayscale(1); }
 
-.rival-goal { justify-content: space-between; margin-block: .8rem; border-left: 3px solid var(--gold); }
+.rival-goal {
+  background: linear-gradient(110deg, #293359, #162440); color:#ffdb7b; display:flex; gap:.3rem;
+  align-items:center; justify-content:space-between; margin-block:.8rem; padding:.45rem .7rem;
+  border-left:3px solid var(--gold);
+}
+.rival-goal > div { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; flex:1; gap:.1rem .7rem; }
+.rival-goal .btn { margin-left:.55rem; min-height:44px; gap:.2rem; }
+.rival-goal .hud-icon { flex-shrink:0; }
+.rival-goal .btn .hud-icon { width:.85em; color:var(--accent); }
 .rival-goal span { display: flex; align-items: center; gap: .55rem; }
 .rival-goal strong, .trial-advice[data-strong=true] { color: var(--accent); }
 .rival-goal strong[data-behind=true], .trial-advice { color: #ffac98; }
+@media(max-width:590px) {
+  .rival-goal { padding:.36rem .45rem; line-height:1.28; font-size:.88rem; }
+  .rival-goal .btn { margin:0; padding:.35rem .45rem; }
+  .rival-goal span { gap:.28rem; }
+  .rival-goal .hud-icon { width:1rem; }
+}
+@media(max-width:365px) {
+  .rival-goal span .hud-icon { display:none; }
+  .rival-goal .btn { max-width:6.25rem; }
+}
 .trial-stats { flex-wrap: wrap; justify-content: center; row-gap: .15rem; max-width: 18rem; }
 .trial-advice { text-align: center; flex-basis: 100%; font: .79rem/1.25 var(--font-body); }
 

@@ -195,6 +195,8 @@ After a defeat, the coach suggests a different relic based on the fight you just
 
 The title screen and Play map resume today’s run at the next gate. The last winning hero starts selected and you can change heroes before entering. Choose **View victory** to replay any cleared gate from the podium without changing scores or rewards. **Beat your best** starts another run and tracks your pace against the previous clear. A friend’s challenge takes priority over that comparison.
 
+Select **Compare runs** to see a rival’s target for each gate. Clear the gate to reveal both champions, their relics and the two replays. The crown marks the higher score at that gate. Each win earns 100 points, plus one per full percent of HP left and ten per unused round out of five. Compare against a personal best the same way, or select your score in a solo run to review the gates you cleared. Watching a replay keeps your marks, score and relic cooldown intact.
+
 Clear more gates, then maximize remaining HP and rounds saved. The browser stores the current run, personal best and a collection of 12 champion and relic marks. Winning with all four relics on a champion unlocks its gilded appearance. Shared challenge links encode winning choices. The recipient’s game replays them to calculate the target score and show who leads after each gate. This is friendly competition, with no identity check, online rewards or wallet changes.
 
 Select **Mantle** beside the relics to compare your champion’s base and gilded looks. A star marks each relic you’ve won with. Equip any available relic from the preview, or open another champion in **Relic collection** to choose a new pairing. The fourth distinct win reveals that champion’s mantle on the result screen. Replays and duplicate wins grant no extra marks. Open tabs refresh the collection between fights and merge saved marks before recording a win.
@@ -292,6 +294,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web` | The two-player browser walkthrough. | a regtest operator, `docker`, Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE` |
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
+| `test:web:race` | Rival targets, hidden builds, gate scores, both replays, partial runs and invalid links. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
 | `test:web:forge-goal` | Recipe tracking, trophy projections, depth changes and switching heroes on the local fixture. | Google Chrome |
