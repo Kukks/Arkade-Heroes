@@ -62,7 +62,7 @@ export function useMastery(world: World, serial: bigint, hero?: Hero) {
 
 export type MasteryRead = ReturnType<typeof useMastery>;
 
-function Crest({ tier }: { tier: number }) {
+export function Crest({ tier }: { tier: number }) {
   return (
     <svg className="mastery-crest" viewBox="0 0 42 39" shapeRendering="crispEdges" aria-hidden="true">
       <path fill="currentColor" d="M1 7h8v4h24V7h8v6h-3v4h-3v4h-4v4H11v-4H7v-4H4v-4H1z" />

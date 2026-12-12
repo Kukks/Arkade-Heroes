@@ -126,7 +126,7 @@
 
 .hero-page .hero-portrait .hatch-portrait[data-reveal=true] .creature { animation: hatch-enter 1.25s ease-out both; }
 @media (max-width:560px) {
-  .hero-page:is([data-panel=play],[data-panel=record]) .hero-stage { grid-template-columns: minmax(0, .66fr) minmax(0, 1fr); }
+  .hero-page:is([data-panel=play],[data-panel=record],[data-panel=kit]) .hero-stage { grid-template-columns: minmax(0, .66fr) minmax(0, 1fr); }
   .hero-page .hero-portrait .hatch-portrait { width: 124%; }
   .hero-page .hero-portrait .creature { width:100%; }
   .hero-page .hero-meters small { overflow-wrap:anywhere; }

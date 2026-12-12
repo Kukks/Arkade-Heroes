@@ -113,9 +113,11 @@ const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0
   const sheet = eggSheet(serial, key, key);
   const state = eggState(serial, BigInt(round));
   const breedsLeft = genome && generation > 0 ? BigInt(breedsOf(expressed(genome, Locus.VITALITY), generation)) : BREEDS;
+  const items = number === 7n && new URLSearchParams(location.search).has("duelGear")
+    ? gear.kinds.map((_, i) => ({ assetId: kindId(gear, i + 1), amount: "1" })) : [];
   return {
     serial, slot: 0, coin: coin(number.toString(16).padStart(64, "0"), genome ? 6100 : Number(CARRIER), program("0c"),
-      [{ assetId: assets.hero, amount: String(serial) }]),
+      [{ assetId: assets.hero, amount: String(serial) }, ...items]),
     sheet: genome ? { ...sheet, genome, generation: BigInt(generation) } : sheet,
     state: genome ? { ...state, mode: Mode.IDLE, xp: BigInt(level * level * K.LEVEL_DIV), breedsLeft } : state,
   };

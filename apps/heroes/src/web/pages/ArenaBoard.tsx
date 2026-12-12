@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Mode } from "@arkade/packet-state";
 import { levelOf } from "../../engine/fight.ts";
 import { ELEMENTS, elementOf } from "../../engine/genome.ts";
@@ -22,6 +22,7 @@ import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { chime, Sparks } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
+import { DuelPlan } from "./DuelPlan.tsx";
 import {
   READ_EVERY_MS, WITHDRAW_WINDOW, acceptOf, acceptRoute, chanceOf, choicesOf, hours, lengthsOf, linkOf, matchedRange, orderItem, ownedBy, pct, readBoard, readChallenge,
   type Accepting, type Board, type Choice, type EntryRefusal, type Kind, type PostRefusal, type PostTerms, type Read, type Row,
@@ -55,7 +56,7 @@ function Terms({ row }: { row: Row }) {
   );
 }
 
-/** The one item a post form or an accept sheet declares; nothing in a world without gear. */
+/** The item declared on an accept sheet or death match post. */
 export function ItemChoice({ choices, value, onChange }: { choices: readonly Choice[] | undefined; value: number; onChange: (kind: number) => void }) {
   if (!choices || choices.length === 1) return null;
   return (
@@ -229,15 +230,19 @@ interface BoardProps {
   /** Marks each challenge of this tab. */
   readonly chip?: ReactNode;
   readonly tip?: ReactNode;
+  readonly duel?: { auto: boolean; playFull: () => void };
   /** The tab's own fields, after the post form's shared ones. */
   readonly extra?: ReactNode;
   readonly onAccept: (a: Accepting) => void;
   readonly onPost: (p: Posting) => void;
 }
 
-function ArenaStage({ fighter, rating, idle, choose }: {
+function ArenaStage({ fighter, rating, idle, choose, item, opponent, children }: {
   fighter: Hero | undefined;
   rating: number;
+  item: number;
+  opponent: string;
+  children?: ReactNode;
   idle: readonly Hero[];
   choose: (serial: string) => void;
 }) {
@@ -248,6 +253,7 @@ function ArenaStage({ fighter, rating, idle, choose }: {
         <div className="arena-fighter" key={fighter?.serial.toString()}>
           {fighter ? <>
             <Creature genome={fighter.sheet.genome as Uint8Array} transparent />
+            {item > 0 && <span className="arena-equipped" key={item}><GearGlyph kind={item} /></span>}
             <b>Hero {serialLabel(fighter.serial)}</b>
             <small>{ELEMENTS[elementOf(fighter.sheet.genome as Uint8Array)]} · Lv {levelOf(fighter.state.xp as bigint)} · {rating} rating</small>
           </> : <><span className="arena-blank" aria-hidden="true">+</span><b>Choose a fighter</b></>}
@@ -255,7 +261,7 @@ function ArenaStage({ fighter, rating, idle, choose }: {
         <strong className="arena-versus" aria-hidden="true">VS</strong>
         <div className="arena-fighter arena-unknown">
           {fighter ? <Creature genome={fighter.sheet.genome as Uint8Array} transparent /> : <span className="arena-blank" aria-hidden="true">?</span>}
-          <b>Open slot</b><small>Any eligible rival</small>
+          <b>Open slot</b><small>{opponent}</small>
         </div>
       </div>
       {(idle.length > 1 || !fighter) && <div className="arena-roster" role="group" aria-label="Choose a fighter">
@@ -267,6 +273,7 @@ function ArenaStage({ fighter, rating, idle, choose }: {
           </button>
         ))}
       </div>}
+      {children}
       {fighter && <div className="arena-practice">
         <a href={`#/compare/${fighter.serial}`}>Compare or spar</a>
         <ShareButton href={`#/compare/${fighter.serial}`} title="Arkade Heroes · Free spar"
@@ -277,7 +284,7 @@ function ArenaStage({ fighter, rating, idle, choose }: {
 }
 
 /** The parts both arena tabs share: a challenge from a link, the open challenges, your own, and the post form. */
-export function ArenaBoard({ arena, post, chip, tip, extra, onAccept, onPost }: BoardProps) {
+export function ArenaBoard({ arena, post, chip, tip, extra, duel, onAccept, onPost }: BoardProps) {
   const { kind, game, world, player, served, takers, link, linked, theirs, yours, mine, idle, preferredHero, reading, reread, say, setStatus, statusAt } = arena;
   const [form, setForm] = useState({ entryId: "", stake: "0", low: "", high: "", length: 0, item: arena.preferredItem });
   const [range, setRange] = useState<"all" | "matched" | "custom">("all");
@@ -293,6 +300,19 @@ export function ArenaBoard({ arena, post, chip, tip, extra, onAccept, onPost }: 
   const item = choices?.some((c) => c.kind === form.item) ? form.item : 0;
   const power = poster ? ratingOf(poster, item) : 0;
   const band = matchedRange(power);
+  const postTitle = useRef<HTMLHeadingElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const ready = !!duel && !duel.auto && range === "matched" && form.stake === "0" && !customStake;
+  const prepare = () => {
+    if (!duel || !poster || !served || !entry) return;
+    setRange("matched");
+    setCustomStake(false);
+    setForm({ ...form, stake: "0" });
+    duel.playFull();
+    chime("fight");
+    postTitle.current?.focus({ preventScroll: true });
+    postTitle.current?.scrollIntoView({ block: "start" });
+  };
   const selectHero = (serial: string) => {
     chime("pick");
     setPickedHero(serial);
@@ -367,9 +387,14 @@ export function ArenaBoard({ arena, post, chip, tip, extra, onAccept, onPost }: 
       )}
 
       <div className="arena-board-layout" data-empty={!theirs.length && !yours.length && !statusAt("yours")}>
-        <div className="challenge-stage">
-          <ArenaStage fighter={poster} rating={power} idle={idle} choose={selectHero} />
-          {(!link || !("text" in link)) && tip}
+        <div className="challenge-stage" ref={stage}>
+          <ArenaStage fighter={poster} rating={power} idle={idle} choose={selectHero} item={duel ? item : 0}
+            opponent={duel && poster && range === "matched" ? `Ratings ${rangeText(band)}` : "Any eligible rival"}>
+            {duel && poster && <DuelPlan key={String(poster.serial)} hero={poster} choices={choices} item={item}
+              band={band} ready={ready} available={!!served && !!entry} prepare={prepare}
+              choose={k => { chime("pick"); setForm({ ...form, item: k }); }} />}
+          </ArenaStage>
+          {(!duel || !poster) && (!link || !("text" in link)) && tip}
         </div>
         <div className="arena-board-feed">
           {(yours.length > 0 || statusAt("yours")) && <section className="arena-board-section" aria-labelledby="yours-title">
@@ -407,7 +432,10 @@ export function ArenaBoard({ arena, post, chip, tip, extra, onAccept, onPost }: 
           </section>
         </div>
         <section className="challenge-post" aria-labelledby="post-title">
-          <h2 id="post-title">Post a challenge</h2>
+          <h2 id="post-title" ref={postTitle} tabIndex={-1}>Post a challenge</h2>
+          {ready && poster && served && entry && <p className="duel-ready" role="status">
+            <GearGlyph kind={0} />Full duel · No stake · Auto-concede off
+          </p>}
           {!arena.loaded ? <p className="muted">Checking your roster…</p> : idle.length === 0 ? <>
             <p className="muted">{mine.length ? "Your heroes are all in sessions. Return when a fighter is ready." : "Hatch a hero to challenge other players."}</p>
             {mine.length ? <a className="btn primary" href="#/">View roster</a> : <a className="btn primary" href="#/summon">Open hatchery</a>}
@@ -418,7 +446,14 @@ export function ArenaBoard({ arena, post, chip, tip, extra, onAccept, onPost }: 
                 <div className="arena-post-hero" data-testid="challenge-hero" data-serial={poster?.serial.toString()}>
                   {poster ? <><b>Hero {serialLabel(poster.serial)}</b><span>Purse {sats(purseOf(poster))}</span></> : "Choose an available hero"}
                 </div>
-                <ItemChoice choices={choices} value={item} onChange={(k) => setForm({ ...form, item: k })} />
+                {duel ? choices && choices.length > 1 && <button className="arena-kit-change" type="button" onClick={() => {
+                  const picked = stage.current?.querySelector<HTMLButtonElement>(".duel-gear [aria-pressed=true]");
+                  picked?.focus({ preventScroll: true });
+                  picked?.scrollIntoView({ block: "center" });
+                }}>
+                  {item > 0 && <GearGlyph kind={item} />}
+                  {choices.find(c => c.kind === item)?.text}<b>Change</b>
+                </button> : <ItemChoice choices={choices} value={item} onChange={(k) => setForm({ ...form, item: k })} />}
               </div>
 
               <fieldset className="arena-presets">

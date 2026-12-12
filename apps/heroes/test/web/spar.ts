@@ -57,6 +57,10 @@ try {
       if (preview) assert.match(await option.innerText(), preview);
       await option.click();
       await dialog.waitFor({ state: "hidden" });
+      // The dialog closes before the new matchup route has rendered.
+      const selected = item.test("No gear") ? /^Try gear$/ : item;
+      await page.getByRole("button", { name: "Try gear for #" + hero, exact: true })
+        .locator("b").filter({ hasText: selected }).waitFor();
     };
     const stats = (name: string) => page.locator(".compare-stats tr").filter({ hasText: name }).locator(".compare-value b");
     const check = async (wins: number, attack: number, fortune: number) => {

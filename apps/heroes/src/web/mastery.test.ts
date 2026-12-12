@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { K } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
 import type { Outing } from "../world/graves.ts";
-import { extendHistory, huntProgress, masteryHunt, masteryOf, rivalFloor } from "./mastery.ts";
+import { duelProgress, extendHistory, huntProgress, masteryHunt, masteryOf, rivalFloor } from "./mastery.ts";
 
 const fighter = { genome: new Uint8Array(32).fill(28), level: 20 };
 const fight = { seed: new Uint8Array(32), a: fighter, rounds: 20 };
@@ -114,6 +114,44 @@ test("changing gear, wallet or hero alone cannot farm a full set of rival points
   const traded = [...games.map((g) => ({ ...g, against: 7n })), ...games.map((g) => ({ ...g, rivalKey: "key-1" }))];
   assert.equal(score(...traded).rivals, 2);
   assert.equal(score(...traded.reverse()).rivals, 2);
+});
+
+test("a new rival can release a saved gear mark even with no item equipped", () => {
+  const m = score(duel(1, 1), duel(1, 2));
+  assert.deepEqual(duelProgress(m, 0, true), {
+    rivalGain: 7, gearGain: 5, scoreOnWin: 24, rankOnWin: "Scout",
+    nextRank: { name: "Ranger", at: 30 }, repeatGain: 0,
+  });
+  assert.equal(duelProgress(m, 3, true).repeatGain, 0);
+  assert.deepEqual([...m.items], [1, 2]);
+});
+
+test("duel forecasts match recorded new and repeat wins for every item and both world rules", () => {
+  for (const gear of [true, false]) {
+    for (const outings of [[], [duel(1, 0)], [duel(1, 2), duel(2, 0)], [1, 2, 3, 4].map(i => duel(i, 2))]) {
+      const read = (...extra: Outing[]) => masteryOf(27_225n, { outings: [...outings, ...extra], older: false }, gear);
+      const m = read();
+      for (const item of [0, 1, 2, 3, 4, 5]) {
+        const win = read(duel(5, item, false));
+        assert.deepEqual(duelProgress(m, item, gear), {
+          rivalGain: win.arena - m.arena, gearGain: win.equipment - m.equipment,
+          scoreOnWin: win.score, rankOnWin: win.rank, nextRank: win.next,
+          repeatGain: outings.length ? read(duel(1, item)).score - m.score : 0,
+        });
+      }
+    }
+  }
+});
+
+test("the last item can complete Mythic on a repeat duel and the score stops at 100", () => {
+  const outings = [...ELEMENTS.map((_, i) => hunt(i, 32)), ...[1, 2, 3, 4].map(i => duel(i, i % 4))];
+  const m = masteryOf(max, { outings, older: false }, true);
+  const finish = duelProgress(m, 4, true);
+  assert.deepEqual(finish, {
+    rivalGain: 0, gearGain: 5, scoreOnWin: 100, rankOnWin: "Mythic", nextRank: undefined, repeatGain: 5,
+  });
+  const full = masteryOf(max, { outings: [...outings, duel(1, 4)], older: false }, true);
+  assert.deepEqual(duelProgress(full, 4, true), { ...finish, gearGain: 0, repeatGain: 0 });
 });
 
 test("all achievements work in worlds with or without a Forge and partial pages only score what was seen", () => {

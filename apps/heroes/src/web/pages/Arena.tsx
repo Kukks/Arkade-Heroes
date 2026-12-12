@@ -52,6 +52,7 @@ export function Arena({ route }: { route: string }) {
       </div>
       <p className="muted arena-intro">Both heroes survive. Stakes are optional. The winner takes the rival’s stake.</p>
       <ArenaBoard key={route} arena={arena} post={postRefusal}
+        duel={{ auto, playFull: () => setAuto(false) }}
         tip={(
           <div className="arena-mastery">
             <Icon name="trials" />

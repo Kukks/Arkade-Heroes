@@ -104,7 +104,7 @@ async function post(kit: Kit, p: Player, serial: bigint, o: { stake: number; aut
   await p.page.getByRole("button", { name: "Custom stake" }).click(LONG);
   await p.page.getByLabel("Stake in sats").fill(String(o.stake));
   await p.page.getByLabel("Auto-concede in this challenge").setChecked(o.auto);
-  if (o.item) await p.page.getByRole("combobox", { name: /^Item/ }).selectOption({ label: o.item }, LONG);
+  if (o.item) await p.page.getByRole("group", { name: "Duel gear" }).getByRole("button", { name: o.item, exact: true }).click(LONG);
   await p.page.getByRole("button", { name: "Post challenge" }).click();
   const s = sheet(p, `Post a challenge for hero ${n}`);
   if (o.version) {

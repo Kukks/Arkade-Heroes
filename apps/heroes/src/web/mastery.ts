@@ -4,6 +4,7 @@ import { ELEMENTS } from "../engine/genome.ts";
 import type { Fighter, History } from "../world/graves.ts";
 import { MAX_DEPTH } from "../world/wilds.ts";
 
+const MAX_RIVALS = 4;
 const RANKS = [
   { at: 0, name: "Rookie" }, { at: 12, name: "Scout" }, { at: 30, name: "Ranger" },
   { at: 55, name: "Vanguard" }, { at: 80, name: "Champion" }, { at: 100, name: "Mythic" },
@@ -35,12 +36,16 @@ function rivalCount(wins: Map<string, Set<bigint>>) {
   }
   for (const key of wins.keys()) {
     match(key, new Set());
-    if (assigned.size === 4) break;
+    if (assigned.size === MAX_RIVALS) break;
   }
   return assigned.size;
 }
 
 export const huntDepths = (gear: boolean) => gear ? [1, 8, 18, MAX_DEPTH] : [1, 4, 8, 18, MAX_DEPTH];
+
+function duelPoints(rivals: number, items: number, gear: boolean) {
+  return { arena: rivals * (gear ? 7 : 10), equipment: Math.min(items, rivals) * 5 };
+}
 
 export function masteryOf(xp: bigint, history: History, gear: boolean) {
   const level = levelOf(xp);
@@ -70,8 +75,7 @@ export function masteryOf(xp: bigint, history: History, gear: boolean) {
   }));
   const wilds = zones.reduce((sum, zone) => sum + zone.points, 0);
   const rivals = rivalCount(opponents);
-  const arena = rivals * (gear ? 7 : 10);
-  const equipment = Math.min(items.size, rivals) * 5;
+  const { arena, equipment } = duelPoints(rivals, items.size, gear);
   const score = training + wilds + arena + equipment;
   return {
     score, ...rankFor(score),
@@ -81,6 +85,17 @@ export function masteryOf(xp: bigint, history: History, gear: boolean) {
 }
 
 export type MasteryScore = ReturnType<typeof masteryOf>;
+
+export function duelProgress(m: MasteryScore, item: number, gear: boolean) {
+  const items = m.items.size + (gear && GEAR[item - 1] && !m.items.has(item) ? 1 : 0);
+  const win = duelPoints(Math.min(MAX_RIVALS, m.rivals + 1), items, gear);
+  const rivalGain = win.arena - m.arena;
+  const gearGain = win.equipment - m.equipment;
+  const repeatGain = duelPoints(m.rivals, items, gear).equipment - m.equipment;
+  const scoreOnWin = m.score + rivalGain + gearGain;
+  const { rank: rankOnWin, next: nextRank } = rankFor(scoreOnWin);
+  return { rivalGain, gearGain, scoreOnWin, rankOnWin, nextRank, repeatGain };
+}
 
 export function huntProgress(m: MasteryScore, element: number, depth: number, levelAfterEntry: number) {
   const zone = m.zones[element];
