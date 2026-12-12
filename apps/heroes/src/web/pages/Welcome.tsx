@@ -55,7 +55,8 @@ export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: strin
         </div>}
         {(onEnter || !best) && <p className="start-hint">{onEnter ? "Trials are free. Online play creates a wallet in this browser." : "Five fights. A fresh challenge every day. Free to play."}</p>}
         <nav className="title-links" aria-label="Explore">
-          <a href="#/gallery"><Icon name="book" />Hero gallery</a>
+          <a href="#/guide"><Icon name="book" />How it works</a>
+          <a href="#/gallery"><Icon name="roster" />Hero gallery</a>
           <ShareButton href={trial.challenge} title="Sky Trials · Arkade Heroes"
             text={score ? `I cleared ${score.picks.length}/${GATES.length} gates with ${score.score} points. Can you beat me?` : "Can you clear all five Sky Trials?"}
             label={best ? "Challenge a friend" : "Invite a friend"} className="title-invite"/>

@@ -55,6 +55,7 @@ export function Play() {
       <a href="#/trials"><Icon name="trials" />{trial.action ?? "Daily trials"}{trial.current && <small>{trial.current.score} pts</small>}</a>
       {hatched && <a href={`#/hero/${hatched.serial}?panel=practice`}>Practice</a>}
       <a href="#/graveyard">Graveyard</a>
+      <a href="#/guide"><Icon name="book" />Field guide</a>
       <a href="#/arena?mode=death" className="death-door" title={DEATH_MATCH_WHAT}>Death match <small>Permanent loss</small></a>
     </nav>
   </div>;

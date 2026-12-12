@@ -257,6 +257,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
     {saveError && <p role="alert">Browser storage is off. This run lasts until you leave the page.</p>}
     <footer className="trial-foot">
       {!complete && invite}
+      <a href="#/guide">Field guide</a>
       <details>
         <summary>How to play</summary>
         <p>Clear five gates with loaner heroes. A winning relic rests for one gate. Retry a loss with a different build. Each matchup always plays out the same way.</p>

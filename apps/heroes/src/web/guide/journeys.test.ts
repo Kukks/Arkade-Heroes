@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { chapters, guidePath, guideRoute } from "./journeys.ts";
+import { scripts, functionsOf } from "./sources.ts";
+
+test("the field guide links every script and every function reference resolves to a declaration", () => {
+  const targets = new Set(chapters.flatMap(c => c.steps.flatMap(s => s.scripts)));
+  assert.equal(new Set(chapters.map(c => c.id)).size, chapters.length);
+  for (const script of scripts) {
+    const body = readFileSync(new URL("../../../../../" + script.path, import.meta.url), "utf8");
+    const names = functionsOf(body).map(entry => script.id + "." + entry.name);
+    assert.ok(names.some(name => targets.has(name)), script.id + " has a story");
+    for (const name of names) targets.delete(name);
+  }
+  assert.deepEqual([...targets], []);
+});
+
+test("each guide link retains the step, view and optional script on reload", () => {
+  for (const [index, chapter] of chapters.entries()) {
+    assert.ok(chapter.steps.length && chapter.caution);
+    for (const [at, step] of chapter.steps.entries()) {
+      assert.ok(step.inputs.length && step.outputs.length && step.story && step.detail && step.auth);
+      for (const technical of [true, false]) for (const script of ["", ...step.scripts]) {
+        const path = guidePath(chapter.id, at, technical, script);
+        assert.deepEqual(guideRoute(new URLSearchParams(path.split("?")[1])), { index, chapter, at, technical, script });
+      }
+    }
+  }
+  const fallback = guideRoute(new URLSearchParams("chapter=unknown&step=99&view=odd"));
+  assert.deepEqual([fallback.index, fallback.at, fallback.technical], [0, 0, false]);
+});

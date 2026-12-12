@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { World } from "../world/world.ts";
 import type { Game } from "./game.ts";
 import type { Opened } from "./online.ts";
@@ -12,6 +12,8 @@ import { startupReason } from "./plain.ts";
 import { GameContext, go, sats, useSnapshot } from "./state.ts";
 import { normalPhrase, pinnedWorld, storePhrase, storedPhrase, worldRefusal } from "./wallet-local.ts";
 import "./app.css";
+
+const Guide = lazy(() => import("./guide/Guide.tsx"));
 
 const NAV = [["/", "Roster", "roster"], ["/play", "Play", "play"], ["/trials", "Trials", "trials"], ["/wallet", "Wallet", "wallet"]] as const;
 const PLAYING = /^\/(play|summon|hunt|arena|breed|compare|family|graveyard|grave|fight|forge|market)(\/|$)/;
@@ -108,7 +110,7 @@ export function App() {
   const [phrase, setPhrase] = useState(storedPhrase);
   const [notice, setNotice] = useState<string | null>(null);
   const [game, setGame] = useState<Game | { error: string } | null>(null);
-  const standalone = path === "/trials" || path === "/gallery" || path === "/fight";
+  const standalone = path === "/trials" || path === "/gallery" || path === "/fight" || path === "/guide";
   // A direct guest link needs no world. Once requested, keep the same session through every route.
   const [requested, setRequested] = useState(!standalone || Boolean(phrase));
   useEffect(() => { if (!standalone) setRequested(true); }, [standalone]);
@@ -174,6 +176,7 @@ export function App() {
   const guest = !phrase && !unaudited && (path === "/" || path === "/arena/accept");
   const failed = boot_.phase === "failed" && <Failure what={boot_.what} why={boot_.why} retry={boot_.final ? undefined : retry} />;
   if (path === "/trials") page = <Trials query={query} key={route} />;
+  else if (path === "/guide") page = <Suspense fallback={<p role="status">Opening the field guide…</p>}><Guide query={query} /></Suspense>;
   else if (guest) page = opened ? <Welcome onEnter={enter} invite={path === "/arena/accept"} />
     : <Welcome offline={failed ? <details className="page-disclosure" open={Boolean(import.meta.env.VITE_WORLD) || (boot_.phase === "failed" && boot_.what === "The operator does not run this world.")}><summary>Online world unavailable</summary>{failed}</details>
       : <p className="status-line"><span className="dot wait" />Opening the world…</p>} />;
