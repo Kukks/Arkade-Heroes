@@ -10,6 +10,7 @@ import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { Scout } from "../ui/Scout.tsx";
+import { TrainingYard } from "../ui/TrainingYard.tsx";
 import { BattlePlayer } from "./Fight.tsx";
 import { GateScores } from "./GateScores.tsx";
 import { Mantle, MarkReward } from "./Mantle.tsx";
@@ -88,6 +89,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
   const [earned, setEarned] = useState(saved.marks);
   const [newMark, setNewMark] = useState(false);
   const [inspecting, inspect] = useState<number | null>(null);
+  const [yard, practice] = useState(false);
   const [scores, showScores] = useState(false);
   const draft = useRef<HTMLDivElement>(null);
   const [best, setBest] = useState(saved.best);
@@ -273,10 +275,15 @@ export function Trials({ query }: { query: URLSearchParams }) {
             <Creature genome={i ? fighter.genome : skins[hero]!} transparent />
             <strong>{fighter.name}</strong>
             <span>{ELEMENTS[fighter.block.elem]} · Lv {fighter.level} · {fighter.block.hp} HP</span>
-            <small>{fighter.block.arts.slice(1).map(a => a.name).join(" / ")}</small>
+            {i ? <small>{fighter.block.arts.slice(1).map(a => a.name).join(" / ")}</small>
+              : <button type="button" className="yard-trigger" aria-haspopup="dialog" onClick={() => { chime("pick"); practice(true); }}>
+                Try moves <Icon name="arrow" />
+              </button>}
           </div>)}
         </div>
       </div>
+      {yard && <TrainingYard day={day} index={index} hero={hero} item={item} cooling={cooling} skins={skins}
+        gate={gate} apply={(h, i) => { setHero(h); setItem(i); }} dismiss={() => practice(false)} />}
       <div className="trial-draft" ref={draft}>
         <section>
           <div className="trial-style">

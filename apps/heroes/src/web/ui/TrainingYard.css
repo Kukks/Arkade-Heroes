@@ -1,0 +1,168 @@
+.start-training {
+  display: flex; align-items: center; justify-content: center; gap: .9rem; margin: -.25rem auto .7rem;
+  background: linear-gradient(90deg, transparent, #091026e8 12% 88%, transparent);
+  color: #fff3d4; font-weight: 600; padding-inline: 1.7rem;
+}
+.start-training button, .yard-trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: .3rem; padding: 0;
+  color: var(--accent); background: transparent; border: 0; cursor: pointer; font: 700 .94rem var(--font-body);
+}
+.start-training button { min-height: 44px; }
+.start-training button:hover, .yard-trigger:hover { color: var(--gold); }
+.start-training .hud-icon, .yard-trigger .hud-icon { width: .8rem; }
+.title-screen:has(.start-training) .start-party { margin-bottom: .85rem; }
+.trial-corner .yard-trigger { position: relative; font-size: .88rem; text-shadow: inherit; }
+.yard-trigger::after { content: ""; position: absolute; inset: -.65rem; }
+.trial-versus:has(.yard-trigger) { align-items: center; }
+@media (max-width: 660px) {
+  .start-training { padding: 0; gap: .65rem; font-size: clamp(.74rem,3.35vw,.92rem); width: 100%; }
+  .start-training button { font-size: inherit; white-space: nowrap; }
+  .trial-corner .yard-trigger { font-size: .8rem; }
+}
+@media (min-width: 661px) and (max-height: 900px) {
+  .title-screen:has(.start-training) .title-logo { font-size: min(17vw,18svh); margin-top: max(1.6rem, 3.8svh); }
+  .title-screen:has(.start-training) .start-party { width: min(92vw,86svh); }
+}
+body:has(.training-yard[open]) { overflow: hidden; }
+dialog.training-yard {
+  width: min(96vw, 37rem); max-width: none; max-height: 96dvh; padding: 0; overflow-x: hidden;
+  border: 2px solid #dfb352; background: #101c35; border-radius: 6px; color: var(--text);
+  overscroll-behavior: contain; box-shadow: 0 0 0 4px #071124, 0 1rem 5rem #0009;
+}
+.training-yard::backdrop { background: #03091cdb; }
+.training-yard header, .training-yard footer {
+  display: flex; align-items: center; justify-content: space-between; padding: .5rem 1rem;
+  background: #0c152c; z-index: 4; position: sticky; top: 0;
+}
+.training-yard h2 { font: 2rem/1 var(--font-display); color: var(--gold); margin: 0; }
+.training-yard header .btn.sm { min-height: 42px; }
+.training-yard footer { justify-content: center; padding: .7rem 1rem 1rem; top: auto; bottom: 0; }
+.training-yard footer .btn { width: 100%; min-height: 44px; }
+.yard-stage {
+  --energy: #ffce54; position: relative; isolation: isolate; overflow: hidden; height: clamp(9.5rem,28dvh,15rem);
+  background: linear-gradient(#1b17453b, transparent 60%, #090e26f0 95%),url("../art/realm.webp") center 75% / cover;
+  border-block: 1px solid #647291; image-rendering: pixelated;
+}
+.yard-stage[data-effect=stun] { --energy: #79e7ff; }
+.yard-stage[data-effect=drain] { --energy: #f485ff; }
+.yard-stage[data-effect=burn] { --energy: #ff763b; }
+.yard-stage[data-effect=shield] { --energy: #7efad3; }
+.yard-cast { position: absolute; inset: 0 0 2.45rem; }
+.yard-actor, .yard-target { position: absolute; width: min(43%, 20dvh, 12rem); bottom: 0; left: 25%; translate: -50% 0; }
+.yard-actor .creature { width: 100%; display: block; filter: drop-shadow(0 5px 0 #120a2877); }
+.yard-target { width: min(34%, 16dvh, 9.5rem); left: 75%; bottom: 8%; }
+.yard-select, .yard-foe {
+  position: absolute; bottom: .1rem; width: 50%; min-height: 44px; display: flex; align-items: center;
+  justify-content: center; color: #fff1cd; font: clamp(1.14rem,4.8vw,1.66rem)/1 var(--font-display);
+  text-shadow: 0 2px 3px #070d20,0 0 6px #061026;
+}
+.yard-select strong { font-weight: 400; text-align: center; }
+.yard-select button {
+  color: var(--gold); background: none; font-size: 2rem; cursor: pointer; padding: 0;
+  width: 44px; height: 44px; border: 0; text-shadow: 0 2px #121728;
+}
+.yard-foe { left: 50%; text-align: center; }
+.yard-hit {
+  position: absolute; top: 5%; right: 3%; padding: 0 .45rem; color: #ffef84; background: #11122ee6;
+  font: 2.3rem/1 var(--font-display); border-bottom: 2px solid var(--energy);
+}
+.yard-flare, .yard-bolt { opacity: 0; position: absolute; background: var(--energy); pointer-events: none; }
+.yard-bolt {
+  width: 20%; height: 16%; top: 54%; left: 28%; filter: drop-shadow(0 0 6px var(--energy));
+  clip-path: polygon(0 50%, 70% 32%, 31% 0, 100% 46%, 50% 100%, 70% 64%);
+}
+[data-magic=true] .yard-bolt { background: linear-gradient(90deg,transparent,var(--energy),#fff); height: 24%; }
+.yard-flare {
+  width: 24%; aspect-ratio: 1; left: 75%; top: 60%; translate: -50% -50%;
+  clip-path: polygon(0 22%,38% 38%,40% 0,53% 32%,93% 5%,68% 42%,100% 59%,65% 58%,80% 98%,46% 65%,14% 96%,27% 56%,0 58%,32% 45%);
+}
+.yard-drill { padding: .7rem 1rem .85rem; text-align: center; font-size: .92rem; }
+.yard-drill p { margin: 0; }
+.yard-moves, .yard-gear { display: grid; gap: .44rem; grid-template-columns: repeat(3,minmax(0,1fr)); margin: .55rem 0; }
+.yard-gear { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.yard-drill button {
+  display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px; gap: .38rem;
+  padding: .36rem .14rem; font: 1.4rem/1 var(--font-display); color: #e2ecff;
+  background: #0a132a; border: 1px solid #405882; border-radius: 4px; cursor: pointer;
+}
+.yard-drill button:hover { border-color: var(--accent); }
+.yard-drill button[aria-pressed=true] { border-color: var(--gold); color: var(--gold); background: #3a2a32; box-shadow: inset 0 0 0 1px currentColor; }
+.yard-moves button span { font: .8rem var(--font-hud); color: var(--accent); }
+.yard-report { display: grid; align-content: center; gap: .18rem; min-height: 3.75rem; }
+.yard-report strong { color: var(--accent); }
+.yard-report s, .yard-stats s { color: #afbddc; }
+.yard-gear button { position: relative; flex-direction: column; font: 700 .9rem/1.3 var(--font-body); }
+.yard-gear .gear-glyph { width: 2.2rem; }
+.yard-gear button:disabled { opacity: .68; cursor: default; }
+.yard-gear small { position: absolute; top: .6rem; padding: .15rem; background: var(--bg); color: white; }
+.yard-cost { color: #ffb59f; }
+.yard-cost b { color: var(--accent); margin-right: .55rem; }
+.yard-stats { font-weight: 700; padding-block: .16rem .34rem; }
+.yard-stats span { display: block; font-size: .94em; font-weight: 600; color: #c6d6ef; }
+.yard-stats .yard-tip { color: var(--gold); }
+.yard-drill > small { color: #bccde8; line-height: 1.3; display: block; }
+@media (max-width: 460px) {
+  .yard-drill { padding-inline: .62rem; font-size: .85rem; }
+  .yard-moves, .yard-gear { gap: .32rem; }
+  .yard-moves button { font-size: 1.2rem; gap: .17rem; }
+  .yard-gear button { font-size: clamp(.68rem,3.15vw,.82rem); }
+  .yard-gear .gear-glyph { width: 1.85rem; }
+  .yard-select button { min-width: 2rem; }
+  .yard-report { min-height: 4rem; }
+}
+@media (max-height: 700px) {
+  .training-yard header, .training-yard footer { padding-block: .28rem .42rem; }
+  .training-yard footer { position: static; }
+  .yard-stage { height: clamp(7.6rem,23dvh,10.5rem); }
+  .yard-actor { width: clamp(5.5rem, 23dvh - 2.1rem, 42%); }
+  .yard-target { width: clamp(4.4rem, 23dvh - 3.2rem, 34%); }
+  .yard-hit { font-size: 1.8rem; }
+  .yard-drill { padding-block: .25rem; }
+  .yard-report { min-height: 3.3rem; }
+  .yard-moves, .yard-gear { margin-block: .35rem; }
+}
+@media (max-height: 490px) and (min-width: 540px) {
+  dialog.training-yard[open] { display: grid; width: min(96vw, 55rem); grid-template-columns: 42% 58%; grid-template-rows: auto 1fr auto; }
+  .training-yard header, .training-yard footer { padding: .3rem .5rem; }
+  .training-yard h2 { font-size: 1.65rem; }
+  .training-yard footer .btn { font-size: 1.35rem; padding-inline: .2rem; }
+  .yard-stage { height: auto; min-height: 9rem; }
+  .yard-select, .yard-foe { font-size: 1.16rem; }
+  .yard-select button { min-width: 2rem; }
+  .yard-actor { width: min(48%, 34dvh); }
+  .yard-target { width: min(36%, 26dvh); }
+  .yard-drill { grid-area: 1 / 2 / 4 / 3; max-height: calc(96dvh - 4px); overflow-y: auto; padding: .45rem; font-size: .81rem; }
+  .yard-moves, .yard-gear { gap: .25rem; }
+  .yard-moves button { font-size: 1.12rem; gap: .12rem; }
+  .yard-gear button { font-size: clamp(.65rem,1.8vw,.8rem); }
+  .yard-gear .gear-glyph { width: 1.5rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .training-yard[open] { animation: yard-rise .24s ease-out; }
+  .start-training span { animation: yard-rise .25s ease-out; }
+  .yard-cast[data-fired=true] .yard-actor { animation: yard-pounce .54s cubic-bezier(.15,.72,.36,1); }
+  .yard-bolt { animation: yard-launch .33s linear; }
+  .yard-flare { animation: yard-burst .32s .23s steps(6); }
+  .yard-hit { animation: yard-damage .6s .24s both; }
+  .yard-effect { position: absolute; left: 75%; top: 54%; translate: -50% -50%; opacity: 0; pointer-events: none; }
+  [data-effect=shield] .yard-effect {
+    left: 25%; height: 85%; aspect-ratio: 1; border-radius: 50%; border: 3px solid #e3ffff;
+    box-shadow: inset 0 0 1.5rem var(--energy), 0 0 .7rem var(--energy); animation: yard-ward .72s .2s steps(9);
+  }
+  [data-effect=drain] .yard-effect {
+    width: .75rem; aspect-ratio: 1; background: #e7fffb; box-shadow: 0 0 .6rem #64ffc7, 1rem .5rem #64ffc7, 2rem .25rem #69ddb3;
+    animation: yard-return .54s .32s ease-out;
+  }
+  [data-effect=stun] .yard-effect, [data-effect=burn] .yard-effect {
+    width: .42rem; aspect-ratio: 1; background: white; rotate: 45deg; color: var(--energy);
+    box-shadow: 1.5rem 1rem, -2rem -1.5rem, 0 1.75rem white, 1rem -1rem, -1.6rem .5rem, 0 -2rem;
+    animation: yard-burst .54s .29s steps(8);
+  }
+}
+@keyframes yard-ward { 0% { scale: .5; } 24%,60% { scale: 1; opacity: .9; } 100% { scale: 1.15; } }
+@keyframes yard-return { 10%,80% { opacity: 1; } 50% { top: 30%; } 100% { left: 25%; } }
+@keyframes yard-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes yard-pounce { 18% { transform: translateX(-8%) rotate(-7deg); } 45% { transform: translate(32%,-8%) rotate(9deg); } }
+@keyframes yard-launch { 33% { opacity: 1; left: 28%; } 85% { opacity: 1; left: 58%; } 100% { left: 64%; } }
+@keyframes yard-burst { 0% { opacity: .94; scale: .35; } 60% { scale: 1; opacity: .84; } 100% { scale: 1.4; opacity: 0; } }
+@keyframes yard-damage { from { opacity: 0; transform: translateY(1.4rem); } 50% { transform: translateY(-.22rem); } }

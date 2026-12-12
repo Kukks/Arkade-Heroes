@@ -191,6 +191,10 @@ Select **See in game** in the script library to preview the scenes that cite tha
 
 ### Sky Trials
 
+Select **Try moves** on the title screen or under your champion before a gate. In the **Practice yard**, switch heroes, tap a move to see it land and try different relics. The three moves repeat in the order shown. Crossed-out damage shows the same hit without the relic. The dummy uses the next opponent’s defence. The preview shows ordinary hits before rolls or shields, the chance of a critical hit if the attack lands and the chance to go first. It doesn’t reveal the fight’s rolls.
+
+**Take to gate** carries both choices into the draft. **Use loadout** updates the current draft. Close the yard to discard your changes. Practising leaves points, marks and relic cooldowns alone.
+
 Open `#/trials` to play a five-gate daily challenge without a wallet or operator. The date in UTC determines opponents and combat rolls. Pick one of three champions and a relic before each fight. Every relic gives up one stat to improve another and rests for one gate after a win. A loss lets you change your choices. The [course generator](src/web/trials.ts) checks that every gate has winning combinations with at least two different relics.
 
 After a defeat, the coach suggests a different relic based on the fight you just watched. Equip it to preview the new stats or change your own loadout. The tab remembers which combinations lost at the current gate across reloads. Replaying a loss leaves your score, collection and cooldowns alone. Clearing the gate erases those notes.
@@ -306,6 +310,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web` | The two-player browser walkthrough. | a regtest operator, `docker`, Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE` |
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
+| `test:web:training` | Practice hits, relic tradeoffs, draft choices, cooldowns and saved progress on phone and desktop. | Google Chrome |
 | `test:web:race` | Rival targets, hidden builds, gate scores, both replays, partial runs and invalid links. | Google Chrome |
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |

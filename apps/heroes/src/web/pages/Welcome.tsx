@@ -1,12 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Creature } from "../render/Creature.tsx";
-import { CHAMPIONS, GATES, trialSkin, trialUrl } from "../trials.ts";
+import { CHAMPIONS, GATES, itemOf, trialSkin, trialUrl } from "../trials.ts";
 import { useDailyTrial } from "../trial-save.ts";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
+import { TrainingYard } from "../ui/TrainingYard.tsx";
 import { isPhrase, newPhrase, normalPhrase } from "../wallet-local.ts";
 import { useWorldContent } from "../world-content.ts";
 import "./Welcome.css";
+
+const styles = ["Fast ambush · Burns foes", "Heavy hits · Raises a shield", "Can stun · Drains health"];
 
 export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: string) => void; offline?: ReactNode; invite?: boolean }) {
   const { lore } = useWorldContent();
@@ -14,6 +17,7 @@ export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: strin
   const [error, setError] = useState<string | null>(null);
   const trial = useDailyTrial();
   const [picked, setPicked] = useState<number>();
+  const [yard, practice] = useState(false);
   const hero = picked ?? trial.hero;
   const { current, best, cleared } = trial;
   const score = current ?? best;
@@ -38,6 +42,12 @@ export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: strin
         </button>)}
       </div>
       <div className="start-menu">
+        {cleared < GATES.length && <div className="start-training">
+          <span role="status" key={hero}>{styles[hero]}</span>
+          <button type="button" aria-haspopup="dialog" onClick={() => { chime("pick"); practice(true); }}>
+            Try moves <Icon name="arrow" />
+          </button>
+        </div>}
         {invite && <p className="welcome-invite">Arena invitation · Open a wallet to review your challenge before signing.</p>}
         <div className="start-actions">
           <a className="btn primary" href={`${trialUrl(trial.day)}&hero=${hero}`} onClick={() => chime("fight")}>
@@ -64,6 +74,9 @@ export function Welcome({ onEnter, offline, invite }: { onEnter?: (phrase: strin
         </nav>
       </div>
     </section>
+    {yard && cleared < GATES.length && <TrainingYard key={trial.day + ":" + cleared} day={trial.day} index={cleared} hero={hero}
+      item={trial.item} cooling={itemOf(current?.picks.at(-1) ?? -1)} skins={CHAMPIONS.map((_, i) => trialSkin(trial.marks, i))}
+      dismiss={() => practice(false)} />}
     {offline && <div className="offline-info">{offline}</div>}
     {lore && <details className="page-disclosure"><summary>World lore</summary><p style={{ whiteSpace: "pre-line" }}>{lore}</p></details>}
     {onEnter && <dialog className="restore-wallet" id="restore-wallet" aria-labelledby="restore-title" onClose={() => {setRestore("");setError(null);}}>
