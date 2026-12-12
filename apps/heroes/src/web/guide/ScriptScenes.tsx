@@ -3,7 +3,8 @@ import { chime, Icon } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { guidePath } from "./journeys.ts";
 import type { scenesFor } from "./scenes.ts";
-import { Explanation, JourneyGlyph, Pip, Stage, Transfer } from "./Stage.tsx";
+import { Flow } from "./Flow.tsx";
+import { JourneyGlyph, Pip, Stage } from "./Stage.tsx";
 import "./ScriptScenes.css";
 
 export type SceneContext = { chapterId: string; at: number; hero: number; paused: boolean; pause: () => void };
@@ -36,6 +37,10 @@ export function ScriptScenes({ script, fallback, context, matches, navigate, dis
       picker.current?.focus({ preventScroll: true });
     }
   }
+  const banner = <div className="guide-banner" aria-live="polite">
+    <small>{chapter.name} · Step {at + 1}</small>
+    <h2>{step.title}</h2>
+  </div>;
   return <dialog className="script-scenes" ref={dialog} aria-label="Script scenes" onClose={dismiss}
     onCancel={e => { if (listing) { e.preventDefault(); turn(index); } }}>
     <header>
@@ -67,15 +72,13 @@ export function ScriptScenes({ script, fallback, context, matches, navigate, dis
         </button>
       </div>
       <section className="guide-leaf" key={index}>
-        <div className="guide-scene" data-tech={technical} key={String(technical)}>
-          <div className="guide-banner" aria-live="polite">
-            <small>{chapter.name} · Step {at + 1}</small>
-            <h2>{step.title}</h2>
+        {technical ? <Flow id={chapter.id} at={at} step={step} banner={banner} mini /> : <>
+          <div className="guide-scene">
+            {banner}
+            <Stage id={chapter.id} step={step} hero={context.hero} />
           </div>
-          {technical ? <Transfer step={step} /> : <Stage id={chapter.id} step={step} hero={context.hero} />}
-        </div>
-        {technical ? <div className="guide-proof"><Explanation step={step} /></div>
-          : <div className="guide-words"><Pip /><p>{step.story}</p></div>}
+          <div className="guide-words"><Pip /><p>{step.story}</p></div>
+        </>}
       </section>
       {(technical || chapter.id === "death") && <p className="guide-note" data-risk={chapter.id === "death"}>
         <Icon name="star" />{chapter.caution}

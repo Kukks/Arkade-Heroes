@@ -142,17 +142,36 @@
 .guide-pause:hover { color: var(--text); }
 .guide-scene[data-tech=true] .guide-banner { position: relative; padding-bottom: .6rem; }
 .guide-scene[data-tech=true] { background: linear-gradient(#0b1730de,#081229cf), url("../art/realm.webp") center 56%/cover; }
-.guide-transfer { padding: .3rem 1rem 1.1rem; }
+.guide-transfer { padding: .3rem 1rem .75rem; }
 .guide-op { color: var(--gold); font: 700 .83rem/1.2 var(--font-hud); }
 .guide-flow { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) 22% minmax(0,1fr); margin: 0 auto; max-width: 42rem; }
 .guide-tokens { display: grid; gap: .32rem; align-self: stretch; grid-template-rows: auto; align-content: center; }
 .guide-tokens h4 { margin: 0; color: var(--muted); font-weight: 600; font-size: .85rem; }
-.guide-tokens span {
-  display: grid; align-items: center; min-height: 2rem; background: #10243deb; color: #d3fff2;
+.guide-tokens button {
+  display: grid; align-items: center; min-height: 2.5rem; background: #10243deb; color: #d3fff2; cursor: pointer;
   border: 1px solid #458c8d; box-shadow: inset 3px 0 var(--accent); padding: .32rem .6rem;
   font: 600 .91rem/1.3 var(--font-body); overflow-wrap: anywhere;
 }
-.guide-tokens:last-child span { color: var(--paper); border-color: #936c37; background: #332237ea; box-shadow: inset -3px 0 var(--gold); }
+.guide-tokens:last-child button { color: var(--paper); border-color: #936c37; background: #332237ea; box-shadow: inset -3px 0 var(--gold); }
+.guide-flow .guide-tokens button:is(:hover,:focus-visible) { border-color: var(--paper); }
+.guide-flow .guide-tokens button[aria-pressed=true] {
+  color: #23152c; border-color: #fff1bd; background: var(--gold); box-shadow: 0 0 12px #ef9b4166, inset 0 -3px #d98338;
+}
+.guide-ask { margin-top: .65rem; font-size: .82rem; color: #d2e3ff; }
+.guide-ask strong { color: var(--accent); }
+.guide-words[hidden] { display: none; }
+.guide-words[data-answer=true] { position: relative; scroll-margin-block: 4.5rem 1rem; background: linear-gradient(110deg,#18415a,#182541); }
+.guide-words[data-answer=true] h3 { padding-right: 2rem; overflow-wrap: anywhere; }
+.guide-words button {
+  position: absolute; top: .25rem; right: .25rem; background: none; color: var(--paper); font-size: 1.6rem;
+  width: 2.5rem; height: 2.5rem; line-height: 1; cursor: pointer; border: 0;
+}
+.guide-words button:hover { color: var(--gold); }
+.guide-proof p button {
+  background: none; color: #ffda84; padding: 0; font: inherit; border: 0; cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: .2em;
+}
+.guide-proof p button:is(:hover,[aria-pressed=true]) { text-decoration-style: solid; color: var(--accent); }
 .guide-relay { display: flex; align-items: center; padding-top: 1.45rem; }
 .guide-relay i { flex: 1; position: relative; height: 2px; background: var(--trim); }
 .guide-relay i::after {
@@ -227,7 +246,7 @@
   .guide-turn .primary .hud-icon { display: none; }
   .guide-turn a span { font-size: 1.38rem; }
   .guide-turn a span::before { width: 1.2rem; height: 1.2rem; }
-  .guide-tokens span { font-size: .8rem; padding: .32rem; }
+  .guide-tokens button { font-size: .8rem; padding: .32rem; }
   .guide-flow { grid-template-columns: minmax(0,1fr) 19% minmax(0,1fr); }
   .guide-transfer { padding-inline: .45rem; }
   .guide-op { margin-bottom: .4rem; }
@@ -251,6 +270,9 @@
 @keyframes guide-path { from { left: 0; opacity: .2; } 50% { opacity: 1; } to { left: 100%; opacity: .2; } }
 @keyframes guide-post { from { translate: -24cqw 36%; opacity: 0; } 48% { translate: -9cqw -50%; } }
 @media (prefers-reduced-motion: no-preference) {
+  @keyframes pip-hop { 40% { transform: translateY(-12%) rotate(-9deg); } 75% { transform: rotate(4deg); } }
+  .guide-words[data-answer=true] .guide-pip { animation: pip-hop .36s ease-out; }
+  .guide-tokens button { transition: background-color .15s, box-shadow .15s, color .15s; }
   .guide-leaf,.guide-proof { animation: guide-arrival .22s ease-out both; }
   .guide-pip,.guide-actor,.guide-party .creature { animation: guide-drift 2.3s steps(6) infinite; }
   .guide-party button:nth-child(2) .creature { animation-delay: -.6s; }

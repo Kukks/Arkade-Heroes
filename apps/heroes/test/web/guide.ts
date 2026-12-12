@@ -20,7 +20,7 @@ try {
     page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
     await page.route("**/*", route => {
       const { origin, pathname } = new URL(route.request().url());
-      if (origin === host && !/^\/(world\.json|src\/web\/(game|wallet|online)\.ts)$/.test(pathname)) {
+      if (route.request().method() === "GET" && origin === host && !/^\/(world\.json|src\/web\/(game|wallet|online)\.ts)$/.test(pathname)) {
         return route.continue();
       }
       errors.push("Unexpected request to " + pathname);
@@ -57,9 +57,27 @@ try {
     await page.getByRole("heading", { name: "Reserve an egg" }).waitFor();
     await link("Next").click();
     await page.getByRole("heading", { name: "Seal the egg" }).waitFor();
-    await link("Next").click();
     await link("Transactions").click();
+    const mint = page.url();
+    const answer = page.locator(".guide-words [role=status]");
+    await button("Mint lane").click();
+    assert.match(await answer.innerText(), /limited supply of founders/);
+    await button("Egg · 330 sats").click();
+    assert.match(await answer.innerText(), /keeps 330 sats/);
+    assert.equal(await button("Mint lane").getAttribute("aria-pressed"), "false");
+    await button("SEQ").click();
+    assert.match(await answer.innerText(), /serial number/);
+    await button("Packet 72").click();
+    assert.match(await answer.innerText(), /who owns the hero/);
+    await page.keyboard.press("Escape");
+    assert.ok(await button("Packet 72").evaluate(el => el === document.activeElement));
+    assert.match(await answer.innerText(), /Seal the egg/);
+    assert.equal(page.url(), mint);
+    await button("Treasury fee").click();
+    await fits();
+    await link("Next").click();
     await link("Hero.hatch").waitFor();
+    assert.match(await answer.innerText(), /Meet your founder/);
     await fits();
     const chapter = page.url();
     await link("Hero.hatch").click();

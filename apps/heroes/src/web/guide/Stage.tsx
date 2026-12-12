@@ -31,38 +31,6 @@ export function JourneyGlyph({ id }: { id: string }) {
   return <Icon name={id === "training" ? "star" : id === "market" ? "wallet" : "book"} />;
 }
 
-const kind = {
-  record: "Record check", local: "Browser only", alternative: "Alternative path",
-  calculation: "Calculation", signature: "Signed message", batch: "Renewal batch",
-};
-
-function Tokens({ labels, title }: { labels: string[]; title: string }) {
-  return <div className="guide-tokens"><h4>{title}</h4>
-    {labels.map((s, i) => <span key={i}>{s}</span>)}
-  </div>;
-}
-
-export function Transfer({ step }: { step: Step }) {
-  const tx = !step.kind || step.kind === "batch" || step.kind === "alternative";
-  return <div className="guide-transfer">
-    <div className="guide-op">{step.kind ? kind[step.kind] : "Arkade transaction"}</div>
-    <div className="guide-flow">
-      <Tokens title={tx ? "Inputs" : "From"} labels={step.inputs} />
-      <div className="guide-relay" aria-hidden="true">
-        <i /><span><Icon name={tx ? "roster" : step.kind === "local" ? "play" : "book"} /></span><i />
-      </div>
-      <Tokens title={tx ? "Outputs" : "Result"} labels={step.outputs} />
-    </div>
-  </div>;
-}
-
-export function Explanation({ step }: { step: Step }) {
-  return <>
-    <p><b>Approval</b> {step.auth}</p>
-    <p><b>Execution</b> {step.detail}</p>
-  </>;
-}
-
 export function Stage({ id, step, hero, choose }: { id: string; step: Step; hero: number; choose?: (i: number) => void }) {
   const tour = id === "start" && step.scene === "map" && choose;
   const scene = step.scene;

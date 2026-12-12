@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { chime, Icon } from "../ui/GameHud.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { chapters, guidePath, guideRoute } from "./journeys.ts";
-import { Explanation, JourneyGlyph, Pip, Stage, Transfer } from "./Stage.tsx";
+import { Flow } from "./Flow.tsx";
+import { JourneyGlyph, Pip, Stage } from "./Stage.tsx";
 import { ScriptBook } from "./ScriptBook.tsx";
 import { scripts } from "./sources.ts";
 import "./Guide.css";
@@ -59,6 +60,10 @@ export default function Guide({ query }: { query: URLSearchParams }) {
     </a>)}
   </nav>;
 
+  const banner = <div className="guide-banner">
+    <h2>{chapter.title}</h2>
+    <p>{chapter.teaser}</p>
+  </div>;
   return <div className="field-guide" data-paused={paused}>
     <header className="guide-head">
       <h1>{book ? "Script library" : "Field guide"}</h1>
@@ -89,28 +94,25 @@ export default function Guide({ query }: { query: URLSearchParams }) {
             </div>
           </div>
           <section className="guide-leaf" key={chapter.id} aria-label={chapter.name}>
-            <div className="guide-scene" data-tech={technical} key={`${at}-${technical}`}>
-              <div className="guide-banner">
-                <h2>{chapter.title}</h2>
-                <p>{chapter.teaser}</p>
-              </div>
-              {technical ? <Transfer step={step} /> : <Stage id={chapter.id} step={step} hero={hero} choose={i => { setHero(i); chime("pick"); }} />}
-            </div>
-            <div className="guide-words">
-              <Pip />
-              <div aria-live="polite" aria-atomic="true">
-                <h3>{step.title}</h3>
-                <p>{step.story}</p>
-              </div>
-            </div>
-            {technical && <section className="guide-proof" key={at}>
-              <Explanation step={step} />
+            {technical ? <Flow key={at} id={chapter.id} at={at} step={step} banner={banner}>
               {!!step.scripts.length && <nav aria-label="Read the source for this step">
                 {step.scripts.map(target => <a key={target} href={source(target)}>
                   {scripts.find(s => s.id === target.split(".")[0])?.name}.{target.split(".")[1]} <span aria-hidden="true">↗</span>
                 </a>)}
               </nav>}
-            </section>}
+            </Flow> : <>
+              <div className="guide-scene" key={at}>
+                {banner}
+                <Stage id={chapter.id} step={step} hero={hero} choose={i => { setHero(i); chime("pick"); }} />
+              </div>
+              <div className="guide-words">
+                <Pip />
+                <div aria-live="polite" aria-atomic="true">
+                  <h3>{step.title}</h3>
+                  <p>{step.story}</p>
+                </div>
+              </div>
+            </>}
             <nav className="guide-turn" aria-label="Journey steps">
               {at || index ? <a className="btn guide-back" aria-label="Previous step" href={at ? pageHref(at - 1)
                 : guidePath(chapters[index - 1]!.id, chapters[index - 1]!.steps.length - 1, technical)} onClick={() => chime("pick")}>‹</a>

@@ -185,6 +185,8 @@ The page lets a player declare an item, and predicts what the modules apply. The
 
 Choose **How it works** on the title screen or open `#/guide`. Pick a champion and follow a chapter in **Story**, then switch to **Transactions** at the same step to see the approvals, inputs, outputs and script checks. The diagrams group related records and omit supporting inputs and outputs. The guide runs without a wallet, signing or a connection to a world.
 
+In **Transactions**, pick any box or underlined term to ask Pip about it. For example, open `#/guide?chapter=summon&step=2&view=tx` and choose **Egg · 330 sats**, then **Treasury fee** to see how the payment splits. Press Escape or close the explanation to return to the story. This also works inside script previews.
+
 **Browse scripts** loads the Arkade Script files bundled with this build. A live session may use an earlier module version. Copy the current link to share a chapter, step or function. For example, `#/guide?chapter=summon&step=2&view=tx&script=mint_lane.summon` opens `MintLane.summon` and links back to the egg transaction. Run `pnpm --filter @heroes/app test:web:guide` with Chrome installed to check both screen sizes.
 
 Select **See in game** in the script library to preview the scenes that cite that file or function. The scene counter opens a list. A function with no direct citation shows a notice and the file’s other scenes. Switch between **Story** and **Transactions** to follow the same action. **Copy scene** shares a link to that step and view. **Open chapter** continues there, while **Back to code** keeps your place in the source. These links follow the guide’s examples and don’t attempt to trace every call in a script.
