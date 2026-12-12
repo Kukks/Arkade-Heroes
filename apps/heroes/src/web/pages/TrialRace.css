@@ -1,0 +1,87 @@
+.sky-trials .rival-goal[data-personal=true] { border-color: var(--accent); }
+.rival-goal[data-personal=true] .hud-icon { color: var(--accent); }
+.trial-complete[data-rematch=true] { gap: .75rem; padding-block: clamp(.85rem,3vh,2.4rem) 1rem; }
+.trial-complete[data-rematch=true] .btn-row { margin: 0; }
+.trial-complete[data-rematch=true] > .gear-glyph { width: clamp(4rem,9vh,6rem); }
+.trial-complete[data-rematch=true] > h2 { font-size: clamp(3rem,min(9vw,8vh),6rem); }
+.race-choice, .race-challenges {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem;
+  margin: 0 .7rem .75rem; text-shadow: none;
+}
+.race-choice {
+  position: relative; align-items: stretch;
+  background: linear-gradient(90deg, transparent, #b37a44, transparent) center / 100% 2px no-repeat;
+}
+.race-choice > span {
+  grid-column: 1 / -1; color: var(--paper); text-align: center;
+  font: 1.65rem/.95 var(--font-display); text-shadow: 0 2px 3px #090e20;
+}
+.race-choice button {
+  --flag: var(--gold); --end: #422238;
+  background: linear-gradient(120deg, #25345a, var(--end));
+  display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: .5rem;
+  justify-items: start; color: var(--paper); padding: .5rem .7rem; min-height: 3rem;
+  box-shadow: inset 0 -3px #091932; border: 1px solid #6c7896; border-radius: 4px;
+  font: 700 .92rem/1.1 var(--font-body); text-align: left; cursor: pointer;
+}
+.race-choice button:last-child { --flag: var(--accent); --end: #113f45; }
+.race-choice .hud-icon { grid-row: span 2; color: var(--flag); width: 1.6rem; height: 1.6rem; }
+.race-choice button b { color: var(--flag); font: 700 .86rem/1.25 var(--font-hud); }
+.race-choice button:is(:hover, :focus-visible), .race-choice[data-start=true] button { border-color: var(--flag); }
+.race-choice button[aria-pressed=true] {
+  border-color: var(--flag); box-shadow: inset 0 -4px var(--flag), 0 0 .7rem #ffeeb121;
+}
+.race-choice button[aria-pressed=false]:not(:hover) { background: #101933; }
+.trial-complete .race-choice { width: min(100%, 28rem); margin: 0; gap: .6rem; }
+.trial-complete .race-choice button {
+  position: relative; padding-block: .8rem; padding-right: 1.25rem;
+  box-shadow: inset 0 -3px #0b1326, 0 2px var(--flag), 0 5px #091427;
+}
+.trial-complete .race-choice button::after {
+  content: ""; position: absolute; right: .5rem; border-block: .35rem solid transparent;
+  border-left: .4rem solid var(--flag);
+}
+.trial-complete .race-choice > span { background: #10152de0; padding: .18rem .8rem; justify-self: center; }
+.race-challenges { border-top: 1px solid var(--line); padding-top: .55rem; }
+.race-challenges > div {
+  display: grid; align-content: start; justify-items: stretch; gap: .3rem; text-align: center;
+  font: .85rem/1.25 var(--font-hud); color: var(--accent);
+}
+.race-challenges > div:only-child {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem 1rem; grid-column: 1/-1;
+}
+.race-challenges > div + div { color: var(--gold); }
+.race-challenges .btn { padding-inline: .45rem; }
+.race-challenges [data-latest=false] :is(.share-copied, .share-manual) { display: none; }
+.race-challenges .share-manual, .race-challenges .wallet-input { min-width: 0; width: 100%; }
+@media (min-width: 741px) and (max-height: 920px) {
+  .trial-complete[data-rematch=true] { gap: .5rem; padding-top: 1rem; }
+  .trial-complete[data-rematch=true] .victory-party { width: min(100%, 58vh); }
+}
+@media (max-height: 755px) {
+  .trial-complete[data-rematch=true] { gap: .46rem; padding-top: .75rem; }
+  .trial-complete[data-rematch=true] > .gear-glyph { width: 3.5rem; }
+  .trial-complete .race-choice { gap: .38rem; }
+  .trial-complete .race-choice button { padding-block: .56rem; }
+}
+@media (max-width: 445px) {
+  .race-choice button { column-gap: .36rem; font-size: .83rem; padding-inline: .42rem; }
+  .race-choice button b { font-size: .78rem; }
+  .race-choice .hud-icon { width: 1.2rem; height: 1.2rem; }
+  .race-challenges .btn { font-size: .84rem; }
+}
+@media (max-width: 365px) {
+  .race-choice .hud-icon { display: none; }
+  .race-choice button { grid-template-columns: 1fr; justify-items: center; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .race-choice button { transition: transform .16s, border-color .16s; }
+  .race-choice button:hover { transform: translateY(-2px); }
+  .trial-complete .race-choice button:hover::after { animation: race-arrow .56s ease-in-out infinite alternate; }
+  .race-choice button:active { transform: translateY(2px); }
+  .race-choice button[aria-pressed=true] .hud-icon, .race-choice[data-start=true] .hud-icon {
+    animation: title-land .4s ease-out backwards;
+  }
+  .race-choice[data-start=true] button:last-child .hud-icon { animation-delay: .13s; }
+}
+@keyframes race-arrow { to { transform: translateX(3px); } }

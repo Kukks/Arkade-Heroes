@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Creature } from "../render/Creature.tsx";
 import { CHAMPIONS, GATES, RELICS, gateFor, heroOf, itemOf, scoreAt, scoreBreakdown, trialBattle, type TrialRun } from "../trials.ts";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
@@ -8,6 +8,7 @@ import "./GateScores.css";
 
 type Props = {
   day: string; run: TrialRun; target: TrialRun | null; personal: boolean; skins: Uint8Array[]; dismiss: () => void;
+  choice: ReactNode; share: ReactNode;
 };
 
 function split(run: TrialRun, target: TrialRun | null, i: number) {
@@ -18,7 +19,7 @@ function split(run: TrialRun, target: TrialRun | null, i: number) {
   return { value: delta > 0 ? `+${delta}` : delta || "Tie", hint: "Gate difference" };
 }
 
-export function GateScores({ day, run, target, personal, skins, dismiss }: Props) {
+export function GateScores({ day, run, target, personal, skins, dismiss, choice, share }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -60,6 +61,7 @@ export function GateScores({ day, run, target, personal, skins, dismiss }: Props
       <BattlePlayer link={watch.battle} autoPlay spectator={watch.other} />
     </div>}
     <div hidden={!!watch}>
+      {choice}
       <div className="gate-splits" role="group" aria-label="Choose a gate">
         {GATES.map((name, i) => {
           const { value, hint } = split(run, target, i);
@@ -71,7 +73,7 @@ export function GateScores({ day, run, target, personal, skins, dismiss }: Props
           </button>;
         })}
       </div>
-      <div className="gate-sheet" key={index} aria-live="polite">
+      <div className="gate-sheet" key={`${index}-${personal}`} aria-live="polite">
         <div className="trial-scene gate-panorama" data-zone={index}>
           <Sparks />
           <h2>{GATES[index]}</h2>
@@ -104,6 +106,7 @@ export function GateScores({ day, run, target, personal, skins, dismiss }: Props
             : "Clear this gate to unlock your score and replay."}</p>}
         <p className="gate-formula">100 per win · 1 per full % of HP left · 10 per round saved</p>
       </div>
+      {share}
     </div>
   </dialog>;
 }

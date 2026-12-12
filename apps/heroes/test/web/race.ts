@@ -14,6 +14,13 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
     await page.clock.setFixedTime(new Date("2026-03-15T12:00:00Z"));
+    await page.addInitScript(`
+      let copied = "";
+      Object.defineProperty(navigator, "share", { value: undefined });
+      Object.defineProperty(navigator, "clipboard", { value: {
+        writeText: async url => { copied = url; }, readText: async () => copied,
+      } });
+    `);
     page.on("pageerror", e => errors.push(e.message));
     page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
     await page.route("**/*", route => {
@@ -45,6 +52,7 @@ try {
     await page.goto(challenge + "09b02");
     await compare.click();
     assert.equal(await dialog.getAttribute("aria-label"), "Compare runs");
+    assert.equal(await dialog.getByRole("button", { name: /^Share/ }).count(), 0);
     assert.equal(await dialog.getByRole("button", { name: "Gate 1 · Greenway" }).getAttribute("aria-pressed"), "true");
     await sealed(156);
     await press("Close");
@@ -107,10 +115,64 @@ try {
     await dialog.getByText("You · Moonwell · 183 pts").waitFor();
     await press("Close");
     assert.equal(await page.locator(".trial-score strong").innerText(), "386 pts");
+
+    await page.goto(challenge + "09b02");
+    const podium = async () => {
+      await page.evaluate(() => {
+        const key = "heroes.trials.v1.2026-03-15";
+        localStorage.setItem(key, "a9b02");
+        localStorage.setItem(key + ".best", "a9b02");
+      });
+      await page.reload();
+      await page.getByRole("button", { name: "Rematch rival", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Beat your best", exact: true }).waitFor();
+      assert.equal(await page.locator(".trial-score strong").innerText(), "774 pts");
+    };
+    const goal = page.locator(".rival-goal");
+    const target = (name: string) => dialog.getByRole("button", { name, exact: true });
+    await podium();
+    await press("Beat your best");
+    await goal.getByText("Personal best · 774 pts").waitFor();
+    await goal.getByText("Gate 1 target · 203 pts").waitFor();
+    await page.reload();
+    await goal.getByText("Personal best · 774 pts").waitFor();
+    await press("Grove Ranger");
+    await page.locator(".trial-items button").filter({ hasText: "Sunblade" }).click();
+    await press("Fight gate 1");
+    await goal.getByText("47 pts behind at gate 1").waitFor();
+    const retry = await saved();
+    await compare.click();
+    assert.equal(await target("Personal best").getAttribute("aria-pressed"), "true");
+    await fits();
+    assert.ok(await page.evaluate(() => Object.hasOwn(navigator, "clipboard") && !navigator.share));
+    for (const [label, code, score] of [["Share run", "0", 156], ["Share best", "a9b02", 774]] as const) {
+      await target(label).click();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), challenge + code);
+      await dialog.getByText(`${score} pts copied.`).waitFor();
+      assert.equal(await dialog.locator(".share-copied:visible").count(), 1);
+    }
+    assert.deepEqual(await saved(), retry);
+    await target("Rival").click();
+    assert.equal(await target("Rival").getAttribute("aria-pressed"), "true");
+    assert.equal(await target("Personal best").getAttribute("aria-pressed"), "false");
+    await dialog.getByText("Rival · 156 pts", { exact: true }).waitFor();
+    await target("Replay rival").waitFor();
+    await press("Gate 2 · Moonwell");
+    await sealed(183);
+    await press("Close");
+    await goal.getByText("Rival · 5/5 gates · 727 pts").waitFor();
+    await page.reload();
+    await goal.getByText("Tied at gate 1").waitFor();
+    assert.deepEqual((await saved())[0], retry[0]);
+    await podium();
+    await press("Rematch rival");
+    await goal.getByText("Rival · 5/5 gates · 727 pts").waitFor();
+    await goal.getByText("Gate 1 target · 156 pts").waitFor();
+    assert.equal(await page.locator(".trial-score strong").innerText(), "0 pts");
     await page.close();
   }
   assert.deepEqual(errors, []);
-  console.log("Trial comparisons, hidden picks, replays, progress and partial challenges passed at 390 and 1280px");
+  console.log("Trial comparisons, hidden picks, replays, partial challenges, rematches and sharing passed at 390 and 1280px");
 } finally {
   await browser.close();
   await server.close();

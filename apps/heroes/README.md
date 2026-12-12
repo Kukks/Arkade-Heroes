@@ -207,7 +207,9 @@ Open `#/trials` to play a five-gate daily challenge without a wallet or operator
 
 After a defeat, the coach suggests a different relic based on the fight you just watched. Equip it to preview the new stats or change your own loadout. The tab remembers which combinations lost at the current gate across reloads. Replaying a loss leaves your score, collection and cooldowns alone. Clearing the gate erases those notes.
 
-The title screen and Play map resume today’s run at the next gate. The last winning hero starts selected and you can change heroes before entering. Choose **View victory** to replay any cleared gate from the podium without changing scores or rewards. **Beat your best** starts another run and tracks your pace against the previous clear. A friend’s challenge takes priority over that comparison.
+The title screen and Play map resume today’s run at the next gate. The last winning hero starts selected and you can change heroes before entering. Choose **View victory** to replay any cleared gate from the podium without changing scores or rewards. **Beat your best** starts another run against your record. A friend’s link starts with their target. After clearing the course you can also choose **Rematch rival** to race them again.
+
+When both targets are available, switch between **Rival** and **Personal best** in **Compare runs**. This changes the pace and replays without restarting the run. The tab remembers your choice for that challenge across reloads. **Share run** sends your current progress and **Share best** sends your record when it differs. Both share your own winning choices and any costume you’re wearing.
 
 Select **Compare runs** to see a rival’s target for each gate. Clear the gate to reveal both champions, their relics and the two replays. The crown marks the higher score at that gate. Each win earns 100 points, plus one per full percent of HP left and ten per unused round out of five. Compare against a personal best the same way, or select your score in a solo run to review the gates you cleared. Watching a replay keeps your marks, score and relic cooldown intact.
 
@@ -333,7 +335,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:training` | Practice hits, relic tradeoffs, draft choices, cooldowns and saved progress on phone and desktop. | Google Chrome |
 | `test:web:audio` | Music and effects, mute, saved preferences, combat and browsers without audio. | Google Chrome |
 | `test:web:duel-mastery` | Duel setup, matchup scouting, gear points, linked challenges and unsigned review with local fixtures. | Google Chrome |
-| `test:web:race` | Rival targets, hidden builds, gate scores, both replays, partial runs and invalid links. | Google Chrome |
+| `test:web:race` | Rematch targets, hidden builds, gate scores, both replays, current and best challenge links, partial runs and invalid links. | Google Chrome |
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:body-odds` | Form book goals, ranked pair previews, kinship, low purses, missing bodies and rare outcomes with fixture heroes. | Google Chrome |
