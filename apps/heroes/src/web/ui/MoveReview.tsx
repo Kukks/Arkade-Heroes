@@ -51,8 +51,13 @@ export function MoveReview({ review, at, select, href, clip }: {
     slider.current?.focus({ preventScroll: true });
     const shell = trigger.current?.closest(".replay-shell");
     if (!shell) return;
-    const bounds = shell.getBoundingClientRect();
-    if (bounds.bottom > innerHeight || bounds.top < 0) shell.scrollIntoView({ block: "start" });
+    // On a direct link the heading can still move as the page arrives and the display font loads.
+    const arrival = shell.closest(".page-arrival")?.getAnimations() ?? [];
+    void Promise.allSettled([document.fonts.ready, ...arrival.map(a => a.finished)]).then(() => {
+      if (slider.current !== document.activeElement) return;
+      const bounds = shell.getBoundingClientRect();
+      if (bounds.bottom > innerHeight || bounds.top < 0) shell.scrollIntoView({ block: "start" });
+    });
   }, [open]);
   const { moves, index, label } = review;
   const current = at ?? index, m = moves[current]!, total = moves.length - 1;

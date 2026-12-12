@@ -183,6 +183,17 @@
     .replay-shell:has(.move-inspector) .ring { min-height: 9.5rem; }
     .replay-shell:has(.move-inspector) .frame { max-width: 10rem; }
 }
+@media (min-height: 641px) and (max-height: 860px) and (min-width: 760px) {
+    .replay-shell:has(.move-inspector) .ring {
+        --review-ring: clamp(13rem, 100dvh - 30.5rem, 23rem);
+        min-height: min(31cqw, var(--review-ring));
+        padding-bottom: 3rem;
+    }
+    .replay-shell:has(.move-inspector) .frame { max-width: min(302px, var(--review-ring) - 3rem); }
+    .move-badges { top: .15rem; }
+    .move-scrub { margin-block: .45rem; }
+    .move-scrub .health-trace { height: 2.6rem; }
+}
 
 @keyframes fight-embers { 0%, 100% { opacity: 0; } 55% { opacity: .8; } to { transform: translate(1rem, -2.7rem); } }
 @keyframes fight-bob { 50% { transform: translateY(-2%); } }

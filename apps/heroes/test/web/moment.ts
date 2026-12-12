@@ -102,6 +102,17 @@ try {
       await button(still ? "Replay" : "Play").waitFor();
       assert.equal(await cursor.count(), 0, "Ignored move " + suffix);
     }
+    const landscape = still ? { width: 568, height: 320 } : { width: 1366, height: 768 };
+    await page.setViewportSize(landscape);
+    await page.goto(fight(16).replace("rounds=6", "rounds=4&move=4"));
+    await button("Play moment").waitFor();
+    assert.match((await check(4))[2]!, /critical hit/);
+    await page.waitForFunction(() => {
+      const round = document.querySelector(".stage-round")!.getBoundingClientRect();
+      const bar = document.querySelector(".topbar")!.getBoundingClientRect();
+      const actions = document.querySelector(".moment-actions")!.getBoundingClientRect();
+      return round.top >= bar.bottom && actions.bottom <= innerHeight;
+    });
     assert.deepEqual(errors, []);
     await page.close();
   }
