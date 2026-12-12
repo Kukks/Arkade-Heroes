@@ -14,10 +14,7 @@ export function useMomentPlayback(moment: Moment | undefined, knockout: boolean)
   useEffect(() => {
     if (!phase || !kind) return;
     const timer = setTimeout(() => {
-      if (phase === "ready") {
-        chime(kind === "crit" ? "crit" : kind === "dodge" ? "dodge" : "hit");
-        setPhase("impact");
-      } else setPhase(phase === "impact" && knockout ? "fall" : null);
+      setPhase(phase === "ready" ? "impact" : phase === "impact" && knockout ? "fall" : null);
     }, phase === "ready" ? 550 : phase === "fall" ? 1000 : PACE[kind] * SLOW);
     return () => clearTimeout(timer);
   }, [phase, kind, knockout]);

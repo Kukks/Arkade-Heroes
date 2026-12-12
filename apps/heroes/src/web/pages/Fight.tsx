@@ -10,7 +10,8 @@ import { MoveReview, useMomentPlayback } from "../ui/MoveReview.tsx";
 import { Creature } from "../render/Creature.tsx";
 import { GameContext } from "../state.ts";
 import { serialLabel, tierName } from "../ui/HeroCard.tsx";
-import { chime } from "../ui/GameHud.tsx";
+import { battleScore, impact } from "../audio/sound.ts";
+import { combatCue } from "../audio/combat.ts";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { ZONE_LIGHT } from "../ui/WildsControls.tsx";
@@ -147,10 +148,20 @@ function Player({ link, params, autoPlay, onFinish, resultPanel, hunt, spectator
   const done = ends.filter((n) => n <= shown).length;
   const now = done && ends[done - 1] === shown ? r.rounds[done - 1]!.state : null;
   const latest = lines[shown - 1];
-  const beat = staged && !still && frame >= 1 && frame <= total ? lines[frame - 1] : undefined;
+  const event = staged && frame >= 1 && frame <= total ? lines[frame - 1] : undefined;
+  const beat = still ? undefined : event;
+  const audible = clip.phase === "impact" ? moment?.line : event;
+  const rate = clip.phase ? clip.pace : SPEEDS[speed]![1];
+  const lastCue = useRef<Line | undefined>(undefined);
+  const performing = playing || !!clip.phase;
+  useEffect(() => performing ? battleScore() : undefined, [performing]);
   useEffect(() => {
-    if (beat && playing) chime(beat.kind === "crit" ? "crit" : beat.kind === "dodge" ? "dodge" : "hit");
-  }, [beat, playing]);
+    if (!audible) { lastCue.current = undefined; return; }
+    if (!performing || lastCue.current === audible) return;
+    const cue = combatCue(audible, r.corners[audible.who].block.arts);
+    const ms = still || cue === "stunned" ? 0 : cue === "dodge" ? 60 : 165;
+    return impact(cue, ms * rate, () => { lastCue.current = audible; });
+  }, [audible, performing, rate, r, still]);
   const names = [r.corners[0].name, r.corners[1].name] as const;
   const round = frame === end ? `Finished after round ${r.rounds.length}` : touched ? `Round ${touched} of ${r.rounds.length}` : "Before round 1";
 
@@ -163,7 +174,7 @@ function Player({ link, params, autoPlay, onFinish, resultPanel, hunt, spectator
       </header>}
       <section className="replay-shell" aria-label="The fight" data-paused={frame < end && staged && !playing}
         data-moment={clip.phase} data-after-ko={alreadyDown}
-        style={{ "--fight-pace": clip.phase ? clip.pace : SPEEDS[speed]![1] } as CSSProperties}>
+        style={{ "--fight-pace": rate } as CSSProperties}>
         <FightStage r={r} frame={inspect ?? frame}
           round={moment ? (moment.round ? `Round ${moment.round} of ${r.rounds.length}` : "Before round 1") : round}
           hp={clip.phase === "ready" ? before : moment?.hp ?? latest?.hp} state={moment ? null : now}

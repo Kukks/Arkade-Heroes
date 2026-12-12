@@ -36,6 +36,7 @@ dialog.training-yard {
 }
 .training-yard h2 { font: 2rem/1 var(--font-display); color: var(--gold); margin: 0; }
 .training-yard header .btn.sm { min-height: 42px; }
+.training-yard header .sound-controls { margin-left: auto; margin-right: .65rem; }
 .training-yard footer { justify-content: center; padding: .7rem 1rem 1rem; top: auto; bottom: 0; }
 .training-yard footer .btn { width: 100%; min-height: 44px; }
 .yard-stage {
@@ -102,6 +103,8 @@ dialog.training-yard {
 .yard-stats .yard-tip { color: var(--gold); }
 .yard-drill > small { color: #bccde8; line-height: 1.3; display: block; }
 @media (max-width: 460px) {
+  .training-yard header { padding-inline: .65rem; }
+  .training-yard h2 { font-size: clamp(1.58rem,7.4vw,2rem); }
   .yard-drill { padding-inline: .62rem; font-size: .85rem; }
   .yard-moves, .yard-gear { gap: .32rem; }
   .yard-moves button { font-size: 1.2rem; gap: .17rem; }
@@ -125,6 +128,9 @@ dialog.training-yard {
   dialog.training-yard[open] { display: grid; width: min(96vw, 55rem); grid-template-columns: 42% 58%; grid-template-rows: auto 1fr auto; }
   .training-yard header, .training-yard footer { padding: .3rem .5rem; }
   .training-yard h2 { font-size: 1.65rem; }
+  .training-yard header .sound-controls { margin-right: .3rem; }
+  .training-yard header .sound-toggle { width: 2.25rem; height: 2.25rem; }
+  .training-yard header .btn.sm { padding-inline: .45rem; }
   .training-yard footer .btn { font-size: 1.35rem; padding-inline: .2rem; }
   .yard-stage { height: auto; min-height: 9rem; }
   .yard-select, .yard-foe { font-size: 1.16rem; }

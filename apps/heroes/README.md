@@ -189,6 +189,12 @@ Choose **How it works** on the title screen or open `#/guide`. Pick a champion a
 
 Select **See in game** in the script library to preview the scenes that cite that file or function. The scene counter opens a list. A function with no direct citation shows a notice and the file’s other scenes. Switch between **Story** and **Transactions** to follow the same action. **Copy scene** shares a link to that step and view. **Open chapter** continues there, while **Back to code** keeps your place in the source. These links follow the guide’s examples and don’t attempt to trace every call in a script.
 
+### Music and sound
+
+The music note toggles the score. The speaker toggles sound effects. Both start off and the browser remembers each choice independently. Tap or press a key after reloading to start the music again. The controls are also inside the Practice yard.
+
+The [theme](src/web/audio/score.ts) keeps its place as fights add drums, bass runs and faster harp notes. Practice hits, replays and individual moves use [synthesized effects](src/web/audio/effects.ts). A new relic mark has its own fanfare, with a longer one for completing the mantle. Hiding the tab silences both channels. All sound is generated locally.
+
 ### Sky Trials
 
 Select **Try moves** on the title screen or under your champion before a gate. In the **Practice yard**, switch heroes, tap a move to see it land and try different relics. The three moves repeat in the order shown. Crossed-out damage shows the same hit without the relic. The dummy uses the next opponent’s defence. The preview shows ordinary hits before rolls or shields, the chance of a critical hit if the attack lands and the chance to go first. It doesn’t reveal the fight’s rolls.
@@ -311,6 +317,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
 | `test:web:training` | Practice hits, relic tradeoffs, draft choices, cooldowns and saved progress on phone and desktop. | Google Chrome |
+| `test:web:audio` | Music and effects, mute, saved preferences, combat and browsers without audio. | Google Chrome |
 | `test:web:race` | Rival targets, hidden builds, gate scores, both replays, partial runs and invalid links. | Google Chrome |
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |

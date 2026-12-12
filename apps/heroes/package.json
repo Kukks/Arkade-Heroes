@@ -18,6 +18,7 @@
     "test:web:spend": "tsx test/web/spend.ts",
     "test:web:trials": "tsx test/web/trials.ts",
     "test:web:training": "tsx test/web/training.ts",
+    "test:web:audio": "tsx test/web/audio.ts",
     "test:web:race": "tsx test/web/race.ts",
     "test:web:costume": "tsx test/web/costume.ts",
     "test:web:body-odds": "tsx test/web/body-odds.ts",

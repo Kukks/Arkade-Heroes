@@ -168,7 +168,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
     try { sessionStorage.removeItem(lossKey); } catch {}
     const before = mergeTrialMarks(earned);
     const marks = winMark(before, pick);
-    chime(marks !== before && marksFor(marks, hero).every(Boolean) ? "mantle" : "win");
+    chime(marks === before ? "win" : marksFor(marks, hero).every(Boolean) ? "mantle" : "mark");
     setNewMark(marks !== before);
     setEarned(marks);
     try { localStorage.setItem(MARKS, marks); } catch { setSaveError(true); }

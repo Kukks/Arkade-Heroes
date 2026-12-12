@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { impact } from "../audio/sound.ts";
 import { Creature } from "../render/Creature.tsx";
 import { percent } from "../scout.ts";
 import { training } from "../training.ts";
 import { CHAMPIONS, GATES, RELICS, gateFor, trialUrl } from "../trials.ts";
-import { chime, Icon, Sparks } from "./GameHud.tsx";
+import { chime, Icon, SoundToggle, Sparks } from "./GameHud.tsx";
 import { GearGlyph } from "./GearGlyph.tsx";
 import { TrainingDummy } from "./TrainingDummy.tsx";
 import "./TrainingYard.css";
@@ -38,6 +39,11 @@ export function TrainingYard({ day, index, hero, item, cooling, skins, gate, app
     : boosts.length && move.damage === move.baseDamage ? `Boosts ${boosts.map(m => m.name).join(" and ")}.`
     : undefined;
   useLayoutEffect(() => { ref.current?.showModal(); }, []);
+  useEffect(() => {
+    if (!take) return;
+    const cue = move.effect === "strike" || move.effect === "crit" ? "hit" : move.effect;
+    return impact(cue, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240);
+  }, [take, move.effect]);
   function swap(step: number) {
     choose((champ + step + CHAMPIONS.length) % CHAMPIONS.length);
     select(0);
@@ -47,11 +53,11 @@ export function TrainingYard({ day, index, hero, item, cooling, skins, gate, app
   function cast(i: number) {
     select(i);
     replay(n => n + 1);
-    chime(stats.moves[i]!.magic ? "pick" : "hit");
   }
   return <dialog className="training-yard" ref={ref} aria-label="Practice yard" onClose={dismiss}>
     <header>
       <h2>Practice yard</h2>
+      <SoundToggle />
       <button type="button" className="btn sm" onClick={() => ref.current?.close()}>Close</button>
     </header>
     <div className="yard-stage" data-effect={move.effect} data-magic={move.magic}>

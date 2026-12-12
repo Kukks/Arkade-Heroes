@@ -1,43 +1,26 @@
-import { useState } from "react";
-
-let ctx: AudioContext | undefined;
-let sound = false;
-try { sound = localStorage.getItem("heroes.chimes") === "on"; } catch {}
-
-const notes = {
-  hit: [118], crit: [148, 296], dodge: [784], pick: [523, 784], fight: [294, 440, 587],
-  win: [523, 659, 784, 1047], miss: [330, 247], mantle: [392, 523, 659, 784, 1047, 988, 1175, 1568],
-};
-export function chime(cue: keyof typeof notes) {
-  if (!sound || !window.AudioContext) return;
-  const audio = ctx ??= new AudioContext();
-  if (audio.state === "suspended") void audio.resume().catch(() => {});
-  notes[cue].forEach((hz, i) => {
-    const tone = audio.createOscillator(), gain = audio.createGain(), start = audio.currentTime + i * .085;
-    tone.type = "triangle";
-    tone.frequency.value = hz;
-    gain.gain.setValueAtTime(.055, start);
-    gain.gain.exponentialRampToValueAtTime(.0001, start + .22);
-    tone.connect(gain).connect(audio.destination);
-    tone.start(start);
-    tone.stop(start + .24);
-  });
-}
+import { useSyncExternalStore } from "react";
+import { soundSettings, toggleSound, watchSound } from "../audio/sound.ts";
+export { chime } from "../audio/sound.ts";
 
 export function SoundToggle() {
-  const [on, setOn] = useState(sound);
-  function toggle() {
-    sound = !sound;
-    setOn(sound);
-    try { localStorage.setItem("heroes.chimes", sound ? "on" : "off"); } catch {}
-    chime("pick");
-  }
-  return <button className="sound-toggle" aria-pressed={on} aria-label="Game sounds" title={on ? "Mute sounds" : "Enable sounds"} onClick={toggle}>
-    <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true">
-      <path d="M2 9h4V7h2V5h2V3h3v18h-3v-2H8v-2H6v-2H2z"/>
-      <path fill="none" stroke="currentColor" strokeWidth="2" d={on ? "M16 8q4 4 0 8m3-11q7 7 0 14" : "m16 9 6 6m0-6-6 6"}/>
-    </svg>
-  </button>;
+  const { chimes, music } = useSyncExternalStore(watchSound, soundSettings);
+  return <div className="sound-controls" role="group" aria-label="Game audio">
+    <button className="sound-toggle" type="button" aria-pressed={music} aria-label="Game music"
+      title={music ? "Mute music" : "Play music"} onClick={() => toggleSound("music")}>
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true">
+        <path d="M7 5h6V4h5V3h3v14h-2v2h-5v-2h-1v-3h2v-1h3V8h-4v1h-4v10H8v2H3v-2H2v-3h2v-1h3Z"/>
+        {music ? <path className="tune-spark" d="M3 2h2v2h2v2H5v2H3V6H1V4h2z"/> : <path stroke="#101933" strokeWidth="5" d="M3 3l18 18"/>}
+        {!music && <path stroke="currentColor" strokeWidth="2" d="M3 3l18 18"/>}
+      </svg>
+    </button>
+    <button className="sound-toggle" type="button" aria-pressed={chimes} aria-label="Game sounds"
+      title={chimes ? "Mute effects" : "Enable effects"} onClick={() => toggleSound("chimes")}>
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true">
+        <path d="M2 9h4V7h2V5h2V3h3v18h-3v-2H8v-2H6v-2H2z"/>
+        <path fill="none" stroke="currentColor" strokeWidth="2" d={chimes ? "M16 8q4 4 0 8m3-11q7 7 0 14" : "m16 9 6 6m0-6-6 6"}/>
+      </svg>
+    </button>
+  </div>;
 }
 
 const paths = {
