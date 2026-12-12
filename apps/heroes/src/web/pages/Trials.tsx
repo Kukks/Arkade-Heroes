@@ -4,11 +4,12 @@ import { ELEMENTS } from "../../engine/genome.ts";
 import { costumeSkin, lookCode, trialLook } from "../costume.ts";
 import { FRAMES, lookForGenome } from "../render/foundry/appearance.ts";
 import { bestRun, MARKS, mergeTrialMarks, trialSave } from "../trial-save.ts";
-import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, marksFor, points, readLosses, readRun, retryAdvice, scoreAt, today, trialBattle, trialDay, trialSkin, winMark } from "../trials.ts";
+import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, marksFor, points, readLosses, readRun, scoreAt, today, trialBattle, trialDay, trialSkin, winMark } from "../trials.ts";
 import { Creature } from "../render/Creature.tsx";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { RaceChoice, ShareRuns, TrialInvite } from "./TrialRace.tsx";
+import { TrialRetry } from "./TrialRetry.tsx";
 import { Scout } from "../ui/Scout.tsx";
 import { TrainingYard } from "../ui/TrainingYard.tsx";
 import { BattlePlayer } from "./Fight.tsx";
@@ -149,8 +150,6 @@ export function Trials({ query }: { query: URLSearchParams }) {
   const cooling = itemOf(current.picks[index - 1] ?? -1);
   const stats = gate?.builds[pick]!.block;
   const elementBonus = stats && gate ? ringPct(stats, gate.opponent.block) - 100 : 0;
-  const advice = stage === "result" && !won && bout ? retryAdvice(bout, pick, cooling, losses) : undefined;
-  const swap = advice?.item;
   const tried = losses.includes(pick);
   const summary = current.picks.length ? current : best;
   const save = (suffix: string, picks: number[]) => {
@@ -271,15 +270,10 @@ export function Trials({ query }: { query: URLSearchParams }) {
       </> : <div className="btn-row">{invite}<button className="btn primary" onClick={() => restart(true)}>Beat your best</button></div>}
       <a href="#/">Return home</a>
     </div> : gate && stats && (bout ? <div className="trial-battle" data-zone={index}>
-      <BattlePlayer link={bout} autoPlay onFinish={finish} resultPanel={advice ? <div className="trial-reward trial-retry">
-        <div role="status"><strong>{advice.headline}</strong><p>{advice.tip}</p></div>
-        <div className="trial-retry-actions">
-          {swap !== undefined && <button className="btn primary" onClick={() => { chime("pick"); setItem(swap); next(); }}>
-            <GearGlyph kind={swap + 1} /> Equip {RELICS[swap]!.name}
-          </button>}
-          <button className={swap === undefined ? "btn primary" : "btn"} onClick={next}>Change loadout</button>
-        </div>
-      </div> : stage === "result" && <div className="trial-reward" role="status" data-unlock={newMark && count === RELICS.length}>
+      <BattlePlayer link={bout} autoPlay onFinish={finish} resultPanel={stage === "result" && !won ?
+        <TrialRetry bout={bout} builds={gate.builds} pick={pick} cooling={cooling} losses={losses}
+          change={i => { if (i !== undefined) setItem(i); next(); }} />
+      : stage === "result" && <div className="trial-reward" role="status" data-unlock={newMark && count === RELICS.length}>
         <div><strong>{GATES[index]} cleared · +{won}</strong>
           {newMark && <MarkReward hero={hero} item={item} marks={marks} inspect={() => inspect(hero)} />}
           <p>{index === GATES.length - 1 ? "All five gates cleared." : `${RELICS[item]!.name} rests next fight.`}</p></div>

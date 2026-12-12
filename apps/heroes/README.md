@@ -205,7 +205,9 @@ Select **Try moves** on the title screen or under your champion before a gate. I
 
 Open `#/trials` to play a five-gate daily challenge without a wallet or operator. The date in UTC determines opponents and combat rolls. Pick one of three champions and a relic before each fight. Every relic gives up one stat to improve another and rests for one gate after a win. A loss lets you change your choices. The [course generator](src/web/trials.ts) checks that every gate has winning combinations with at least two different relics.
 
-After a defeat, the coach suggests a different relic based on the fight you just watched. Equip it to preview the new stats or change your own loadout. The tab remembers which combinations lost at the current gate across reloads. Replaying a loss leaves your score, collection and cooldowns alone. Clearing the gate erases those notes.
+After a defeat, the coach points out the knockout move or compares the fraction of health each fighter kept at the bell. Use the arrows to preview relic swaps against what you wore. The comparison shows changed normal hits, starting HP and first move odds. It favors the attack that knocked you out when showing incoming damage. Normal hits exclude random variation, critical hits and shields. The odds cover all initiative rolls. Your actual rolls stay fixed.
+
+Choose **Equip** to take the relic back to the loadout or **Change loadout** to pick another hero. The coach skips resting relics and combinations that already lost at this gate. It never simulates another attempt to find a win. The tab remembers losses across reloads. Previews and replays leave your score, collection and cooldowns alone. Clearing the gate erases those notes.
 
 The title screen and Play map resume today’s run at the next gate. The last winning hero starts selected and you can change heroes before entering. Choose **View victory** to replay any cleared gate from the podium without changing scores or rewards. **Beat your best** starts another run against your record. A friend’s link starts with their target. After clearing the course you can also choose **Rematch rival** to race them again.
 

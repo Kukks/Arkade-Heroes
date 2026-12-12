@@ -65,11 +65,56 @@
 .trial-foot p { margin:.6rem 0; }
 .trial-reward { padding: .8rem 1.2rem; background: #1f3146; border-left:4px solid var(--gold); animation: page-in .3s ease-out; }
 .trial-reward p { margin:0; }
-.trial-retry { background: linear-gradient(110deg, #34213a, #17243f); border-color: var(--danger); }
+.trial-retry {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, .95fr);
+  gap: .55rem 1.4rem; background: linear-gradient(110deg, #34213a, #17243f); border-color: var(--danger);
+}
 .trial-retry strong { color: #ffbea0; font-size: 1.8rem; }
-.trial-retry > div:first-child { flex: 1 1 17rem; }
-.trial-retry-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
-.trial-retry-actions .gear-glyph { width: 1.7rem; }
+.retry-result { line-height: 1.35; }
+.trial-retry { scroll-margin-bottom: .65rem; }
+.retry-preview { grid-column: 2; grid-row: 1 / span 2; display: grid; gap: .3rem; }
+.retry-preview small { text-align: center; font-size: .79rem; color: #c1cde7; }
+.retry-relics, .retry-relics > div { display: flex; align-items: center; justify-content: center; }
+.retry-relics { background: #101933; border-block: 1px solid #53688b; }
+.retry-relics > div { gap: .34rem; min-height: 44px; flex: 1; font-weight: 600; color: #c1cde7; }
+.retry-relics span, .retry-relics b { color: var(--gold); }
+.retry-relics .gear-glyph { width: 1.8rem; }
+.retry-relics button {
+  flex: none; width: 44px; min-height: 44px; padding: 0; cursor: pointer; color: var(--paper); background: #25375a;
+  font: 2rem/1 var(--font-display); border: none; box-shadow: inset 0 -3px #162542;
+}
+.retry-relics button:hover { color: var(--gold); background: #344971; }
+.retry-changes { display: grid; gap: .15rem; }
+.retry-changes > div { display: flex; align-items: baseline; justify-content: space-between; gap: .2rem; }
+.retry-changes span + span { font: 600 .88rem/1.35 var(--font-hud); color: #c1cde7; white-space: nowrap; }
+.retry-changes b { color: #ffaf97; }
+.retry-changes b[data-better=true] { color: var(--accent); }
+.trial-retry-actions { grid-column: 1; display: flex; flex-wrap: wrap; gap: .55rem; }
+.trial-retry-actions .btn { flex: 1 1 auto; padding-inline: .5rem; min-height: 44px; }
+.trial-retry-actions .primary { font-size: 1.35rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .retry-relics .gear-glyph:last-of-type { animation: retry-equip .28s ease-out; }
+  .retry-changes { animation: page-in .2s ease-out; }
+}
+@keyframes retry-equip { from { opacity: .2; transform: translateX(-45%) rotate(-18deg) scale(.6); } }
+@media(max-width: 380px) {
+  .retry-relics > div { font-size: .8rem; gap: .2rem; }
+  .retry-relics .gear-glyph { width: 1.3rem; }
+  .retry-changes span + span { font-size: .78rem; }
+  .trial-retry-actions .btn { font-size: .8rem; }
+}
+@media(max-width: 345px) {
+  .retry-relics .gear-glyph:first-child { display: none; }
+  .trial-retry-actions .primary { font-size: 1.22rem; }
+}
+@media(min-width: 741px) and (max-height: 860px) {
+  .sky-trials > .trial-battle .replay-shell:not(:has(.move-inspector)) .ring {
+    min-height: clamp(13rem, 100dvh - 33rem, 22rem); padding-bottom: 3rem;
+  }
+  .sky-trials > .trial-battle .replay-shell:not(:has(.move-inspector)) .frame {
+    max-width: clamp(10rem, 100dvh - 36rem, 302px);
+  }
+}
 .trial-items button { position: relative; }
 .trial-lost {
   position: absolute; top: -.35rem; right: -.2rem; padding: .08rem .4rem;
@@ -125,11 +170,8 @@
   .trial-corner .creature { margin:0; width: min(100%, 15vh); }
   .trial-launch { justify-content:center; padding:.6rem .5rem .9rem; gap:.4rem; }
   .trial-launch .btn { width:100%; }
-  .trial-retry { padding: .7rem .8rem; gap: .55rem; }
-  .trial-retry p { font-size: .9rem; }
-  .trial-retry-actions { width:100%; }
-  .trial-retry-actions .btn { flex: 1 1 auto; padding-inline: .55rem; }
-  .trial-retry-actions .primary { font-size: 1.35rem; }
+  .trial-retry { grid-template-columns: minmax(0,1fr); padding: .7rem .8rem; gap: .55rem; font-size: .9rem; }
+  .retry-preview { grid-column: 1; grid-row: auto; }
   .trial-items button:has(.trial-lost) { padding-top: .75rem; }
   .trial-stats { gap:1rem; font-size:.72rem; }
   .trial-stats b { margin-left:.3rem; font-size:.9rem; }

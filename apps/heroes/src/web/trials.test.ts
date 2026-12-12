@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { block } from "../engine/fight.ts";
 import { mergeTrialMarks, trialSave } from "./trial-save.ts";
+import { relicChanges } from "./scout.ts";
 import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, itemOf, mantleSkin, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "./trials.ts";
 
 const day = "2026-03-15";
@@ -69,17 +70,31 @@ test("the coach uses the finished bout and avoids spent or unsuitable relics", (
   const ranger = trialBattle(gate, 1);
   const close = retryAdvice(ranger, 1, -1, [1]);
   assert.equal(close.headline, "Scout survived with 5 HP");
-  assert.equal(close.item, 0);
-  assert.match(close.tip, /Ambush/);
-  assert.equal(retryAdvice(ranger, 1, 0, [1]).item, 2);
-  assert.equal(retryAdvice(ranger, 1, 0, [1, 2]).item, undefined);
+  assert.match(close.detail, /Round 5 · Strike/);
+  assert.deepEqual(close.items, [0, 2]);
+  assert.deepEqual(retryAdvice(ranger, 1, 0, [1]).items, [2]);
+  assert.deepEqual(retryAdvice(ranger, 1, 0, [1, 2]).items, []);
   // The hero has 5 HP and the opponent only 4, yet the hero has the smaller share.
   const bell = retryAdvice(trialBattle(gate, 7), 7, -1, [7]);
   assert.equal(bell.headline, "Lost on HP percentage");
-  assert.equal(bell.item, 0);
-  assert.equal(retryAdvice(trialBattle(gate, 9), 9, -1, [9]).item, 3);
-  assert.equal(retryAdvice(trialBattle(gate, 5), 5, -1, [5]).item, 2);
-  assert.equal(retryAdvice(trialBattle(gateFor(day, 1), 2), 2, -1, [2]).item, 1);
+  assert.equal(bell.detail, "You 5/84 (6.0%) · Scout 4/62 (6.5%)");
+  assert.equal(bell.items[0], 0);
+  assert.equal(retryAdvice(trialBattle(gate, 9), 9, -1, [9]).items[0], 3);
+  assert.equal(retryAdvice(trialBattle(gate, 5), 5, -1, [5]).items[0], 2);
+  assert.equal(retryAdvice(trialBattle(gateFor(day, 1), 2), 2, -1, [2]).items[0], 1);
+});
+
+test("swap previews compare the relic just worn to its replacement, including incoming costs", () => {
+  const { builds, opponent } = gateFor(day, 0);
+  const worn = builds[1]!.block;
+  assert.deepEqual(relicChanges(worn, builds[0]!.block, opponent.block, "Strike"), [
+    { label: "Your Ambush", from: "14", to: "21 dmg", better: true },
+    { label: "Their Strike", from: "8", to: "11 dmg", better: false },
+    { label: "First move odds", from: "30.5%", to: "69.5%", better: true },
+  ]);
+  const speed = relicChanges(worn, builds[2]!.block, opponent.block);
+  assert.ok(speed.some(row => row.label === "Starting HP" && row.from === "68" && row.to === "58" && !row.better));
+  assert.deepEqual(relicChanges(worn, worn, opponent.block), []);
 });
 
 test("only distinct losing combinations at this gate are restored", () => {

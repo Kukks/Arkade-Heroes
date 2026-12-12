@@ -113,18 +113,20 @@ export function retryAdvice(bout: FightReplay, pick: number, cooling: number, lo
   const close = hp * 4 <= foe.block.hp;
   const early = bout.over && bout.rounds.length < ROUNDS;
   const order = close ? [power, speed, guard] : early ? [guard, speed, power] : [speed, power, guard];
-  const item = order.find(i => {
+  const items = order.filter(i => {
     if (i === cooling || i === itemOf(pick) || losses.includes(choice(heroOf(pick), i))) return false;
     if (i !== speed) return true;
     const init = me.block.init - (RELICS[itemOf(pick)]!.init ?? 0) + RELICS[i]!.init!;
     return first > 0 && init + K.INIT_SPREAD - 1 >= foe.block.init;
   });
   const headline = bout.over ? `${foe.name} survived with ${hp} HP` : "Lost on HP percentage";
-  let tip = "Switch heroes to try a different pair of arts.";
-  if (item === power) tip = `Boost ${magic ? "magic" : "attack"} to hit harder with ${me.block.arts[1].name}.`;
-  if (item === guard) tip = "Trade initiative for defence to soften incoming hits.";
-  if (item === speed) tip = `${foe.name} won initiative in ${first} of ${bout.rounds.length} rounds. Try a faster build.`;
-  return { headline, tip, item };
+  const blow = last.lines.find(line => line.who === 1 && line.art && line.hp[0] === 0);
+  const shares = bout.corners.map(({ block }, i) => 100 * last.state[i]!.hp / block.hp);
+  const digits = shares[0]!.toFixed(1) === shares[1]!.toFixed(1) ? 2 : 1;
+  const left = (i: 0 | 1) => `${last.state[i].hp}/${bout.corners[i].block.hp} (${shares[i]!.toFixed(digits)}%)`;
+  const detail = blow ? `Round ${last.round + 1} · ${blow.art}${blow.kind === "crit" ? " crit" : ""} knocked you out.`
+    : `You ${left(0)} · ${foe.name} ${left(1)}`;
+  return { headline, detail, items, finalArt: blow?.art };
 }
 
 export function readRun(day: string, code: string) {

@@ -25,6 +25,32 @@ export function scoutFighter(me: FighterBlock, foe: FighterBlock) {
 
 export const percent = (chance: number) => `${Math.round(1000 * chance) / 10}%`;
 
+// Show one example per side. Prefer the hit that ended the previous fight.
+export function relicChanges(worn: FighterBlock, next: FighterBlock, foe: FighterBlock, finalArt?: string) {
+  const { you, oldYou, them, oldThem, first, before } = scout(worn, next, foe, 0);
+  const changes: { label: string; from: string; to: string; better: boolean }[] = [];
+  function example(previous: typeof you, after: typeof you, incoming: boolean) {
+    const changed = (i: number) => after.moves[i]!.damage !== previous.moves[i]!.damage;
+    const hit = incoming ? after.moves.findIndex((m, i) => m.name === finalArt && changed(i)) : -1;
+    const index = hit >= 0 ? hit : after.moves.findIndex((_, i) => changed(i));
+    if (index < 0) return;
+    const old = previous.moves[index]!, move = after.moves[index]!;
+    changes.push({
+      label: `${incoming ? "Their" : "Your"} ${move.name}`, from: String(old.damage), to: `${move.damage} dmg`,
+      better: incoming ? move.damage < old.damage : move.damage > old.damage,
+    });
+  }
+  example(oldYou, you, false);
+  example(oldThem, them, true);
+  if (next.hp !== worn.hp) changes.push({
+    label: "Starting HP", from: String(worn.hp), to: String(next.hp), better: next.hp > worn.hp,
+  });
+  if (first !== before) changes.push({
+    label: "First move odds", from: percent(before), to: percent(first), better: first > before,
+  });
+  return changes;
+}
+
 /** Compare to the same hero without an item. Never inspect a seed or predict the result. */
 export function scout(base: FighterBlock, equipped: FighterBlock, foe: FighterBlock, side: Side) {
   const you = scoutFighter(equipped, foe), them = scoutFighter(foe, equipped);
