@@ -123,10 +123,17 @@ const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0
     state: genome ? { ...state, mode: Mode.IDLE, xp: BigInt(level * level * K.LEVEL_DIV), breedsLeft } : state,
   };
 };
-const defaults = [
-  new URLSearchParams(location.search).has("rookie") ? makeHero(7n, new Uint8Array(32)) : makeHero(7n, genomeA, 4, vector.a.level),
-  makeHero(12n, genomeB, 5, vector.b.level),
-];
+const params = new URLSearchParams(location.search);
+const first = params.has("rookie") ? makeHero(7n, new Uint8Array(32)) : makeHero(7n, genomeA, 4, vector.a.level);
+const second = makeHero(12n, genomeB, 5, vector.b.level);
+function nursery() {
+  const sire = makeHero(6n, gen0Genome(hex.decode(vectors[4]!.seed)));
+  const parents = params.has("solo") ? [first] : [
+    { ...first, sheet: { ...first.sheet, sire: sire.serial } }, second, sire, makeHero(14n, genomeC),
+  ];
+  return params.has("lowPurses") ? parents.map(h => ({ ...h, coin: { ...h.coin, value: Number(CARRIER) } })) : parents;
+}
+const defaults = params.has("nursery") ? nursery() : [first, second];
 const duelRivals = new URLSearchParams(location.search).has("joinDuel") ? [
   makeHero(24n, genomeC, 0, 78, new Uint8Array(32).fill(24)),
   makeHero(25n, genomeB, 2, 19, new Uint8Array(32).fill(25)),

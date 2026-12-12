@@ -30,7 +30,7 @@ try {
     const fit = async () => {
       const spills = await page.evaluate(async () => {
         await document.fonts.ready;
-        return [...document.querySelectorAll("html, .body-forecast, dialog[open]")]
+        return [...document.querySelectorAll("html, .body-forecast, dialog[open], .book-total, .finder-body, .finder-pairs, .finder-forms")]
           .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
       });
       assert.deepEqual(spills, [], "Overflow at " + width + "px in " + spills.join(", "));
@@ -115,10 +115,64 @@ try {
     assert.equal(await link("View in form book").count(), 0);
     await fit();
     assert.equal(await balance.innerText(), before);
+
+    const nursery = fixture + "&nursery";
+    const find = button("Find a pair");
+    const finder = page.getByRole("dialog", { name: "Find a pair" });
+    const choose = (name: RegExp) => finder.getByRole("button", { name }).click();
+    const preview = finder.getByRole("link", { name: "Preview pair" });
+    const stage = finder.getByRole("region", { name: "Selected parents" });
+    await page.goto(nursery + "#/collection?form=3");
+    await find.click();
+    await stage.filter({ hasText: /Moonblade.*23\.6%/s }).waitFor();
+    await finder.getByText("6 pairs checked").waitFor();
+    assert.match(await finder.innerText(), /Related parents raise mutation odds/);
+    assert.equal(await preview.getAttribute("href"), "#/breed?hero=4294967302&sire=4294967303&form=3");
+    assert.equal(await finder.getByRole("group", { name: "Top pairs" }).getByRole("button").count(), 3);
+    await fit();
+    await choose(/#6 \+ #12/);
+    assert.match(await stage.innerText(), /Moonblade.*21\.2%/s);
+    assert.match(await finder.innerText(), /Unrelated parents/);
+    await choose(/Moonblade/);
+    await stage.filter({ hasText: /23\.6%/ }).waitFor();
+    await choose(/Any new body/);
+    await stage.filter({ hasText: /Any new body.*29%/s }).waitFor();
+    assert.equal(await preview.getAttribute("href"), "#/breed?hero=4294967302&sire=4294967303");
+    await choose(/Moonblade/);
+    await stage.filter({ hasText: /Moonblade/ }).waitFor();
+    await choose(/#6 \+ #12/);
+    await preview.click();
+    await forecast.filter({ hasText: /Moonblade.*21\.2%.*27\.3%/s }).waitFor();
+    assert.ok(await cost.isVisible());
+    assert.equal(page.url(), nursery + "#/breed?hero=4294967302&sire=4294967308&form=3");
+    await fit();
+    assert.equal(await balance.innerText(), before);
+
+    await page.goto(nursery + "#/collection");
+    await find.click();
+    await stage.filter({ hasText: /Any new body/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await finder.waitFor({ state: "hidden" });
+    assert.ok(await find.evaluate(el => el === document.activeElement));
+    await button("Uncommon + 0/24").click();
+    await button("48 Atlas Prime, Legendary body, missing").click();
+    await find.click();
+    await stage.filter({ hasText: /Atlas Prime.*0\.00252%/s }).waitFor();
+    await fit();
+    await finder.getByRole("button", { name: "Close" }).click();
+    for (const [variant, message] of [["solo", "Two ready heroes needed"], ["lowPurses", "No pair can cover the cost"]] as const) {
+      await page.goto(nursery + "&" + variant + "#/collection?form=3");
+      await find.click();
+      await finder.getByText(message).waitFor();
+      assert.equal(await preview.count(), 0);
+      await fit();
+      await finder.getByRole("button", { name: "Close" }).click();
+      assert.equal(await balance.innerText(), before);
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log("Form book targets, pair odds, rare outcomes and invalid targets passed at 390 and 1280px");
+  console.log("Form book, pair ranking, preview, odds, rare outcomes and invalid targets passed at 390 and 1280px");
 } finally {
   await browser.close();
   await server.close();

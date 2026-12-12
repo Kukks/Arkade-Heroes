@@ -1,5 +1,6 @@
 import { EVMNET, roundAt, timeOfRound } from "@arkade/beacon";
 import { Mode } from "@arkade/packet-state";
+import { hex } from "@scure/base";
 import { childGeneration, cooldownOf, kinOf } from "../../engine/breed.ts";
 import { Locus, expressed } from "../../engine/genome.ts";
 import { breed, dueForRenewal, laneNearFloor, type BreedTerms } from "../../world/actions.ts";
@@ -13,6 +14,19 @@ import { sats } from "../state.ts";
 
 /** How a sentence names a hero; the page passes `serialLabel`. */
 export type Named = (serial: bigint) => string;
+
+export const ownedBy = (h: Hero, key: Uint8Array) => hex.encode(h.sheet.ownerKey as Uint8Array) === hex.encode(key);
+
+export function breedPreset(query: URLSearchParams, heroes: readonly Hero[], key: Uint8Array) {
+  const pick = (field: string) => {
+    const ids = query.getAll(field), id = ids[0];
+    if (ids.length !== 1 || !id || !/^[1-9]\d*$/.test(id)) return "";
+    return heroes.some(h => String(h.serial) === id && h.state.mode !== Mode.EGG && ownedBy(h, key)) ? id : "";
+  };
+  const preset = pick("hero");
+  const sire = preset && query.get("tab") !== "stud" ? pick("sire") : "";
+  return { preset, partner: sire === preset ? "" : sire };
+}
 
 export interface Pair {
   readonly dam: Hero;

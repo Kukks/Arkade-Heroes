@@ -9,6 +9,7 @@ import { useGame, useNow, useSnapshot } from "../state.ts";
 import { Icon, Sparks, chime } from "../ui/GameHud.tsx";
 import { serialLabel, tierName } from "../ui/HeroCard.tsx";
 import { STARTERS, frameStyle, lookHref } from "./Gallery.tsx";
+import { PairFinder } from "./PairFinder.tsx";
 import "./FormBook.css";
 
 const PREVIEW = new Uint8Array(GENOME_BYTES);
@@ -34,6 +35,7 @@ function Album({ heroes, heroId, target }: { heroes: readonly Hero[]; heroId: st
   const [frame, setFrame] = useState(() =>
     owned.find(i => forms.get(i)!.some(h => String(h.serial) === heroId)) ?? target ?? forms.keys().next().value ?? 0);
   const [serial, setSerial] = useState(heroId);
+  const [finding, setFinding] = useState(false);
   const chapter = chapters[frame < common ? 0 : 1]!;
   const matches = forms.get(frame) ?? [];
   const hero = matches.find(h => String(h.serial) === serial) ?? matches[0];
@@ -97,8 +99,12 @@ function Album({ heroes, heroId, target }: { heroes: readonly Hero[]; heroId: st
       </section>
       <section className="book-index" aria-label="Forms in your roster">
         <div className="book-total">
-          <h2><Icon name="book" /> {forms.size}/{FRAMES.length} in roster</h2>
+          <h2 aria-label={`${forms.size}/${FRAMES.length} in roster`}><Icon name="book" /> {forms.size}/{FRAMES.length}<span> in roster</span></h2>
           {next !== undefined && next !== frame && <button className="btn ghost" type="button" onClick={() => choose(next)}>Next owned ›</button>}
+          {forms.size > 0 && forms.size < FRAMES.length && (game.lane || game.busyLane) &&
+            <button type="button" aria-haspopup="dialog" className="btn book-find" onClick={() => { chime("pick"); setFinding(true); }}>
+              Find a pair
+            </button>}
         </div>
         <div className="book-tabs" role="group" aria-label="Body rarity">
           {chapters.map(c => {
@@ -127,5 +133,6 @@ function Album({ heroes, heroId, target }: { heroes: readonly Hero[]; heroId: st
           {Array.from(parents.keys()).some(i => !forms.has(i)) && <> <strong>◆</strong> A ready parent carries this hidden gene.</>}</p>
       </section>
     </div>
+    {finding && <PairFinder heroes={heroes} owned={new Set(owned)} frame={frame} now={now} dismiss={() => setFinding(false)} />}
   </div>;
 }

@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 import { CSVMultisigTapscript } from "@arkade-os/sdk";
-import { Roll, Sheet, State, decode, type Schema } from "@arkade/packet-state";
+import { Mode, Roll, Sheet, State, decode, type Schema } from "@arkade/packet-state";
 import { NOW, hero, key, signedStud, world as base } from "../../../test/board-items.ts";
 import { breed } from "../../world/actions.ts";
 import { CARRIER } from "../../world/kernel.ts";
 import type { Coin, Hero } from "../../world/ledger.ts";
 import { instantiate, type Deps } from "../../world/world.ts";
-import { breedRefusal, builderRefusal, offerRefusal, previewOf, studProblem, when, type Pair } from "./breed.ts";
+import { breedPreset, breedRefusal, builderRefusal, offerRefusal, previewOf, studProblem, when, type Pair } from "./breed.ts";
 
 const FEE = 5_000n;
 const now = Number(NOW);
@@ -53,6 +53,27 @@ function built(p: Pair) {
     damRest: Number((record(State, 0).fertileAt as bigint) - NOW), sireRest: Number((record(State, 1).fertileAt as bigint) - NOW),
   };
 }
+
+test("a pair link selects distinct hatched heroes owned by the player and leaves offers manual", () => {
+  const a = String(dam.serial), b = String(own.sire.serial);
+  const pick = (query: string, heroes = [dam, own.sire]) => breedPreset(new URLSearchParams(query), heroes, dam.sheet.ownerKey as Uint8Array);
+  const link = `hero=${a}&sire=${b}`;
+  const first = { preset: a, partner: "" }, empty = { preset: "", partner: "" };
+  assert.deepEqual(pick(link, []), empty);
+  assert.deepEqual(pick(`${link}&form=3`), { preset: a, partner: b });
+  assert.deepEqual(pick(`hero=${b}&sire=${a}`), { preset: b, partner: a });
+  assert.deepEqual(pick(`hero=${a}`), first);
+  assert.deepEqual(pick(`${link}&tab=stud`), first);
+  assert.deepEqual(pick(`${link}&sire=${b}`), first);
+  assert.deepEqual(pick(`${link}&hero=${a}`), empty);
+  assert.deepEqual(pick(`sire=${b}`), empty);
+  for (const id of ["", "0", "00" + b, a, "1e2", "stud:" + b, b + " ", String(kinSire.serial)]) {
+    assert.deepEqual(pick(`hero=${a}&sire=${id}`, [dam, own.sire, kinSire]), first);
+  }
+  assert.deepEqual(pick(link, [withState(dam, { mode: Mode.EGG }), own.sire]), empty);
+  assert.deepEqual(pick(link, [dam, withState(own.sire, { mode: Mode.EGG })]), first);
+  assert.deepEqual(pick(`hero=${kinSire.serial}&sire=${b}`, [kinSire, own.sire]), empty);
+});
 
 test("the preview's numbers are the builder's, for a same-owner pair and a kin stud pair", () => {
   assert.deepEqual(previewOf(FEE, own), { generation: 1, kin: false, fee: 5_000n, studFee: 0n, purse: 6_000n, after: 670n, damRest: 21_600, sireRest: 21_600 });

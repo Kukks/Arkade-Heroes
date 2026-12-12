@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { hex } from "@scure/base";
 import { K as BREED_RULES } from "../../engine/breed.ts";
 import { ELEMENTS, elementOf, expressed, hidden, tierOf, variantOf } from "../../engine/genome.ts";
 import { breed } from "../../world/actions.ts";
@@ -24,7 +23,7 @@ import { LOCI_LABELS, serialLabel as label, tierName } from "../ui/HeroCard.tsx"
 import { EggSprite } from "../ui/Incubation.tsx";
 import { SignSheet } from "../ui/SignSheet.tsx";
 import {
-  CONFIRM_SLACK, breedLines, breedRefusal, builderRefusal, hours, laneRefusal, offerRefusal, previewOf, roundFor, studLines, studProblem, when,
+  CONFIRM_SLACK, breedLines, breedPreset, breedRefusal, builderRefusal, hours, laneRefusal, offerRefusal, ownedBy, previewOf, roundFor, studLines, studProblem, when,
   type Pair, type Preview,
 } from "./breed.ts";
 import { HatchResult, Incubating, genomeOf } from "./Summon.tsx";
@@ -40,7 +39,6 @@ interface Status { readonly tone: "wait" | "ok" | "bad"; readonly text: string }
 
 const BOARD_MS = 10_000;
 const OPEN_FOR = [["1 hour", 3_600], ["1 day", 86_400], ["1 week", 604_800]] as const;
-const ownedBy = (h: Hero, key: Uint8Array) => hex.encode(h.sheet.ownerKey as Uint8Array) === hex.encode(key);
 
 async function readBoard(world: World): Promise<Board> {
   if (!(await worldServer())) return { none: true };
@@ -189,8 +187,7 @@ export function Breed({ route }: { route: string }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const query = new URLSearchParams(route.split("?")[1]);
-  const requested = query.get("hero") ?? "";
-  const preset = /^[1-9]\d*$/.test(requested) ? requested : "";
+  const { preset, partner } = breedPreset(query, snap.heroes, game.player.key);
   const studView = query.get("tab") === "stud";
   const target = formIndex(query);
   const plan = target === undefined ? "" : `&form=${target + 1}`;
@@ -208,24 +205,25 @@ export function Breed({ route }: { route: string }) {
       <header className="page-head breed-head">
         <h1>Breed</h1>
         <nav aria-label="Breeding">
-          <a href={preset ? `#/breed?hero=${preset}${plan}` : target === undefined ? "#/breed" : `#/breed?form=${target + 1}`}
+          <a href={preset ? `#/breed?hero=${preset}${partner ? `&sire=${partner}` : ""}${plan}` : target === undefined ? "#/breed" : `#/breed?form=${target + 1}`}
             aria-current={!studView ? "page" : undefined}>Pair heroes</a>
           <a href={`#/breed?tab=stud${preset ? `&hero=${preset}` : ""}${plan}`} aria-current={studView ? "page" : undefined}>Offer a stud</a>
         </nav>
       </header>
       {eggs.map((h) => <Incubating key={String(h.serial)} hero={h} parents />)}
       {hatched.map((h) => <HatchResult key={String(h.serial)} hero={h} bred />)}
-      {lane ? <Breeding key={`${preset}:${studView}:${target}`} lane={lane} laneBusy={!game.lane} snap={snap} preset={preset} studView={studView} target={target} />
+      {lane ? <Breeding key={`${route}:${snap.loaded}`} lane={lane} laneBusy={!game.lane} snap={snap} preset={preset} partner={partner} studView={studView} target={target} />
         : <p className="muted">{snap.halted ?? game.noLane(NO_BREED)}</p>}
     </div>
   );
 }
 
-function Breeding({ lane: open, laneBusy, snap, preset, studView, target }: {
+function Breeding({ lane: open, laneBusy, snap, preset, partner, studView, target }: {
   lane: Lane;
   laneBusy: boolean;
   snap: Snapshot;
   preset: string;
+  partner: string;
   studView: boolean;
   target: number | undefined;
 }) {
@@ -236,7 +234,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView, target }: {
   const [board, setBoard] = useState<Board | null>(null);
   const [reads, setReads] = useState(0);
   const [damPick, setDam] = useState(studView ? "" : preset);
-  const [sirePick, setSire] = useState("");
+  const [sirePick, setSire] = useState(partner ? `own:${partner}` : "");
   const [form, setForm] = useState(target);
   const [offerPick, setOfferPick] = useState(studView ? preset : "");
   const [picker, setPicker] = useState<"dam" | "sire" | null>(null);
@@ -258,7 +256,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView, target }: {
     return () => { live = false; clearInterval(t); };
   }, [world, reads]);
 
-  const mine = snap.heroes.filter((h) => !isEgg(h));
+  const mine = snap.heroes.filter((h) => !isEgg(h) && ownedBy(h, player.key));
   const rows = board && "rows" in board ? board.rows : [];
   const theirs = rows.filter((r) => !r.sire || !ownedBy(r.sire, player.key));
   const ours = rows.filter((r) => r.sire && ownedBy(r.sire, player.key));
