@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { block, ringPct } from "../../engine/fight.ts";
 import { ELEMENTS } from "../../engine/genome.ts";
-import { bestRun, MARKS, trialSave } from "../trial-save.ts";
+import { bestRun, MARKS, mergeTrialMarks, trialSave } from "../trial-save.ts";
 import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "../trials.ts";
 import { Creature } from "../render/Creature.tsx";
 import { chime, Icon, Sparks } from "../ui/GameHud.tsx";
@@ -9,6 +9,7 @@ import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { Scout } from "../ui/Scout.tsx";
 import { BattlePlayer } from "./Fight.tsx";
+import { Mantle, MarkReward } from "./Mantle.tsx";
 import "./Trials.css";
 
 const fresh = { picks: [] as number[], score: 0, splits: [] as number[] };
@@ -84,6 +85,8 @@ export function Trials({ query }: { query: URLSearchParams }) {
   const rival = useMemo(() => rivalCode && day === requested ? readRun(day, rivalCode) : null, [day, rivalCode, requested]);
   const [earned, setEarned] = useState(saved.marks);
   const [newMark, setNewMark] = useState(false);
+  const [inspecting, inspect] = useState<number | null>(null);
+  const draft = useRef<HTMLDivElement>(null);
   const [best, setBest] = useState(saved.best);
   const [current, setCurrent] = useState(saved.current ?? fresh);
   // Keep the previous splits until the finish screen, even if this run sets a record.
@@ -93,6 +96,17 @@ export function Trials({ query }: { query: URLSearchParams }) {
   const [hero, setHero] = useState(() => /^[012]$/.test(query.get("hero") ?? "") ? Number(query.get("hero")) : saved.hero);
   const [item, setItem] = useState(saved.item);
   const [stage, setStage] = useState<"ready" | "battle" | "result">("ready");
+  useEffect(() => {
+    if (stage !== "ready") return;
+    const refresh = (e?: StorageEvent) => {
+      if (e && e.key !== MARKS) return;
+      const merged = mergeTrialMarks(earned);
+      if (merged !== earned) setEarned(merged);
+    };
+    window.addEventListener("storage", refresh);
+    refresh();
+    return () => window.removeEventListener("storage", refresh);
+  }, [stage, earned]);
   const [won, setWon] = useState(0);
   const index = current.picks.length - Number(stage === "result" && won > 0);
   const complete = index === GATES.length;
@@ -126,8 +140,8 @@ export function Trials({ query }: { query: URLSearchParams }) {
     const value = points(gate, pick);
     setWon(value);
     setStage("result");
-    chime(value ? "win" : "miss");
     if (!value) {
+      chime("miss");
       if (!tried) {
         const updated = [...losses, pick];
         setLosses(updated);
@@ -137,8 +151,10 @@ export function Trials({ query }: { query: URLSearchParams }) {
     }
     setLosses([]);
     try { sessionStorage.removeItem(lossKey); } catch {}
-    const marks = winMark(earned, pick);
-    setNewMark(marks !== earned);
+    const before = mergeTrialMarks(earned);
+    const marks = winMark(before, pick);
+    chime(marks !== before && marksFor(marks, hero).every(Boolean) ? "mantle" : "win");
+    setNewMark(marks !== before);
     setEarned(marks);
     try { localStorage.setItem(MARKS, marks); } catch { setSaveError(true); }
     const score = current.score + value;
@@ -165,6 +181,15 @@ export function Trials({ query }: { query: URLSearchParams }) {
     window.scrollTo(0, 0);
   }
   const marks = marksFor(earned, hero);
+  const count = marks.filter(Boolean).length;
+  function equipRelic(i: number) {
+    if (inspecting === null) return;
+    chime("pick");
+    setHero(inspecting);
+    setItem(i);
+    draft.current?.querySelectorAll<HTMLButtonElement>(".trial-items button")[i]?.focus({ preventScroll: true });
+    draft.current?.scrollIntoView({ block: "center" });
+  }
   const invite = <ShareButton href={trialUrl(day, summary?.picks)} className="btn"
     title="Sky Trials · Arkade Heroes" label={summary ? "Challenge a friend" : "Invite a friend"}
     text={summary ? `I cleared ${summary.picks.length}/5 gates for ${summary.score} points. Can you beat me?` : "Play the same five gates as me."} />;
@@ -193,9 +218,9 @@ export function Trials({ query }: { query: URLSearchParams }) {
           </button>}
           <button className={swap === undefined ? "btn primary" : "btn"} onClick={next}>Change loadout</button>
         </div>
-      </div> : stage === "result" && <div className="trial-reward" role="status">
+      </div> : stage === "result" && <div className="trial-reward" role="status" data-unlock={newMark && count === RELICS.length}>
         <div><strong>{GATES[index]} cleared · +{won}</strong>
-          {newMark && <p className="mark-won">{marks.every(Boolean) ? "Gilded mantle unlocked!" : `${RELICS[item]!.name} mark earned · ${marks.filter(Boolean).length}/4`}</p>}
+          {newMark && <MarkReward hero={hero} item={item} marks={marks} inspect={() => inspect(hero)} />}
           <p>{index === GATES.length - 1 ? "All five gates cleared." : `${RELICS[item]!.name} rests next fight.`}</p></div>
         <button className="btn primary" onClick={next}>{index === GATES.length - 1 ? "Claim the crown" : "Next gate"}</button>
       </div>} />
@@ -212,7 +237,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
           </div>)}
         </div>
       </div>
-      <div className="trial-draft">
+      <div className="trial-draft" ref={draft}>
         <section>
           <h3>Choose your hero</h3>
           <div className="trial-champs">{CHAMPIONS.map((c, i) => <button key={c.name} aria-pressed={i === hero} onClick={() => {setHero(i);chime("pick");}}>
@@ -220,9 +245,17 @@ export function Trials({ query }: { query: URLSearchParams }) {
           </button>)}</div>
         </section>
         <section>
-          <h3>Equip one relic</h3>
+          <div className="mantle-heading">
+            <h3>Equip one relic</h3>
+            <button type="button" className="mantle-trigger" aria-haspopup="dialog" onClick={() => inspect(hero)}
+              aria-label={`${CHAMPIONS[hero]!.name} · Gilded mantle · ${count}/${RELICS.length} marks`}>
+              <Icon name="crown" /> Mantle {count}/{RELICS.length} ›
+            </button>
+          </div>
           <div className="trial-items">{RELICS.map((r, i) => <button key={i} disabled={i === cooling} aria-pressed={item === i} onClick={() => {setItem(i);chime("pick");}}>
-            <GearGlyph kind={i + 1} />
+            <span className="relic-art"><GearGlyph kind={i + 1} />
+              {marks[i] && <span className="relic-star" title="Mark earned"><Icon name="star" /><span className="sr-only">Mark earned</span></span>}
+            </span>
             <span><b>{r.name}</b>{i === cooling ? <small>Recharging</small> : <><small>{r.gain}</small><small>{r.cost}</small></>}</span>
             {losses.includes(choice(hero, i)) && <span className="trial-lost">Lost</span>}
           </button>)}</div>
@@ -246,14 +279,16 @@ export function Trials({ query }: { query: URLSearchParams }) {
     <details className="trial-marks">
       <summary>Relic collection · {earned.length}/12</summary>
       <p>Win with all four relics on a hero to unlock their gilded mantle. Marks carry across days in this browser.</p>
-      {CHAMPIONS.map((c, i) => <div key={i}>
+      {CHAMPIONS.map((c, i) => <button key={i} type="button" className="mantle-row" aria-haspopup="dialog" onClick={() => inspect(i)}>
         <Creature genome={trialSkin(earned, i)} transparent />
         <b>{c.name}</b>
         {marksFor(earned, i).map((mark, j) => <span key={j} className={mark ? "mark-earned" : "mark-missing"}
           title={RELICS[j]!.name}><GearGlyph kind={j + 1} />
           <span className="sr-only">{RELICS[j]!.name} {mark ? "earned" : "missing"}</span></span>)}
-      </div>)}
+      </button>)}
     </details>
+    {inspecting !== null && <Mantle hero={inspecting} earned={earned} cooling={cooling} dismiss={() => inspect(null)}
+      equip={stage === "ready" && !complete ? equipRelic : undefined} />}
     {saveError && <p role="alert">Browser storage is off. This run lasts until you leave the page.</p>}
     <footer className="trial-foot">
       {!complete && invite}

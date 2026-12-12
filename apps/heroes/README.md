@@ -197,6 +197,10 @@ The title screen and Play map resume today’s run at the next gate. The last wi
 
 Clear more gates, then maximize remaining HP and rounds saved. The browser stores the current run, personal best and a collection of 12 champion and relic marks. Winning with all four relics on a champion unlocks its gilded appearance. Shared challenge links encode winning choices. The recipient’s game replays them to calculate the target score and show who leads after each gate. This is friendly competition, with no identity check, online rewards or wallet changes.
 
+Select **Mantle** beside the relics to compare your champion’s base and gilded looks. A star marks each relic you’ve won with. Equip any available relic from the preview, or open another champion in **Relic collection** to choose a new pairing. The fourth distinct win reveals that champion’s mantle on the result screen. Replays and duplicate wins grant no extra marks. Open tabs refresh the collection between fights and merge saved marks before recording a win.
+
+Run `pnpm --filter @heroes/app test:web:mantle` with Chrome installed to exercise the collection, unlock, replay and reload on phone and desktop layouts.
+
 ### Practice and fight review
 
 After an arena replay, choose **Free rematch at level 10** to play either side with one borrowed item. The original fighters keep their positions and rolls for up to four rounds. Win to share a challenge. The recipient’s browser checks the chosen side and item, replays the fight and calculates the score. Practice leaves XP, inventory and stakes untouched.

@@ -4,7 +4,10 @@ let ctx: AudioContext | undefined;
 let sound = false;
 try { sound = localStorage.getItem("heroes.chimes") === "on"; } catch {}
 
-const notes = { hit: [118], crit: [148, 296], dodge: [784], pick: [523, 784], fight: [294, 440, 587], win: [523, 659, 784, 1047], miss: [330, 247] };
+const notes = {
+  hit: [118], crit: [148, 296], dodge: [784], pick: [523, 784], fight: [294, 440, 587],
+  win: [523, 659, 784, 1047], miss: [330, 247], mantle: [392, 523, 659, 784, 1047, 988, 1175, 1568],
+};
 export function chime(cue: keyof typeof notes) {
   if (!sound || !window.AudioContext) return;
   const audio = ctx ??= new AudioContext();

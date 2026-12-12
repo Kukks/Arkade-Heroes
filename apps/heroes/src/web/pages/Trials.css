@@ -140,11 +140,16 @@
 
 .trial-marks { margin-top:1rem; color:var(--muted); }
 .trial-marks summary { cursor:pointer; padding:.45rem 0; color:var(--gold); }
-.trial-marks > div { max-width:32rem; display:grid; gap:.3rem; grid-template-columns: 3.75rem minmax(0,1fr) repeat(4, minmax(1.75rem,12%)); align-items:center; border-bottom:1px solid var(--line); }
+.trial-marks .mantle-row {
+  display:grid; gap:.3rem; grid-template-columns: 3.75rem minmax(0,1fr) repeat(4, minmax(1.75rem,12%)); align-items:center;
+  width: min(100%,32rem); padding: 0; background: transparent; color: var(--text); font: inherit; text-align:left;
+  border:0; border-bottom:1px solid var(--line); cursor:pointer;
+}
+.mantle-row b::after { content: " ›"; color:var(--gold); }
+.mantle-row:hover { color:var(--gold); background:#243559; }
 .trial-marks .creature { width:100%; }
 .trial-marks .gear-glyph { width: min(90%, 2.25rem); }
 .mark-missing { opacity:.38; filter:grayscale(1); }
-.mark-won { color:var(--accent); font-weight:700; }
 
 .rival-goal { justify-content: space-between; margin-block: .8rem; border-left: 3px solid var(--gold); }
 .rival-goal span { display: flex; align-items: center; gap: .55rem; }

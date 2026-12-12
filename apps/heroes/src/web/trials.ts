@@ -141,9 +141,11 @@ export function winMark(earned: string, pick: number) {
 }
 
 export function trialSkin(earned: string, hero: number) {
-  const champ = CHAMPIONS[hero]!;
-  if (!marksFor(earned, hero).every(Boolean)) return champ.genome;
-  const skin = champ.genome.slice();
+  return marksFor(earned, hero).every(Boolean) ? mantleSkin(hero) : CHAMPIONS[hero]!.genome;
+}
+
+export function mantleSkin(hero: number) {
+  const skin = CHAMPIONS[hero]!.genome.slice();
   skin[2 * Locus.PATTERN] = 4 * COMMON + [45, 42, 44][hero]!;
   skin[2 * Locus.AURA] = 2;
   skin[2 * Locus.EYES] = 0;

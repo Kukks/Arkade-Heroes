@@ -16,6 +16,12 @@ function stored(key: string) {
   try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
 }
 
+export function mergeTrialMarks(earned: string, read = stored) {
+  const saved = read(MARKS);
+  const valid = /^[0-9ab]{0,12}$/.test(saved) ? saved : "";
+  return Array.from(new Set(earned + valid)).sort().join("");
+}
+
 export function trialSave(day: string, read = stored) {
   const key = PREFIX + day;
   const code = read(key);
@@ -23,13 +29,12 @@ export function trialSave(day: string, read = stored) {
   const record = read(key + ".best");
   const previous = code === record ? current : readRun(day, record);
   const best = bestRun(current, previous);
-  const marks = read(MARKS);
   const last = current?.picks.at(-1);
   const cleared = current?.picks.length ?? 0;
   const action = cleared === GATES.length ? "View victory" : cleared ? `Resume gate ${cleared + 1}` : undefined;
   return {
     day, key, current, best, cleared, action,
-    marks: /^[0-9ab]{0,12}$/.test(marks) ? marks : "",
+    marks: mergeTrialMarks("", read),
     hero: last === undefined ? 1 : heroOf(last),
     item: last === undefined ? 0 : (itemOf(last) + 1) % RELICS.length,
     challenge: trialUrl(day, (current ?? best)?.picks),

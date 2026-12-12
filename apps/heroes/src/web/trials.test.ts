@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { block } from "../engine/fight.ts";
-import { trialSave } from "./trial-save.ts";
-import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, itemOf, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "./trials.ts";
+import { mergeTrialMarks, trialSave } from "./trial-save.ts";
+import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, itemOf, mantleSkin, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "./trials.ts";
 
 const day = "2026-03-15";
 
@@ -101,9 +101,21 @@ test("shared loadouts reproduce a complete score and reject losses, extra gates 
   for (const invalid of ["2001-02-29", "2099-12-31", null, "nonsense"]) assert.equal(trialDay(invalid), today());
 });
 
+test("a stale trial keeps other tabs’ marks without granting the same reward twice", () => {
+  const before = mergeTrialMarks("02", () => "1234");
+  assert.equal(before, "01234");
+  assert.equal(winMark(before, 3), before);
+  assert.equal(winMark(before, 6), "012346");
+  assert.equal(mergeTrialMarks("02", () => "bad save"), "02");
+  assert.equal(mergeTrialMarks("", () => "333"), "3");
+});
+
 test("duplicate wins give one mark, and a full set changes only the winning hero’s look", () => {
   let marks = "";
   for (const [i, champ] of CHAMPIONS.entries()) {
+    const base = champ.genome.slice();
+    const preview = mantleSkin(i);
+    assert.deepEqual(champ.genome, base);
     for (let j = 0; j < RELICS.length; j++) {
       assert.deepEqual(trialSkin(marks, i), champ.genome);
       const pick = choice(i, j);
@@ -111,7 +123,8 @@ test("duplicate wins give one mark, and a full set changes only the winning hero
       assert.equal(winMark(marks, pick), marks);
       assert.equal(marksFor(marks, i).filter(Boolean).length, j + 1);
     }
-    assert.notDeepEqual(trialSkin(marks, i), champ.genome);
+    assert.notDeepEqual(preview, base);
+    assert.deepEqual(trialSkin(marks, i), preview);
     assert.deepEqual(block(trialSkin(marks, i), 12), block(champ.genome, 12));
   }
   assert.equal(marks.length, 12);
