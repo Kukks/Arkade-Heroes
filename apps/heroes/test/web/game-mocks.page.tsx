@@ -19,7 +19,7 @@ import { BREEDS, CARRIER, eggSheet, eggState, serialOf } from "../../src/world/k
 import type { Coin, Hero } from "../../src/world/ledger.ts";
 import type { Manifest } from "../../src/world/manifest.ts";
 import { kindId } from "../../src/world/forge.ts";
-import { huntTerms, resolveHunt } from "../../src/world/wilds.ts";
+import { HUNT_ENERGY, huntTerms, resolveHunt } from "../../src/world/wilds.ts";
 import { assetIds } from "../../src/world/world.ts";
 import { listing } from "../listing.ts";
 import { fightPath } from "../../src/web/fight-link.ts";
@@ -129,15 +129,21 @@ const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0
   };
 };
 const params = new URLSearchParams(location.search);
-const first = params.has("huntReplay")
-  ? makeHero(7n, hex.decode("0000000000000000000000002000000030001800000000000000020008000000"), 0, 3)
-  : params.has("rookie") ? makeHero(7n, new Uint8Array(32)) : makeHero(7n, genomeA, 4, vector.a.level);
-if (params.has("huntReplay")) {
+function huntReplay(scenario: string) {
+  const level = scenario === "rookie" ? 2 : scenario === "loss" ? 4 : scenario === "cap" ? K.LEVEL_CAP : 3;
+  const hero = makeHero(7n, hex.decode("0000000000000000000000002000000030001800000000000000020008000000"), 0, level);
+  const xp = (hero.state.xp as bigint) + (scenario === "cap" || scenario === "freed" ? 100n : 0n);
+  const returned = { ...hero, state: { ...hero.state, xp } };
   const element = 1, depth = 3;
-  const hunter = { ...first, terms: huntTerms(element, depth), state: { ...first.state, sessionStart: BigInt(nowSeconds()) } };
-  const { round, outcome } = resolveHunt(hunter, Uint8Array.of(184, 2, ...new Uint8Array(46)));
-  followed.set(first.serial, { kind: "settled", hunt: { hunter, version: "wilds.1", round, element, depth }, outcome: outcomeOf(outcome)! });
+  const hunter = { ...returned, terms: huntTerms(element, depth), state: { ...returned.state, sessionEnergy: HUNT_ENERGY, sessionStart: BigInt(nowSeconds()) } };
+  const draw = scenario === "rookie" ? 13 : scenario === "loss" ? 2 : 184;
+  const { round, outcome } = resolveHunt(hunter, Uint8Array.of(draw, 2, ...new Uint8Array(46)));
+  const hunt = { hunter, version: "wilds.1", round, element, depth };
+  followed.set(hero.serial, scenario === "freed" ? { kind: "freed", hunt } : { kind: "settled", hunt, outcome: outcomeOf(outcome)! });
+  return returned;
 }
+const first = params.has("huntReplay") ? huntReplay(params.get("huntReplay")!)
+  : params.has("rookie") ? makeHero(7n, new Uint8Array(32)) : makeHero(7n, genomeA, 4, vector.a.level);
 const second = makeHero(12n, genomeB, 5, vector.b.level);
 function nursery() {
   const sire = makeHero(6n, gen0Genome(hex.decode(vectors[4]!.seed)));

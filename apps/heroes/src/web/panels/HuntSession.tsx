@@ -4,7 +4,7 @@ import { fetchRound } from "@arkade/beacon";
 import { ELEMENTS } from "../../engine/genome.ts";
 import { CARRIER, XP_PER_ENERGY } from "../../world/kernel.ts";
 import type { Hero } from "../../world/ledger.ts";
-import { HUNT_ENERGY, huntSeed } from "../../world/wilds.ts";
+import { huntSeed } from "../../world/wilds.ts";
 import { fightPath, type FightLink } from "../fight-link.ts";
 import { dueAt } from "../game.ts";
 import { BattlePlayer } from "../pages/Fight.tsx";
@@ -14,11 +14,11 @@ import { Creature } from "../render/Creature.tsx";
 import { sats, useGame, useNow } from "../state.ts";
 import { ShareButton } from "../ui/ShareButton.tsx";
 import { GearGlyph } from "../ui/GearGlyph.tsx";
+import { HuntRewards } from "./HuntRewards.tsx";
 import { fightOf, follow, followed, nonceOf, proofOf, readHuntEnding, type Check, type Entry, type Hunt, type Outcome, type Tracked } from "./hunt.ts";
 import "../pages/Hunt.css";
 
 const BEACON_DELAY = 2, LATE = 5, RETRY_MS = 5_000;
-const HUNT_XP = HUNT_ENERGY * XP_PER_ENERGY;
 const clock = (unix: number | bigint) => new Date(Number(unix) * 1000).toLocaleTimeString("en-GB");
 
 /** The round's signature, fetched once its due time has passed, and again after a failure. */
@@ -86,6 +86,7 @@ function HuntCard({ hunt, onNext, goal }: HuntActions & { hunt: Hunt }) {
   const [play] = useState(() => hunt.kind !== "settled");
   const now = useNow();
   const t = hunt.hunt;
+  const gain = (t.hunter.state.sessionEnergy as bigint) * XP_PER_ENERGY;
   const beacon = useBeacon(t.round, now, hunt.kind !== "freed");
   const seed = hunt.kind === "settled" ? hunt.outcome.seed : beacon?.sig && huntSeed(beacon.sig, t.hunter.state.sessionId as Uint8Array);
   const link = seed && fightOf(t, seed);
@@ -94,16 +95,18 @@ function HuntCard({ hunt, onNext, goal }: HuntActions & { hunt: Hunt }) {
   return (
     <section className="hunt-session" aria-labelledby="hunt-session-title">
       <h2 id="hunt-session-title">{hunt.kind === "running" ? "Hunting" : "Hunt"} in the {ELEMENTS[t.element]} zone, depth {t.depth}</h2>
-      {hunt.kind === "freed" ? (
+      {hunt.kind === "freed" ? <>
+        <HuntRewards t={t} gain={gain} />
         <p className="status-line hunt-result" data-testid="hunt-result">
           <span className="dot info" />
           Freed at the deadline. Nobody settled this hunt by {clock(t.hunter.state.sessionExpiry as bigint)}.
-          {" "}You earned {HUNT_XP.toString()} XP on entry and returned without loot.
+          {" "}You earned {gain.toString()} XP on entry and returned without loot.
         </p>
-      ) : link ? (
-        <BattlePlayer link={link} autoPlay={play} hunt={hunt.kind === "settled" ? "settled" : "pending"}>
+      </> : link ? (
+        <BattlePlayer link={link} autoPlay={play} hunt={hunt.kind === "settled" ? "settled" : "pending"}
+          resultPanel={hunt.kind === "settled" && <HuntRewards t={t} gain={gain} outcome={hunt.outcome} />}>
           {hunt.kind === "settled"
-            ? <><Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} goal={goal} />{next}</>
+            ? <><Settled t={t} outcome={hunt.outcome} gain={gain} sig={beacon?.sig} link={link} goal={goal} />{next}</>
             : reading || <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
         </BattlePlayer>
       ) : reading || <Waiting t={t} now={now} error={beacon?.error} />}
@@ -134,20 +137,17 @@ function Waiting({ t, now, error }: { t: Tracked; now: number; error: string | u
   );
 }
 
-function Settled({ t, outcome, sig, link, goal }: {
+function Settled({ t, outcome, gain, sig, link, goal }: {
+  gain: bigint;
   t: Tracked; outcome: Outcome; sig: Uint8Array | undefined; link: FightLink; goal: ForgeGoal | undefined;
 }) {
   const { world } = useGame();
   return (
     <>
-      <div className="hunt-spoils" aria-hidden="true">
-        <strong>+{String(HUNT_XP)} XP</strong>
-        {outcome.won && <><strong>+{String(outcome.reward)} TROPHY</strong><strong>+{sats(CARRIER)}</strong></>}
-      </div>
       <p className={`status-line hunt-result ${outcome.won ? "won" : "lost"}`} data-testid="hunt-result">
         <span className={`dot ${outcome.won ? "ok" : "bad"}`} />
         {outcome.won ? `Won. ${sats(CARRIER)} and ${outcome.reward} TROPHY went to your wallet.` : "Lost. Loot requires a win."}
-        {" "}You earned {HUNT_XP.toString()} XP on entry.
+        {" "}You earned {gain.toString()} XP on entry.
       </p>
       <div className="btn-row">
         {goal ? <a className="btn result-recipe" href={forgeHref(goal, t.hunter.serial)}>

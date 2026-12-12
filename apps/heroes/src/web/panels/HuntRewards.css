@@ -1,0 +1,84 @@
+.hunt-rewards {
+  --glow: var(--accent);
+  container: hunt-rewards / inline-size;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--glow) 11%, transparent), transparent 55%), #0b172e;
+  border-bottom: 1px solid var(--line);
+}
+.hunt-rewards[data-up=true] { --glow: var(--gold); }
+.hunt-rewards > div, .hunt-rewards summary {
+  display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto; gap: .35rem 1.15rem;
+  padding: .8rem 1.1rem; list-style: none;
+}
+.hunt-rewards summary { cursor: pointer; }
+.hunt-rewards summary::-webkit-details-marker { display: none; }
+.hunt-rewards summary:hover { background: #d3ecff0a; }
+.hunt-emblem {
+  position: relative; display: grid; place-items: center; isolation: isolate;
+  width: 3.2rem; height: 3.2rem; color: var(--glow);
+}
+.hunt-emblem::before {
+  content: ""; z-index: -1; position: absolute; inset: .35rem; rotate: 45deg;
+  border: 2px solid currentColor; background: #10172c; box-shadow: inset 0 0 0 3px #363755, 0 0 .85rem color-mix(in srgb, currentColor 45%, transparent);
+}
+.hunt-emblem::after {
+  content: ""; position: absolute; width: 3px; height: 3px;
+  box-shadow: -1.7rem -1.1rem, 1.28rem -1.45rem, 1.6rem .76rem, -1.25rem 1.34rem;
+}
+.hunt-tally { display: grid; gap: .4rem; }
+.hunt-tally > span:not(.hunt-meter), .hunt-payout, .hunt-payout > span {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .1rem .5rem;
+}
+.hunt-tally > span { color: #d4e5fd; font: 600 .84rem/1.26 var(--font-body); }
+.hunt-tally strong { color: var(--glow); font: 400 clamp(1.5rem, 4.2cqw, 1.8rem)/1 var(--font-display); text-shadow: 0 2px #060e20; }
+.hunt-tally b { color: var(--accent); }
+.hunt-tally > span:first-child b { font: 700 1rem var(--font-hud); }
+.hunt-tally > span:last-child b::after { content: " ▾"; }
+.hunt-rewards details[open] .hunt-tally > span:last-child b::after { content: " ▴"; }
+.hunt-meter { position: relative; height: .6rem; background: #34445e; box-shadow: 0 0 0 2px #060e20; }
+.hunt-meter i { display: block; height: 100%; background: var(--glow); transform: scaleX(var(--now)); transform-origin: left; }
+.hunt-meter::after { position: absolute; content: ""; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #060e205c calc(10% - 2px) 10%); }
+.hunt-payout { justify-content: center; gap: .4rem 1rem; color: var(--gold); font: 700 .88rem var(--font-hud); }
+.hunt-payout > span { gap: .34rem; }
+.hunt-payout .hud-icon { width: 1rem; height: 1rem; }
+.hunt-payout > span + span { color: #ffe4a8; }
+.hunt-breakdown {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .9rem 2rem;
+  padding: .9rem 1.1rem 1.1rem; border-top: 1px solid #57617a85; background: #091429;
+}
+.hunt-rewards .hunt-breakdown h3 { margin: 0 0 .5rem; color: var(--gold); font: 1.4rem/1 var(--font-display); }
+.hunt-impact { font: .85rem/1.35 var(--font-body); }
+.hunt-impact p { margin: 0 0 .5rem; color: var(--muted); }
+.hunt-impact table { width: 100%; border-collapse: collapse; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.hunt-impact :is(th,td) { text-align: right; padding: .18rem 0; }
+.hunt-impact th:first-child { text-align: left; }
+.hunt-impact thead { color: var(--muted); }
+.hunt-impact tbody tr { border-top: 1px solid var(--line); }
+.hunt-impact td:last-child { color: var(--danger); font-weight: bold; }
+.hunt-impact td[data-win=true] { color: var(--ok); }
+@container hunt-rewards (max-width: 720px) {
+  .hunt-rewards > div, .hunt-rewards summary { grid-template-columns: auto minmax(0, 1fr); gap: .55rem .85rem; padding: .7rem .9rem; }
+  .hunt-payout { grid-column: 1 / -1; }
+  .hunt-breakdown { padding: .8rem .9rem; }
+}
+@container hunt-rewards (max-width: 365px) {
+  .hunt-emblem { width: 2.7rem; height: 2.7rem; }
+  .hunt-emblem::after { display: none; }
+  .hunt-tally > span:first-child b, .hunt-payout { font-size: .81rem; }
+  .hunt-tally > span { font-size: .78rem; }
+}
+@keyframes hunt-charge { from { transform: scaleX(var(--prior)); } }
+@keyframes hunt-rise {
+  from { transform: scaleX(var(--prior)); }
+  48%, 55% { transform: scaleX(1); filter: brightness(1.5); }
+  56% { transform: scaleX(0); }
+}
+@keyframes hunt-crown { 50% { transform: translateY(-4px) scale(1.18); filter: brightness(1.4); } }
+@keyframes hunt-burst { from { transform: scale(.3); opacity: 0; } 70% { transform: scale(1.2); opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .hunt-meter i { animation: hunt-charge .75s ease-out; }
+  .hunt-rewards[data-up=true] .hunt-meter i { animation: hunt-rise 1.12s ease-out; }
+  .hunt-rewards[data-up=true] .hunt-emblem .hud-icon { animation: hunt-crown .52s .41s ease-out; }
+  .hunt-rewards[data-up=true] .hunt-emblem::after { animation: hunt-burst .48s .42s steps(7) both; }
+  .hunt-payout > span, .hunt-rewards details[open] .hunt-breakdown { animation: wilds-arrive .25s ease-out both; }
+  .hunt-payout > span + span { animation-delay: .12s; }
+}

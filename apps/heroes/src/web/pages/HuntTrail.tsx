@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { K, levelOf } from "../../engine/fight.ts";
 import { ELEMENTS } from "../../engine/genome.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { huntDepths, huntProgress } from "../mastery.ts";
@@ -7,32 +6,29 @@ import { useGame } from "../state.ts";
 import { Icon, chime } from "../ui/GameHud.tsx";
 import { useMastery } from "../ui/Mastery.tsx";
 import { Rune } from "../ui/WildsControls.tsx";
-import { huntGrowth } from "./hunt-growth.ts";
+import { huntProgression } from "./hunt-growth.ts";
 import "./HuntTrail.css";
 
+export function StatGains({ growth }: { growth: NonNullable<ReturnType<typeof huntProgression>["growth"]> }) {
+  return <dl>{growth.gains.map(({ stat, label, from, to }) => <div key={stat}>
+    <dt>{label}</dt><dd>{from} → <b>{to}</b></dd>
+  </div>)}</dl>;
+}
+
 export function HuntXp({ genome, xp, gain }: { genome: Uint8Array; xp: bigint; gain: bigint }) {
-  const level = levelOf(xp);
-  const after = xp + gain;
-  const next = levelOf(after);
-  const cap = next === K.LEVEL_CAP;
-  const floor = next ** 2 * K.LEVEL_DIV;
-  const target = (next + 1) ** 2 * K.LEVEL_DIV;
-  const growth = huntGrowth(genome, xp, gain);
-  const percent = (v: bigint) => cap ? "100%" : `${100 * Math.max(0, Number(v) - floor) / (target - floor)}%`;
+  const { beforeLevel: level, level: next, remaining, beforePercent, percent, growth } = huntProgression(genome, xp + gain, gain);
   const readout = <small>{level < next ? <strong>Level up on entry · {level} → {next}</strong> : "After entry"}
-    <span>{cap ? "Max level" : `${(target - Number(after)).toLocaleString("en-US")} XP to level ${next + 1}`}</span>
+    <span>{remaining === null ? "Max level" : `${remaining.toLocaleString("en-US")} XP to level ${next + 1}`}</span>
   </small>;
   return <section className="hunt-xp" aria-label="XP after entry">
     <div aria-hidden="true">
-      <i style={{ width: percent(after) }} /><i style={{ width: percent(xp) }} />
+      <i style={{ width: percent + "%" }} /><i style={{ width: (level < next ? 0 : beforePercent) + "%" }} />
     </div>
     {!growth ? readout : <details>
       <summary>{readout}<span className="sr-only">Preview stat gains</span></summary>
       <h3>Base stats · Level {level} → {growth.target}</h3>
       {growth.target > Math.max(level + 1, next) && <p>Level {growth.target} is the next one that changes your stats.</p>}
-      <dl>{growth.gains.map(({ stat, label, from, to }) => <div key={stat}>
-        <dt>{label}</dt><dd>{from} → <b>{to}</b></dd>
-      </div>)}</dl>
+      <StatGains growth={growth} />
     </details>}
   </section>;
 }

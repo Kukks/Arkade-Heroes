@@ -25,7 +25,7 @@ try {
     const fits = async () => {
       const spill = await page.evaluate(async () => {
         await document.fonts.ready;
-        return [...document.querySelectorAll("html, .mastery-goal, .mastery-goal a, .hunt-trail, .hunt-forecast, .hunt-xp, dialog[open]")]
+        return [...document.querySelectorAll("html, .mastery-goal, .mastery-goal a, .hunt-trail, .hunt-forecast, .hunt-xp, .hunt-rewards, .hunt-tally, .hunt-impact, dialog[open]")]
           .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
       });
       assert.deepEqual(spill, [], "Overflow at " + width + "px in " + spill.join(", "));
@@ -134,10 +134,19 @@ try {
     const result = page.getByTestId("hunt-result");
     const settled = await result.innerText();
     assert.match(settled, /Won.*6 TROPHY/);
+    const rewards = page.getByRole("region", { name: "Hunt progress" });
+    const reveal = rewards.locator("summary");
+    const impact = rewards.getByRole("table", { name: "Final HP at each level" });
+    assert.match(await rewards.innerText(), /Level up! 2 → 3[\s\S]*175 XP to level 4/);
+    await reveal.click();
+    assert.match(await rewards.innerText(), /Next stat gains · Level 3 → 4[\s\S]*stayed the same/);
+    assert.equal(await impact.count(), 0);
+    await fits();
     const replay = page.getByRole("button", { name: "Replay", exact: true });
     const another = page.getByRole("button", { name: "Plan another hunt" });
     await replay.click();
     await result.waitFor({ state: "hidden" });
+    assert.equal(await rewards.count(), 0);
     assert.equal(await another.count(), 0);
     await page.getByRole("log", { name: "The fight" }).filter({ hasText: "Hero A uses Bolt: 15 damage" }).waitFor();
     await page.getByText("Round 3 of 3", { exact: true }).waitFor();
@@ -149,6 +158,41 @@ try {
     assert.equal(await result.innerText(), settled);
     await another.click();
     await forecast.waitFor();
+    assert.equal(await depth.inputValue(), "3");
+    await page.getByRole("heading", { name: "Gale Wilds" }).waitFor();
+
+    const rewardCase = async (scenario: string, query = "") => {
+      await page.goto(fixture + "&huntReplay=" + scenario + "#/hunt?hero=4294967303" + query);
+      await rewards.waitFor();
+      assert.match(await rewards.innerText(), /\+100 XP/);
+    };
+    await rewardCase("rookie", "&element=5&depth=8");
+    const saved = await result.innerText();
+    await reveal.focus();
+    await page.keyboard.press("Enter");
+    await impact.waitFor();
+    assert.match(await rewards.innerText(), /Level up! 0 → 2[\s\S]*125 XP to level 3[\s\S]*That level-up won the fight/);
+    assert.deepEqual(await impact.locator("tbody td").allTextContents(), ["6/56", "8/51", "Loss", "25/58", "0/51", "Win"]);
+    assert.equal(await rewards.locator("dd").first().innerText(), "56 → 58");
+    assert.equal(await result.innerText(), saved);
+    await fits();
+    await another.click();
+    await page.getByRole("heading", { name: "Frost Wilds" }).waitFor();
+    assert.equal(await depth.inputValue(), "8");
+    await rewardCase("loss");
+    await reveal.click();
+    assert.match(await result.innerText(), /Lost/);
+    assert.deepEqual(await impact.locator("tbody td").allTextContents(), ["0/58", "30/60", "Loss", "0/60", "29/60", "Loss"]);
+    assert.equal(await rewards.locator(".hunt-payout").count(), 0);
+    await fits();
+    await rewardCase("freed");
+    assert.match(await rewards.innerText(), /75 XP to level 4/);
+    assert.match(await result.innerText(), /without loot/);
+    assert.equal(await rewards.locator(".hunt-payout").count(), 0);
+    await rewardCase("cap");
+    assert.match(await rewards.innerText(), /Max level/);
+    assert.equal(await reveal.count(), 0);
+    await fits();
     assert.deepEqual(errors, []);
     await page.close();
   }

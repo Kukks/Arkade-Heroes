@@ -74,17 +74,6 @@
 .hunt-waiting .status-line { font-size: 1rem; font-weight: 700; }
 .round-track { height: .6rem; background: var(--line-soft); overflow: hidden; margin: .8rem 0; }
 .round-track i { display: block; height: 100%; background: var(--gold); transition: width 1s linear; }
-.hunt-spoils {
-    display: flex; gap: .55rem; flex-wrap: wrap; align-items: center;
-    font: 700 clamp(.86rem, 2.1vw, 1.1rem) var(--font-hud); color: var(--gold);
-}
-.hunt-spoils strong {
-    padding: .55rem .75rem; border-bottom: 2px solid currentColor;
-    background: color-mix(in srgb, currentColor 12%, transparent); animation: wilds-arrive .35s ease-out both;
-}
-.hunt-spoils strong:first-child { color: var(--ok); }
-.hunt-spoils strong:nth-child(2) { animation-delay: .1s; }
-.hunt-spoils strong:nth-child(3) { animation-delay: .2s; }
 .hunt-result { font-size: .9rem; }
 .hunt-result.won { color: var(--ok); }
 .hunt-result.lost { color: var(--danger); }
@@ -107,5 +96,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
     .round-track i, .hunt-pick button { transition: none; }
-    .hunt-spoils strong, .hunt-waiting .creature, .hunt-pick button:is(:hover, :focus-visible) .creature, .hunt-stakes [data-testid="loot"] { animation: none; }
+    .hunt-waiting .creature, .hunt-pick button:is(:hover, :focus-visible) .creature, .hunt-stakes [data-testid="loot"] { animation: none; }
 }

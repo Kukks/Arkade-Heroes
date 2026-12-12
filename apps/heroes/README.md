@@ -285,7 +285,11 @@ Follow a hero’s mastery goal to open the corresponding element and depth. The 
 
 Expand the XP bar to compare the hero’s current base stats with the next level that changes them. **Scout for free** uses the projected entry level without spending energy or granting rewards. Choosing a mark only updates the plan. Starting a hunt still requires approval.
 
-Once the hunt settles, let the replay finish or press **Result »** to see the outcome immediately. **Plan another hunt** appears alongside the result. Replaying and skipping leave your rewards and energy unchanged.
+Once the hunt settles, let the replay finish or press **Result »**. The XP bar shows the levels earned on entry, the distance to the next level and any victory loot. Entry XP stays with the hero even after a loss or a return at the deadline.
+
+Open **See gains** to check which base stats improved. On a settled fight the **What if** row runs the same creature and rolls through the engine at your old level. The **Hunt** row shows how the actual fight ended. A level can leave all seven stats unchanged. In that case **Preview** shows the next level that improves them. At the level cap the bar stays full.
+
+**Plan another hunt** returns to the last zone and depth unless you came through a link with its own selection. Looking at results, replaying and planning leave your rewards and energy unchanged.
 
 Run `pnpm --filter @heroes/app test:web:hunt-trail` with Chrome installed to check this journey and a full three-round replay with the Hunt clocks running on the local game fixture.
 

@@ -196,6 +196,13 @@ function HuntWith({ serial, query, goal, picker }: {
   const planning = canPlan && planAfter === nonceOf(hero);
   const watching = follow(game.world, followed.get(serial), hero);
   const chooseDepth = (value: number) => { setDepth(value); setDungeon(""); setRefused(null); };
+  const planNext = () => {
+    if (watching && !query.has("element") && !query.has("depth")) {
+      setElement(watching.hunt.element);
+      chooseDepth(watching.hunt.depth);
+    }
+    setPlanAfter(nonceOf(hero));
+  };
   const chooseGoal = (kind: number) => {
     const next = new URLSearchParams(query);
     if (kind) next.set("forge", String(kind));
@@ -211,7 +218,7 @@ function HuntWith({ serial, query, goal, picker }: {
         </div>
         {problem && <Problem text={problem} />}
         <div className="hunt-body">
-          {!planning && <HuntSession hero={hero} entry={entry} goal={goal} onNext={canPlan ? () => setPlanAfter(nonceOf(hero)) : undefined} />}
+          {!planning && <HuntSession hero={hero} entry={entry} goal={goal} onNext={canPlan ? planNext : undefined} />}
           {!genome ? <section className="card"><p className="muted">This hero has not hatched yet.</p></section>
             : !canPlan ? !sent && !huntOf(game.world, hero) && <section className="card"><p className="status-line"><span className="dot wait" />{BUSY}</p></section>
             : (!watching || planning) && (
