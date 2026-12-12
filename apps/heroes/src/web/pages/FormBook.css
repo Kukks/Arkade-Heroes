@@ -1,6 +1,29 @@
 .book-head { align-items: center; justify-content: space-between; gap: .4rem; }
 .book-head h1 { margin: 0; }
 .book-head a { font-weight: 600; padding-block: .6rem; }
+.book-head .open-book-share { color:var(--gold); border-color:#997142; min-height:42px; }
+.book-gallery { display:inline-block; padding-block:.7rem; }
+body:has(.book-share[open]) { overflow:hidden; }
+dialog.book-share {
+  color:var(--text); background:#111e39; border:2px solid #887455; border-radius:8px; width:min(94vw,31rem);
+  padding:1rem; overscroll-behavior:contain; max-width:none; max-height:94dvh; text-align:center;
+}
+.book-share::backdrop { background:#04091be0; }
+.book-share header { display:flex; align-items:center; justify-content:space-between; margin-bottom:.8rem; }
+.book-share header h2 { margin:0; color:var(--gold); font:2rem/1 var(--font-display); }
+.book-share .book-cover { height:clamp(14.5rem,38dvh,22rem); margin-bottom:1.2rem; }
+.book-share .cover-name h2 { font-size:2.3rem; }
+.book-share p { margin:.4rem 0; color:var(--muted); line-height:1.4; }
+.book-share .btn-row { justify-content:center; }
+@media(max-width:370px) {
+  .book-head .open-book-share { padding-inline:.45rem; }
+  .open-book-share svg { display:none; }
+  dialog.book-share { padding:.65rem; }
+  .book-share .cover-name h2 { font-size:1.85rem; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .book-share[open] { animation:page-in .25s ease-out; }
+}
 .book-spread {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);

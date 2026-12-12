@@ -19,6 +19,7 @@
     "test:web:trials": "tsx test/web/trials.ts",
     "test:web:training": "tsx test/web/training.ts",
     "test:web:first-hatch": "tsx test/web/first-hatch.ts",
+    "test:web:showcase": "tsx test/web/showcase.ts",
     "test:web:audio": "tsx test/web/audio.ts",
     "test:web:duel-mastery": "tsx test/web/duel-mastery.ts",
     "test:web:race": "tsx test/web/race.ts",

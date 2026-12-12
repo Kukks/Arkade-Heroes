@@ -24,6 +24,7 @@ import { listing } from "../listing.ts";
 import { fightPath } from "../../src/web/fight-link.ts";
 import { type Game, type Snapshot, isEgg, nowSeconds } from "../../src/web/game.ts";
 import Guide from "../../src/web/guide/Guide.tsx";
+import Showcase from "../../src/web/pages/Showcase.tsx";
 import { Arena } from "../../src/web/pages/Arena.tsx";
 import { ArenaDeath } from "../../src/web/pages/ArenaDeath.tsx";
 import { Breed } from "../../src/web/pages/Breed.tsx";
@@ -278,6 +279,7 @@ function MockCanvas() {
     : path === "/trials" ? <Trials query={params} key={route} />
     : path === "/guide" ? <Guide query={params} />
     : path === "/gallery" ? <Gallery query={params} key={route} />
+    : path === "/showcase" ? <Showcase query={params} key={route} />
     : welcome ? <Welcome onEnter={() => { location.hash = "/play"; }} />
     : path === "/" ? <Roster showMoves={false} />
     : path === "/collection" ? <FormBook key={route} query={params} />

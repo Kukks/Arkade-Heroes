@@ -14,6 +14,7 @@ import { normalPhrase, pinnedWorld, storePhrase, storedPhrase, worldRefusal } fr
 import "./app.css";
 
 const Guide = lazy(() => import("./guide/Guide.tsx"));
+const Showcase = lazy(() => import("./pages/Showcase.tsx"));
 
 const NAV = [["/", "Roster", "roster"], ["/play", "Play", "play"], ["/trials", "Trials", "trials"], ["/wallet", "Wallet", "wallet"]] as const;
 const PLAYING = /^\/(play|summon|hunt|arena|breed|compare|family|graveyard|grave|fight|forge|market)(\/|$)/;
@@ -110,7 +111,7 @@ export function App() {
   const [phrase, setPhrase] = useState(storedPhrase);
   const [notice, setNotice] = useState<string | null>(null);
   const [game, setGame] = useState<Game | { error: string } | null>(null);
-  const standalone = path === "/trials" || path === "/gallery" || path === "/fight" || path === "/guide";
+  const standalone = path === "/trials" || path === "/gallery" || path === "/fight" || path === "/guide" || path === "/showcase";
   // A direct guest link needs no world. Once requested, keep the same session through every route.
   const [requested, setRequested] = useState(!standalone || Boolean(phrase));
   useEffect(() => { if (!standalone) setRequested(true); }, [standalone]);
@@ -181,6 +182,9 @@ export function App() {
     : <Welcome offline={failed ? <details className="page-disclosure" open={Boolean(import.meta.env.VITE_WORLD) || (boot_.phase === "failed" && boot_.what === "The operator does not run this world.")}><summary>Online world unavailable</summary>{failed}</details>
       : <p className="status-line"><span className="dot wait" />Opening the world…</p>} />;
   else if (path === "/gallery") page = <Gallery key={route} query={query} />;
+  else if (path === "/showcase") page = <Suspense fallback={<p role="status">Opening the book…</p>}>
+    <Showcase key={route} query={query} />
+  </Suspense>;
   else if (/^\/fight(\?|$)/.test(route)) page = <Fight key={route} route={route} />;
   else if (boot_.phase === "loading") page = <p className="status-line"><span className="dot wait" />Opening the world…</p>;
   else if (boot_.phase === "failed") page = failed;

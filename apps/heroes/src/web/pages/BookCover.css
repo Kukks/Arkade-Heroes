@@ -1,0 +1,40 @@
+.book-cover {
+  position:relative; isolation:isolate; display:grid; place-items:center; overflow:hidden;
+  height:clamp(22rem,49vh,33rem); border:2px solid #e6b753; border-radius:8px;
+  box-shadow:inset 0 0 0 4px #08153488,0 5px 0 #533c25,0 8px 0 #030b22;
+  background:linear-gradient(#0e123961,transparent 28% 52%,#090f26eb 88%),radial-gradient(ellipse,#ffe2a3a6,transparent 53%),url("../art/realm.webp") center 66%/cover;
+}
+.book-cover::after {
+  content:""; position:absolute; inset:.5rem; pointer-events:none; border:1px solid #ffdd8682;
+  background:linear-gradient(135deg,#ffd668 10px,transparent 11px),linear-gradient(225deg,#ffd668 10px,transparent 11px),
+    linear-gradient(45deg,#ffd668 10px,transparent 11px),linear-gradient(315deg,#ffd668 10px,transparent 11px);
+}
+.cover-hero { position:absolute; inset:6% 0 16%; display:grid; place-items:center; }
+.cover-hero .creature { position:absolute; height:100%; max-width:76%; object-fit:contain; filter:drop-shadow(0 10px 6px #050c21b0); }
+.cover-ribbon {
+  position:absolute; top:.5rem; z-index:1; display:flex; align-items:center; gap:.45rem; color:#351e0c;
+  background:linear-gradient(#fff0b0,#ffbf40); font:1.38rem/1 var(--font-display);
+  clip-path:polygon(0 0,100% 0,93% 50%,100% 100%,0 100%,7% 50%); padding:.3rem 1.6rem;
+}
+.book-cover button {
+  position:absolute; left:.95rem; top:44%; border:1px solid #ffdd86; border-radius:5px;
+  color:var(--gold); background:#10162fdb; width:44px; height:46px; cursor:pointer; padding:0;
+  font:2.6rem/.8 var(--font-display); box-shadow:0 3px #040a18;
+}
+.book-cover button + button { left:auto; right:.95rem; }
+.book-cover button:hover { color:white; background:#344260; }
+.book-cover button:active { transform:translateY(2px); }
+.cover-name { position:absolute; bottom:1.25rem; width:95%; text-align:center; text-shadow:0 3px #090f25; }
+.cover-name h2 { margin:0; font:clamp(2rem,4vw,3.35rem)/1 var(--font-display); }
+.cover-name span { font-size:.88rem; font-weight:700; color:#ffdf80; }
+@media (max-width:800px) {
+  .book-cover { height:clamp(15rem,34dvh,21rem); }
+  .cover-hero { inset:10% 0 18%; }
+  .cover-name h2 { font-size:2rem; }
+  .cover-name span { font-size:.78rem; }
+  .cover-ribbon { font-size:1.15rem; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .cover-hero { animation:title-land .3s ease-out; }
+  .cover-hero .creature { animation:champion-float 3s ease-in-out infinite; }
+}

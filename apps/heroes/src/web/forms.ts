@@ -1,6 +1,6 @@
 import { Locus, expressed, hidden } from "../engine/genome.ts";
 import type { Hero } from "../world/ledger.ts";
-import { isEgg } from "./game.ts";
+import { isEgg } from "./hero-genome.ts";
 import { FRAMES, frameForAllele } from "./render/foundry/appearance.ts";
 
 export function formIndex(query: URLSearchParams) {

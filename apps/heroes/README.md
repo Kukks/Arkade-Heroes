@@ -227,6 +227,12 @@ Select **Mantle** beside the relics to compare your champion’s base and gilded
 
 Run `pnpm --filter @heroes/app test:web:mantle` with Chrome installed to exercise the collection, unlock, replay and reload on phone and desktop layouts.
 
+### Sharing a Form book
+
+From **Roster**, open **Form book** and select **Share book**. Choose a hero for the cover and use **Preview link** to see the snapshot or **Share snapshot** to pass it on. The link carries the body types in your roster and the cover’s six visual choices. It leaves out hero numbers, duplicate counts, hidden genes, gear and wallet data. Anyone can edit a link, so a snapshot can’t prove ownership.
+
+Guests can open a shared book without a wallet, remix a look or wear it in Sky Trials for free. The cover uses the chosen hero’s appearance. The rest use gallery designs. With a loaded roster, **In both** shows your overlap and **Missing** shows what you lack. Choose **Find this form** to go straight to its entry in your own book.
+
 ### Body odds in the Form book
 
 Choose **Find a pair** on a missing form to compare up to three pairings with the highest chance of hatching it. On a form you already own, the finder looks for any missing body. Pick another pair to compare its likely discoveries, or tap a discovery to find the best pair for that body. Related parents increase mutations and reduce starting vitality.
@@ -348,6 +354,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:body-odds` | Form book goals, ranked pair previews, kinship, low purses, missing bodies and rare outcomes with fixture heroes. | Google Chrome |
+| `test:web:showcase` | Share a local snapshot, browse as a guest, try the cover costume and compare with another roster. | Google Chrome |
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
 | `test:web:forge-goal` | Recipe tracking, trophy projections, depth changes and switching heroes on the local fixture. | Google Chrome |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ELEMENTS, GENOME_BYTES, elementOf } from "../../engine/genome.ts";
 import type { Hero } from "../../world/ledger.ts";
 import { formIndex, hiddenParents, rosterForms } from "../forms.ts";
@@ -6,8 +6,11 @@ import { nextAction } from "../modules.ts";
 import { Creature } from "../render/Creature.tsx";
 import { FRAMES, availablePieceCount, lookForGenome, pieceTier } from "../render/foundry/appearance.ts";
 import { useGame, useNow, useSnapshot } from "../state.ts";
+import { showcaseHref } from "../showcase.ts";
 import { Icon, Sparks, chime } from "../ui/GameHud.tsx";
 import { serialLabel, tierName } from "../ui/HeroCard.tsx";
+import { ShareButton } from "../ui/ShareButton.tsx";
+import { BookCover } from "./BookCover.tsx";
 import { STARTERS, frameStyle, lookHref } from "./Gallery.tsx";
 import { PairFinder } from "./PairFinder.tsx";
 import "./FormBook.css";
@@ -19,6 +22,32 @@ const chapters = [
   { title: "Uncommon +", start: common, end: FRAMES.length },
 ];
 const folio = (frame: number) => String(frame + 1).padStart(2, "0");
+
+function ShareBook({ forms, owned, selected, close }: {
+  forms: Map<number, Hero[]>; owned: number[]; selected: Hero | undefined; close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const [picked, pick] = useState<number>();
+  const initial = selected && lookForGenome(selected.sheet.genome as Uint8Array);
+  const frame = picked !== undefined && forms.has(picked) ? picked : initial?.frame ?? owned[0]!;
+  const look = initial?.frame === frame ? initial : lookForGenome(forms.get(frame)![0]!.sheet.genome as Uint8Array);
+  const href = showcaseHref(owned, look);
+  return <dialog ref={dialog} className="book-share" aria-labelledby="share-book-title" onClose={close}>
+    <header>
+      <h2 id="share-book-title">Share form book</h2>
+      <button className="btn sm" type="button" onClick={() => dialog.current?.close()}>Close</button>
+    </header>
+    <BookCover frames={owned} look={look} featured choose={i => { chime("pick"); pick(i); }} />
+    <strong>{owned.length}/{FRAMES.length} forms · {owned.length > 1 ? "Choose a cover" : "Your cover"}</strong>
+    <p>The link shows your collected body types and this look. Wallet details, hero numbers and hidden genes stay private.</p>
+    <div className="btn-row">
+      <ShareButton href={href} title="My form book · Arkade Heroes" label="Share snapshot" className="btn primary"
+        text={`${FRAMES[frame]!.name} is on my cover. Which forms do we have in common?`} />
+      <a className="btn ghost" href={href}>Preview link</a>
+    </div>
+  </dialog>;
+}
 
 export function FormBook({ query }: { query: URLSearchParams }) {
   const snap = useSnapshot(useGame());
@@ -36,6 +65,7 @@ function Album({ heroes, heroId, target }: { heroes: readonly Hero[]; heroId: st
     owned.find(i => forms.get(i)!.some(h => String(h.serial) === heroId)) ?? target ?? forms.keys().next().value ?? 0);
   const [serial, setSerial] = useState(heroId);
   const [finding, setFinding] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const chapter = chapters[frame < common ? 0 : 1]!;
   const matches = forms.get(frame) ?? [];
   const hero = matches.find(h => String(h.serial) === serial) ?? matches[0];
@@ -55,7 +85,9 @@ function Album({ heroes, heroId, target }: { heroes: readonly Hero[]; heroId: st
     <header className="page-head book-head">
       <a href="#/">‹ Roster</a>
       <h1>Form book</h1>
-      <a href="#/gallery">Hero gallery ›</a>
+      {owned.length ? <button className="btn sm open-book-share" type="button" aria-haspopup="dialog"
+        onClick={() => { chime("pick"); setSharing(true); }}><Icon name="book" />Share book</button>
+        : <a href="#/gallery">Hero gallery ›</a>}
     </header>
     <div className="book-spread">
       <section className="book-entry" aria-label="Selected form">
@@ -131,8 +163,10 @@ function Album({ heroes, heroId, target }: { heroes: readonly Hero[]; heroId: st
         </div>
         <p>Each body in your roster fills one spot. Tap a shadow to see the full form.
           {Array.from(parents.keys()).some(i => !forms.has(i)) && <> <strong>◆</strong> A ready parent carries this hidden gene.</>}</p>
+        {owned.length > 0 && <a className="book-gallery" href="#/gallery">Hero gallery ›</a>}
       </section>
     </div>
     {finding && <PairFinder heroes={heroes} owned={new Set(owned)} frame={frame} now={now} dismiss={() => setFinding(false)} />}
+    {sharing && owned.length > 0 && <ShareBook forms={forms} owned={owned} selected={hero} close={() => setSharing(false)} />}
   </div>;
 }
