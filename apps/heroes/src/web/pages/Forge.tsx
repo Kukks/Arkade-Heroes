@@ -12,7 +12,7 @@ import type { Signer } from "../../world/tx.ts";
 import { finishForges, keepForge, startedForges } from "../forges.ts";
 import { isEgg, nowSeconds } from "../game.ts";
 import { count, useAct } from "../panels/hero.ts";
-import { lootOf } from "../panels/hunt.ts";
+import { trophyPlan } from "./forge-goal.ts";
 import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
 import { useGame, useSnapshot } from "../state.ts";
@@ -108,8 +108,7 @@ function Catalog({ gear, query }: { gear: GearSection; query: URLSearchParams })
   const selected = rows.find((r) => r.kind === picked) ?? firstGoal ?? rows[0]!;
   const carried = hero && held(hero.coin, kindId(gear, selected.kind)) > 0n;
   const why = selected.choice && blocked(selected.choice);
-  const short = trophyHeld !== undefined && trophyHeld < selected.price ? selected.price - trophyHeld : 0n;
-  const wins = (short + lootOf(1) - 1n) / lootOf(1);
+  const { missing: short, wins } = trophyPlan(selected.price, trophyHeld ?? selected.price, 1);
   const cycle = (index: number) => setSubject(String(party[(index + party.length) % party.length]!.serial));
   const choose = (kind: number) => { setPicked(kind); setCraft(null); };
 
@@ -225,7 +224,7 @@ function Catalog({ gear, query }: { gear: GearSection; query: URLSearchParams })
           {why && <p className="forge-missing">{why}</p>}
           <div className="forge-actions">
             {short > 0n && !collected(selected) && (hero
-              ? <a className="btn primary" href={idle ? `#/hunt?hero=${hero.serial}&depth=1` : "#/hunt"}>Hunt trophies</a>
+              ? <a className="btn primary" href={idle ? `#/hunt?hero=${hero.serial}&depth=1&forge=${selected.kind}` : `#/hunt?forge=${selected.kind}`}>Hunt trophies</a>
               : snap.loaded && (snap.heroes.length
                 ? <a className="btn primary" href="#/">Watch your egg</a>
                 : <a className="btn primary" href="#/summon">Summon a hero</a>))}

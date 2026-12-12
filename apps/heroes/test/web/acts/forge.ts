@@ -58,7 +58,7 @@ const act: Act = async (kit) => {
   await page.getByRole("region", { name: "Mirror trial" }).waitFor();
   assert.equal(await page.locator(".forge-trial meter").count(), gear.kinds.length + 1);
   await page.getByRole("button", { name: "Close trial" }).click();
-  assert.equal(await page.getByRole("link", { name: "Hunt trophies" }).getAttribute("href"), `#/hunt?hero=${serial}&depth=1`);
+  assert.equal(await page.getByRole("link", { name: "Hunt trophies" }).getAttribute("href"), `#/hunt?hero=${serial}&depth=1&forge=${gear.kinds.length}`);
   await kit.shot(page, "catalog-empty");
 
   let won = 0n, hunts = 0;

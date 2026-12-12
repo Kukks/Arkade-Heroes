@@ -23,6 +23,8 @@ import { WildsControls, WildsSite, ZONE_LIGHT } from "../ui/WildsControls.tsx";
 import { useWorldContent } from "../world-content.ts";
 import { genomeOf } from "./Summon.tsx";
 import { HuntTrail, HuntXp } from "./HuntTrail.tsx";
+import { forgeGoal, type ForgeGoal } from "./forge-goal.ts";
+import { HuntGoal } from "./HuntGoal.tsx";
 import "./Hunt.css";
 
 const selection = (value: string | null, max: number) =>
@@ -33,13 +35,18 @@ const HUNT_XP = HUNT_ENERGY * XP_PER_ENERGY;
 export function Hunt({ route }: { route: string }) {
   const query = new URLSearchParams(route.split("?")[1]);
   const serial = query.get("hero");
+  const goal = forgeGoal(useGame().world.manifest.gear, query);
+  query.delete("forge");
+  const picker = goal ? `/hunt?forge=${goal.kind}` : "/hunt";
   return (
     <>
       <header className="page-head hunt-heading">
         <h1>Hunt</h1>
-        {serial && <a className="hunt-change" href="#/hunt">Change hero</a>}
+        {serial && <a className="hunt-change" href={`#${picker}`}>Change hero</a>}
       </header>
-      {serial && /^\d+$/.test(serial) ? <HuntWith key={route} serial={BigInt(serial)} query={query} /> : <Pick />}
+      {serial && /^\d+$/.test(serial)
+        ? <HuntWith key={query.toString()} serial={BigInt(serial)} query={query} goal={goal} picker={picker} />
+        : <Pick goal={goal} />}
     </>
   );
 }
@@ -48,7 +55,7 @@ const NotLoaded = ({ error }: { error: string | null }) => (error
   ? <p className="status-line" role="alert"><span className="dot bad" />{error}. Trying again.</p>
   : <p className="status-line"><span className="dot wait" />Reading the ledger…</p>);
 
-function Pick() {
+function Pick({ goal }: { goal: ForgeGoal | undefined }) {
   const game = useGame();
   const snap = useSnapshot(game);
   const now = useNow();
@@ -58,7 +65,7 @@ function Pick() {
     <>
       <div className="hunt-trailhead">
         <h2>Into the Wilds</h2>
-        <p>Win TROPHY for the forge. Each hunt costs {String(HUNT_ENERGY)} energy and earns {String(HUNT_XP)} XP.</p>
+        <p>Win TROPHY for {goal?.name ?? "the forge"}. Each hunt costs {String(HUNT_ENERGY)} energy and earns {String(HUNT_XP)} XP.</p>
       </div>
       {hatched.length === 0 ? (
         <section className="hunt-empty">
@@ -77,7 +84,7 @@ function Pick() {
             const genome = genomeOf(h)!;
             const zone = elementOf(genome);
             return (
-              <button type="button" key={h.serial.toString()} onClick={() => go(`/hunt?hero=${h.serial}`)} style={{ "--wild-zone": ZONE_LIGHT[zone] } as CSSProperties}>
+              <button type="button" key={h.serial.toString()} onClick={() => go(`/hunt?hero=${h.serial}${goal ? `&depth=1&forge=${goal.kind}` : ""}`)} style={{ "--wild-zone": ZONE_LIGHT[zone] } as CSSProperties}>
                 <Creature genome={genome} transparent />
                 <span><b>{ELEMENTS[zone]} {serialLabel(h.serial)}</b>Level {levelOf(h.state.xp as bigint)}</span>
                 <span><b>{String(energyAt(h.state, now))} energy</b>{nextAction(game.world, h, now)?.text}</span>
@@ -100,7 +107,9 @@ interface Terms {
   readonly expected: Uint8Array;
 }
 
-function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams }) {
+function HuntWith({ serial, query, goal, picker }: {
+  serial: bigint; query: URLSearchParams; goal: ForgeGoal | undefined; picker: string;
+}) {
   const game = useGame();
   const snap = useSnapshot(game);
   const now = useNow();
@@ -123,7 +132,7 @@ function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams })
     return snap.loaded ? (
       <section className="card narrow">
         <p className="muted">Hero {serialLabel(serial)} is not in your roster.</p>
-        <div className="btn-row"><button type="button" className="btn" onClick={() => go("/hunt")}>Pick a hero</button></div>
+        <div className="btn-row"><button type="button" className="btn" onClick={() => go(picker)}>Pick a hero</button></div>
       </section>
     ) : <NotLoaded error={snap.refreshError} />;
   }
@@ -187,6 +196,11 @@ function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams })
   const planning = canPlan && planAfter === nonceOf(hero);
   const watching = follow(game.world, followed.get(serial), hero);
   const chooseDepth = (value: number) => { setDepth(value); setDungeon(""); setRefused(null); };
+  const chooseGoal = (kind: number) => {
+    const next = new URLSearchParams(query);
+    if (kind) next.set("forge", String(kind));
+    go(`/hunt?${next}`);
+  };
   return (
     <>
       <div className="hunt-camp">
@@ -197,7 +211,7 @@ function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams })
         </div>
         {problem && <Problem text={problem} />}
         <div className="hunt-body">
-          {!planning && <HuntSession hero={hero} entry={entry} onNext={canPlan ? () => setPlanAfter(nonceOf(hero)) : undefined} />}
+          {!planning && <HuntSession hero={hero} entry={entry} goal={goal} onNext={canPlan ? () => setPlanAfter(nonceOf(hero)) : undefined} />}
           {!genome ? <section className="card"><p className="muted">This hero has not hatched yet.</p></section>
             : !canPlan ? !sent && !huntOf(game.world, hero) && <section className="card"><p className="status-line"><span className="dot wait" />{BUSY}</p></section>
             : (!watching || planning) && (
@@ -212,6 +226,8 @@ function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams })
                     <div><span>Victory loot</span><b key={depth} data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
                     <div><span>Entry</span><b>{HUNT_ENERGY.toString()} energy for +{HUNT_XP.toString()} XP</b></div>
                     <HuntXp genome={genome} xp={hero.state.xp as bigint} gain={HUNT_XP} />
+                    {game.world.manifest.gear && <HuntGoal gear={game.world.manifest.gear} serial={serial} goal={goal}
+                      depth={depth} disabled={checking} chooseDepth={chooseDepth} choose={chooseGoal} />}
                   </div>
                 </div>
                 <form onSubmit={(e) => void check(e)}>

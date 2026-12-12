@@ -8,10 +8,12 @@ import { HUNT_ENERGY, huntSeed } from "../../world/wilds.ts";
 import { fightPath, type FightLink } from "../fight-link.ts";
 import { dueAt } from "../game.ts";
 import { BattlePlayer } from "../pages/Fight.tsx";
+import { forgeHref, type ForgeGoal } from "../pages/forge-goal.ts";
 import { plain } from "../plain.ts";
 import { Creature } from "../render/Creature.tsx";
 import { sats, useGame, useNow } from "../state.ts";
 import { ShareButton } from "../ui/ShareButton.tsx";
+import { GearGlyph } from "../ui/GearGlyph.tsx";
 import { fightOf, follow, followed, nonceOf, proofOf, readHuntEnding, type Check, type Entry, type Hunt, type Outcome, type Tracked } from "./hunt.ts";
 import "../pages/Hunt.css";
 
@@ -40,7 +42,12 @@ function useBeacon(round: number, now: number, wanted: boolean) {
   return got?.round === round ? got : undefined;
 }
 
-export function HuntSession({ hero, entry, onNext }: { hero: Hero; entry?: Entry | undefined; onNext?: (() => void) | undefined }) {
+interface HuntActions {
+  goal?: ForgeGoal | undefined;
+  onNext?: (() => void) | undefined;
+}
+
+export function HuntSession({ hero, entry, onNext, goal }: HuntActions & { hero: Hero; entry?: Entry | undefined }) {
   const { world } = useGame();
   const next = follow(world, followed.get(hero.serial), hero);
   const reading = next?.kind === "reading" ? next.hunt : undefined;
@@ -62,7 +69,7 @@ export function HuntSession({ hero, entry, onNext }: { hero: Hero; entry?: Entry
     });
     return () => { live = false; clearTimeout(retry); };
   }, [world, reading, attempt]);
-  if (hunt) return <HuntCard key={`${hero.serial}:${nonceOf(hunt.hunt.hunter)}`} hunt={hunt} onNext={onNext} />;
+  if (hunt) return <HuntCard key={`${hero.serial}:${nonceOf(hunt.hunt.hunter)}`} hunt={hunt} onNext={onNext} goal={goal} />;
   if (!entry) return null;
   return (
     <section className="card hunt-session" aria-labelledby="hunt-entry-title">
@@ -74,7 +81,7 @@ export function HuntSession({ hero, entry, onNext }: { hero: Hero; entry?: Entry
   );
 }
 
-function HuntCard({ hunt, onNext }: { hunt: Hunt; onNext?: (() => void) | undefined }) {
+function HuntCard({ hunt, onNext, goal }: HuntActions & { hunt: Hunt }) {
   // A fight first seen already settled shows whole; one seen waiting plays out.
   const [play] = useState(() => hunt.kind !== "settled");
   const now = useNow();
@@ -96,7 +103,7 @@ function HuntCard({ hunt, onNext }: { hunt: Hunt; onNext?: (() => void) | undefi
       ) : link ? (
         <BattlePlayer link={link} autoPlay={play} hunt>
           {hunt.kind === "settled"
-            ? <Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} />
+            ? <Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} goal={goal} />
             : reading || <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
         </BattlePlayer>
       ) : reading || <Waiting t={t} now={now} error={beacon?.error} />}
@@ -127,7 +134,9 @@ function Waiting({ t, now, error }: { t: Tracked; now: number; error: string | u
   );
 }
 
-function Settled({ t, outcome, sig, link }: { t: Tracked; outcome: Outcome; sig: Uint8Array | undefined; link: FightLink }) {
+function Settled({ t, outcome, sig, link, goal }: {
+  t: Tracked; outcome: Outcome; sig: Uint8Array | undefined; link: FightLink; goal: ForgeGoal | undefined;
+}) {
   const { world } = useGame();
   return (
     <>
@@ -141,7 +150,9 @@ function Settled({ t, outcome, sig, link }: { t: Tracked; outcome: Outcome; sig:
         {" "}You earned {HUNT_XP.toString()} XP on entry.
       </p>
       <div className="btn-row">
-        {outcome.won && world.manifest.gear && <a className="btn" href="#/forge">Visit the forge</a>}
+        {goal ? <a className="btn result-recipe" href={forgeHref(goal, t.hunter.serial)}>
+          <GearGlyph kind={goal.kind} />View {goal.name}
+        </a> : outcome.won && world.manifest.gear && <a className="btn" href="#/forge">Visit the forge</a>}
         <a className="btn" href={`#${fightPath(link)}`}>Replay the fight</a>
         <ShareButton href={`#${fightPath(link)}`} title={`My ${ELEMENTS[t.element]} hunt · Depth ${t.depth}`} label="Share replay" />
       </div>

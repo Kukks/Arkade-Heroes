@@ -68,7 +68,7 @@
 .hunt-forecast b { font: 700 .87rem var(--font-hud); color: var(--text); }
 .hunt-forecast > div + div span:last-child { color: var(--accent); }
 @media (max-width: 785px) {
-  .page-head.hunt-heading { margin-bottom: .3rem; }
+  .page-head.hunt-heading { margin-block: -.75rem .3rem; }
   .hunt-heading h1 { margin: 0; }
   .hunt-camp .hunt-hero { padding-bottom: .5rem; }
   .hunt-planner .scouting-field { min-height: 7rem; }
@@ -76,7 +76,8 @@
   .hunt-planner .hunt-stakes { gap: .22rem; padding: .55rem .85rem; line-height: 1.25; }
   .hunt-planner .hunt-odds { height: .6rem; }
   .hunt-planner form { padding: .65rem .82rem .8rem; }
-  .hunt-planner .wilds-controls { gap: .45rem; }
+  .hunt-planner .wilds-controls { gap: .35rem; }
+  .hunt-planner .wilds-matchup { line-height: 1.26; }
   .hunt-planner .wilds-zones legend { position: absolute; clip-path: inset(50%); height: 1px; overflow: hidden; }
   .hunt-planner .wilds-zone-grid span { min-height: 44px; padding-block: .1rem; line-height: 1.2; }
   .hunt-planner .wilds-depth input { height: 2.2rem; }

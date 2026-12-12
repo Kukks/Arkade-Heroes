@@ -172,7 +172,10 @@ const fixture = {
   }),
   player: {
     key, program: key,
-    wallet: { getSpendableVtxos: async () => [walletCoin], getWalletScripts: async () => [walletScript] },
+    wallet: {
+      getSpendableVtxos: async () => new URLSearchParams(location.search).has("emptyTrophies") ? [{ ...walletCoin, assets: [] }] : [walletCoin],
+      getWalletScripts: async () => [walletScript],
+    },
   },
   closed: new Set<bigint>(), closedForge: new Set<string>(),
   get snapshot() { return snapshot; },

@@ -20,6 +20,7 @@
     "test:web:spar": "tsx test/web/spar.ts",
     "test:web:mantle": "tsx test/web/mantle.ts",
     "test:web:hunt-trail": "tsx test/web/hunt-trail.ts",
+    "test:web:forge-goal": "tsx test/web/forge-goal.ts",
     "test:web:guide": "tsx test/web/guide.ts",
     "test:web:replay": "tsx test/web/replay.ts",
     "test:web:act": "tsx test/web/acts/run.ts",

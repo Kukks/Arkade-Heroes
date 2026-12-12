@@ -1,0 +1,82 @@
+.goal-edit, .goal-next button, .goal-retry {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.8rem; gap: .55rem;
+  padding: .2rem .4rem; border: 0; border-radius: 4px; background: transparent;
+  color: var(--accent); cursor: pointer; font: bold .85rem/1.2 var(--font-body);
+}
+.hunt-stakes > .goal-edit {
+  color: var(--gold); border-block: 1px solid #ffc65740;
+  background: linear-gradient(100deg, transparent, #ffb82b14, transparent);
+}
+.goal-edit > span { display: flex; padding-right: .25rem; }
+.goal-edit .gear-glyph { width: 1.65rem; margin-right: -.25rem; }
+.goal-edit:enabled:hover, .goal-next button:enabled:hover, .goal-retry:hover { background-color: #93ebff10; text-decoration: underline; }
+.hunt-goal {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .3rem .6rem;
+  border-top: 1px solid #efa84361; padding-top: .55rem; font-size: .82rem; color: #d6e0f2;
+  background: radial-gradient(ellipse at 10% 12%, #f9a53b1c, transparent 66%);
+}
+.hunt-goal > a {
+  display: flex; gap: .42rem; align-items: center; min-height: 2.7rem;
+  font-weight: 700; font-size: .98rem; color: var(--gold); overflow-wrap: anywhere;
+}
+.hunt-goal .gear-glyph { width: 2.25rem; filter: drop-shadow(0 1px 5px #ff9a3944); }
+.hunt-goal > span { text-align: right; overflow-wrap: anywhere; max-width: 10rem; }
+.hunt-goal > .goal-edit { grid-area: 1 / 3; }
+.goal-track, .goal-next, .goal-retry { grid-column: 1 / -1; }
+.goal-track { position: relative; height: .45rem; background: #070e24; overflow: hidden; }
+.goal-track i { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(120deg, #6bedce 0 4px, #3ebab5 4px 8px); }
+.goal-track i + i { background: var(--gold); box-shadow: inset 0 2px #fff3af; }
+.goal-next { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; justify-content: space-between; }
+.goal-next button { flex-basis: 100%; background: #47ebca0d; }
+.result-recipe .gear-glyph { width: 1.55rem; }
+body:has(.goal-book[open]) { overflow: hidden; }
+dialog.goal-book {
+  width: min(94vw, 29rem); max-width: none; max-height: 94dvh; padding: 0 0 .8rem; overscroll-behavior: contain;
+  background: #0e1831; border: 2px solid #f1bd53; border-radius: 6px; color: var(--text);
+  text-align: center; box-shadow: 0 0 0 4px #071124, 0 1rem 5rem #0009;
+}
+.goal-book::backdrop { background: #03091cce; }
+.goal-book header {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: .45rem;
+  position: relative; isolation: isolate; overflow: hidden; text-align: left;
+  min-height: 6.4rem; padding: .9rem;
+  background: linear-gradient(90deg, #0b1130f5, #101329b1 50%, #18102e39), url("../art/forge.webp") center 48% / cover;
+}
+.goal-book h2 { font: clamp(1.7rem, 7vw, 2.2rem)/1 var(--font-display); color: var(--gold); margin: 0 0 .35rem; }
+.goal-book header span { font-size: .86rem; }
+.goal-book .btn { min-height: 2.8rem; }
+.goal-recipes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; padding: .85rem; }
+.goal-recipes button {
+  display: grid; align-content: start; gap: .2rem; justify-items: center; padding: .65rem .2rem;
+  color: #dce5fc; font: .85rem/1.25 var(--font-body); cursor: pointer;
+  background: radial-gradient(ellipse at 50% 0, #524260, #172543 68%); border: 1px solid #526189;
+  border-radius: var(--radius-sm); box-shadow: inset 0 -3px #030c2166; overflow-wrap: anywhere;
+}
+.goal-recipes button:is(:hover, [aria-pressed=true]) { border-color: var(--gold); background: radial-gradient(ellipse at 50% 0, #804649, #36243a 68%); }
+.goal-recipes .gear-glyph { width: clamp(2.6rem, 9svh, 4.5rem); filter: drop-shadow(0 2px 6px #ffca6c66); }
+.goal-recipes strong { color: var(--gold); font: bold .87rem var(--font-hud); margin-top: .25rem; }
+.goal-recipes small { font-size: .84rem; color: var(--ok); }
+.goal-book p { margin: 0 auto; padding: 0 1rem; font-size: .87rem; color: #cbd6f0; line-height: 1.4; }
+.goal-book > .btn { margin-top: .55rem; }
+@media (max-width: 785px) {
+  .hunt-goal { padding-top: 0; gap: .15rem .35rem; }
+  .hunt-goal > a { font-size: .9rem; }
+  .hunt-goal .gear-glyph { width: 1.94rem; }
+  .hunt-goal .goal-next strong, .goal-next, .hunt-goal > span { font-size: .78rem; }
+  .hunt-planner:has(.hunt-goal) .hunt-stakes { padding-block: .35rem; }
+  .hunt-planner:has(.hunt-goal) form { padding-top: .4rem; }
+}
+@media (max-width: 360px) {
+  .hunt-goal { grid-template-columns: minmax(0, 1fr) auto; gap: .18rem .45rem; }
+  .hunt-goal > a { grid-area: 1 / 1; }
+  .hunt-goal > span { grid-area: 2 / 1; text-align: left; }
+  .hunt-goal > .goal-edit { grid-area: 1 / 2 / 3; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .goal-track i { transition: width .28s ease-out; }
+  .goal-book[open] .gear-glyph, .hunt-goal .gear-glyph { animation: goal-pop .36s cubic-bezier(.15,.83,.5,1.3) backwards; }
+  .goal-recipes button:nth-child(2) .gear-glyph { animation-delay: .06s; }
+  .goal-recipes button:nth-child(3) .gear-glyph { animation-delay: .12s; }
+  .goal-recipes button:nth-child(4) .gear-glyph { animation-delay: .18s; }
+}
+@keyframes goal-pop { from { opacity: 0; transform: translateY(24%) rotate(-12deg) scale(.5); } }

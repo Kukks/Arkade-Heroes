@@ -221,6 +221,10 @@ Expand the XP bar to compare the hero’s current base stats with the next level
 
 Run `pnpm --filter @heroes/app test:web:hunt-trail` with Chrome installed to check this journey on the local game fixture.
 
+Select **Hunt trophies** on a Forge recipe or **Choose gear goal** in a hunt. The gold bar shows TROPHY in the wallet and the striped extension previews one win. Compare how many wins each recipe would take at this depth. When a deeper hunt could cover the shortfall in one win, try that depth to check the odds before deciding. Gear has no effect on a hunt.
+
+Switching hunters keeps the goal. Tap the item in the planner or on the result screen to return to the same recipe with the chosen hero. A covered price means the wallet holds enough TROPHY. The Forge still checks the coins and availability and asks for approval before any purchase. Run `pnpm --filter @heroes/app test:web:forge-goal` to check this path in Chrome using the local fixture.
+
 ### Mastery
 
 The hero record and comparison view calculate [Mastery](src/web/mastery.ts) from XP and the hero's past outings in this world. A title follows the hero when it changes hands. Titles leave combat stats, Forge prices, signed orders and the XP awarded on entry unchanged.
@@ -281,6 +285,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
+| `test:web:forge-goal` | Recipe tracking, trophy projections, depth changes and switching heroes on the local fixture. | Google Chrome |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |
 | `test:web:act` | Runs the named acts in `test/web/acts` or all acts with no names. | as `test:web`, `HEROES_E2E_LN_STACK` for `ln` and `wallet`, `HEROES_E2E_EXECUTOR` for `renewal` and `keep`, and `HEROES_E2E_EXECUTOR_ADMIN` to register the keep template |
 
