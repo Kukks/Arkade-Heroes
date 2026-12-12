@@ -91,6 +91,9 @@ try {
       await press("Review moves");
       await page.getByRole("slider", { name: "Fight move" }).press("Home");
       await press("Next move");
+      assert.equal(await page.getByRole("button", { name: "Share moment" }).count(), 0);
+      await press("Play moment");
+      await press("Stop moment");
       await press("Back to result");
       assert.equal(await page.locator(".trial-score strong").textContent(), "156 pts");
       await press("Replay");

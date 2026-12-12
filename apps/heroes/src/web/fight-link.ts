@@ -66,5 +66,14 @@ const side = (s: HeroSide | WildSide) => ("genome" in s ? `${hex.encode(s.genome
 export const fightPath = ({ seed, a, b, rounds }: FightLink): string =>
   `/fight?seed=${hex.encode(seed)}&a=${side(a)}&b=${side(b)}&rounds=${rounds}`;
 
+export function readMove(params: URLSearchParams, total: number) {
+  const values = params.getAll("move");
+  if (values.length !== 1 || !/^[1-9]\d*$/.test(values[0]!)) return null;
+  const move = Number(values[0]);
+  return move <= total ? move : null;
+}
+
+export const momentHref = (link: FightLink, move: number) => `#${fightPath(link)}&move=${move}`;
+
 export const practicePath = (genome: Uint8Array, xp: bigint, element: number, depth: number, seed: Uint8Array): string =>
   fightPath({ seed, a: { genome, level: levelOf(xp) }, b: { element, depth }, rounds: PRACTICE_ROUNDS });

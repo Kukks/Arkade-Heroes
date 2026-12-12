@@ -1,7 +1,28 @@
-import { useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FightReview, Moment } from "../fight-review.ts";
+import { PACE } from "../fight-replay.ts";
 import { chime, Icon } from "./GameHud.tsx";
+import { ShareButton } from "./ShareButton.tsx";
 import "./MoveReview.css";
+
+const SLOW = 1.65;
+
+// Keep the full replay at its result. Only the stage and the review chart wind back.
+export function useMomentPlayback(moment: Moment | undefined, knockout: boolean) {
+  const [phase, setPhase] = useState<"ready" | "impact" | "fall" | null>(null);
+  const kind = moment?.line?.kind;
+  useEffect(() => {
+    if (!phase || !kind) return;
+    const timer = setTimeout(() => {
+      if (phase === "ready") {
+        chime(kind === "crit" ? "crit" : kind === "dodge" ? "dodge" : "hit");
+        setPhase("impact");
+      } else setPhase(phase === "impact" && knockout ? "fall" : null);
+    }, phase === "ready" ? 550 : phase === "fall" ? 1000 : PACE[kind] * SLOW);
+    return () => clearTimeout(timer);
+  }, [phase, kind, knockout]);
+  return { phase, pace: SLOW, start: () => setPhase("ready"), stop: () => setPhase(null) };
+}
 
 function HealthTrace({ moves, at }: { moves: Moment[]; at: number }) {
   const x = (n: number) => 100 * n / (moves.length - 1);
@@ -17,14 +38,15 @@ function HealthTrace({ moves, at }: { moves: Moment[]; at: number }) {
   </span>;
 }
 
-export function MoveReview({ review, at, select }: {
+export function MoveReview({ review, at, select, href, clip }: {
   review: FightReview; at: number | null; select: (at: number | null) => void;
+  href: string | undefined; clip: ReturnType<typeof useMomentPlayback>;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const slider = useRef<HTMLInputElement>(null);
   const open = at !== null;
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!open) return;
     slider.current?.focus({ preventScroll: true });
     const shell = trigger.current?.closest(".replay-shell");
@@ -35,14 +57,22 @@ export function MoveReview({ review, at, select }: {
   const { moves, index, label } = review;
   const current = at ?? index, m = moves[current]!, total = moves.length - 1;
   const title = current === 0 ? "Start" : `Move ${current} of ${total}`;
-  const leader = m.edge > 0 ? "A" : "B";
-  const lead = m.edge === 0 ? (current === total ? "A wins the tie" : "Equal HP %")
-    : m.hp.includes(0) ? `${leader} wins by KO` : `${leader} leads on HP %`;
-  const digits = m.edge && m.share[0].toFixed(1) === m.share[1].toFixed(1) ? 2 : 1;
-  const values = m.share.map(n => `${n.toFixed(digits)}%`);
+  const cursor = clip.phase === "ready" ? current - 1 : current;
+  const snapshot = moves[cursor]!;
+  const leader = snapshot.edge > 0 ? "A" : "B";
+  const lead = clip.phase === "ready" ? `Before move ${current}`
+    : snapshot.edge === 0 ? (current === total ? "A wins the tie" : "Equal HP %")
+    : snapshot.hp.includes(0) ? `${leader} wins by KO` : `${leader} leads on HP %`;
+  const digits = snapshot.edge && snapshot.share[0].toFixed(1) === snapshot.share[1].toFixed(1) ? 2 : 1;
+  const values = snapshot.share.map(n => `${n.toFixed(digits)}%`);
   const close = () => {
     select(null);
     trigger.current?.focus({ preventScroll: true });
+  };
+  const play = () => {
+    const stage = trigger.current?.closest(".replay-shell")?.querySelector(".fight-stage");
+    if (stage && stage.getBoundingClientRect().top < 48) stage.scrollIntoView({ block: "start" });
+    clip.start();
   };
   return <div className="move-review" onKeyDown={event => {
     if (event.key === "Escape" && at !== null) {
@@ -74,7 +104,7 @@ export function MoveReview({ review, at, select }: {
           <button type="button" className="btn fight-control" aria-label="Previous move" data-glyph="‹"
             aria-disabled={at === 0} onClick={() => at > 0 && select(at - 1)} />
           <label>
-            <HealthTrace moves={moves} at={at} />
+            <HealthTrace moves={moves} at={cursor} />
             <input ref={slider} type="range" min={0} max={total} value={at} aria-label="Fight move"
               aria-valuetext={`${title}, A ${values[0]}, B ${values[1]} HP left, ${lead}`}
               onChange={event => select(event.currentTarget.valueAsNumber)} />
@@ -86,6 +116,14 @@ export function MoveReview({ review, at, select }: {
           <span className="sr-only">{title}. {lead}. </span>
           {m.line?.text ?? "Both fighters are ready."}
         </p>
+        {at > 0 && <div className="moment-actions">
+          <button type="button" className="btn primary sm" data-playing={!!clip.phase}
+            onClick={clip.phase ? clip.stop : play}>
+            <span aria-hidden="true" />{clip.phase ? "Stop moment" : "Play moment"}
+          </button>
+          {href && <ShareButton href={href} title={`Arkade Heroes · Round ${m.round} · Move ${at}`}
+            text={m.line!.text} label="Share moment" copied="Moment copied." />}
+        </div>}
       </div>}
     </div>
   </div>;

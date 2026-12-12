@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { hex } from "@scure/base";
 import { GEAR, K, block, equip, levelOf } from "../engine/fight.ts";
 import vectors from "../engine/fight-vectors.json" with { type: "json" };
-import { MAX_ROUNDS, fightPath, parseFightLink, practicePath, type FightLink } from "./fight-link.ts";
+import { MAX_ROUNDS, fightPath, momentHref, parseFightLink, practicePath, readMove, type FightLink } from "./fight-link.ts";
 import { PACE, outcome, replay, verdict, type Kind } from "./fight-replay.ts";
 import { fightReview, moveBadge } from "./fight-review.ts";
 
@@ -25,6 +25,27 @@ test("a fight link round-trips through its canonical text", () => {
     const text = fightPath(link);
     assert.deepEqual(parseFightLink(text), link);
     assert.equal(fightPath(parseFightLink(text) as FightLink), text);
+  }
+});
+
+test("a moment selects an existing event without changing the rolls, gear or result", () => {
+  for (const b of [`${OTHER}.76.2`, "wild.3.8"]) {
+    const text = query({ ...good, a: `${GENOME}.54.4`, b });
+    const link = parseFightLink(text) as FightLink;
+    const fight = replay(link);
+    const { moves } = fightReview(fight);
+    for (let i = 1; i < moves.length; i++) {
+      const href = momentHref(link, i);
+      assert.equal(href, `#${text}&move=${i}`);
+      assert.equal(readMove(new URLSearchParams(href.split("?")[1]), moves.length - 1), i);
+      assert.deepEqual(replay(parseFightLink(href) as FightLink), fight);
+    }
+  }
+});
+
+test("malformed, ambiguous and past-the-end moves leave the replay at its usual opening", () => {
+  for (const query of ["", "move", "move=0", "move=01", "move=1e1", "move=-1", "move=1.5", "move=4&move=4", "move=12", "move=99999999999999999999"]) {
+    assert.equal(readMove(new URLSearchParams(query), 11), null);
   }
 });
 

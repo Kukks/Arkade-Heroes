@@ -156,7 +156,12 @@
 .fight-stage[data-beat="crit"] .fight-scene { animation: fight-shake calc(.35 * var(--beat)) calc(.17 * var(--beat)) ease-out; }
 
 /* Paused on a move. Keep the two effects readable as long as the player wants. */
-.replay-shell:has(.move-inspector) { scroll-margin-top: 4.25rem; }
+.replay-shell:has(.move-inspector), .replay-shell:has(.move-inspector) .fight-stage { scroll-margin-top: 4.25rem; }
+.replay-shell[data-after-ko=true] .ko :is(.fight-sprite, .ko-mark) { animation: none; }
+.replay-shell[data-moment] .stage-round { background: #52213a; color: #ffeda5; }
+.replay-shell[data-moment] .stage-round::before { content: "▶ REPLAY  "; white-space: pre; color: white; }
+.replay-shell[data-moment=ready] .fight-scene { filter: saturate(.55); }
+.replay-shell[data-moment=impact] .fight-scene { transition: filter .35s ease-out; }
 .fight-stage[data-inspecting=true] * { animation: none !important; }
 .fight-stage[data-inspecting=true] .hp-bar::before, .fight-stage[data-inspecting=true] .hp-bar > span { transition: none; }
 .fight-stage[data-inspecting=true] :is(.dmg, .heal) { display: none; }
@@ -175,8 +180,8 @@
     .move-badges { inset-inline: 3%; }
 }
 @media (max-height: 640px) {
-    .fight-stage[data-inspecting=true] .ring { min-height: 9.5rem; }
-    .fight-stage[data-inspecting=true] .frame { max-width: 10rem; }
+    .replay-shell:has(.move-inspector) .ring { min-height: 9.5rem; }
+    .replay-shell:has(.move-inspector) .frame { max-width: 10rem; }
 }
 
 @keyframes fight-embers { 0%, 100% { opacity: 0; } 55% { opacity: .8; } to { transform: translate(1rem, -2.7rem); } }

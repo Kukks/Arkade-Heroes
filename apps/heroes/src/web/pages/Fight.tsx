@@ -3,10 +3,10 @@ import { hex } from "@scure/base";
 import { F, K, PATTERNS, block, critOf, dodgeOf, ringPct, type Art, type FighterState, type Side } from "../../engine/fight.ts";
 import { COMMON, ELEMENTS } from "../../engine/genome.ts";
 import type { Hero } from "../../world/ledger.ts";
-import { fightPath, parseFightLink, type FightLink, type HeroSide, type WildSide } from "../fight-link.ts";
+import { fightPath, momentHref, parseFightLink, readMove, type FightLink, type HeroSide, type WildSide } from "../fight-link.ts";
 import { PACE, outcome, replay, type Corner, type FightReplay, type Kind, type Line, type Round } from "../fight-replay.ts";
 import { fightReview, moveBadge } from "../fight-review.ts";
-import { MoveReview } from "../ui/MoveReview.tsx";
+import { MoveReview, useMomentPlayback } from "../ui/MoveReview.tsx";
 import { Creature } from "../render/Creature.tsx";
 import { GameContext } from "../state.ts";
 import { serialLabel, tierName } from "../ui/HeroCard.tsx";
@@ -41,11 +41,12 @@ export function Fight({ route }: { route: string }) {
       </section>
     );
   }
+  const params = new URLSearchParams(route.slice(route.indexOf("?") + 1));
   if (isDuel(link)) {
-    const remix = readRemix(link, new URLSearchParams(route.split("?")[1]));
+    const remix = readRemix(link, params);
     if (remix) return <FightRemix key={route} duel={link} rival={remix.rival} Player={BattlePlayer} />;
   }
-  return <Player key={route} link={link} replayPage={link} />;
+  return <Player key={route} link={link} params={params} />;
 }
 
 /** The serial of the viewer's hatched hero that fights as `side`; a link names its fighters by genome only. */
@@ -71,7 +72,7 @@ interface PlayerProps {
   resultPanel?: ReactNode;
   spectator?: boolean;
   playerSide?: Side;
-  hunt?: boolean;
+  hunt?: "pending" | "settled";
   children?: ReactNode;
 }
 
@@ -79,7 +80,8 @@ export function BattlePlayer(props: PlayerProps) {
   return <Player key={"seed" in props.link ? fightPath(props.link) : undefined} {...props} />;
 }
 
-function Player({ link, replayPage, autoPlay, onFinish, resultPanel, hunt, spectator, playerSide = 0, children }: PlayerProps & { replayPage?: FightLink }) {
+function Player({ link, params, autoPlay, onFinish, resultPanel, hunt, spectator, playerSide = 0, children }: PlayerProps & { params?: URLSearchParams }) {
+  const replayPage = params && "seed" in link ? link : undefined;
   const r = useMemo(() => "seed" in link ? replay(link) : link, [link]);
   const heroes = useHeroes();
   const ownerA = useMemo(() => replayPage && ownerOf(heroes, replayPage.a), [heroes, replayPage]);
@@ -92,15 +94,18 @@ function Player({ link, replayPage, autoPlay, onFinish, resultPanel, hunt, spect
   // Frames: 0 is the start, frame n shows lines 1..n, then the K.O. or the decision, then the end.
   const total = lines.length, closing = total + 1, end = total + 2;
   const [still] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [frame, setFrame] = useState(still || (hunt && !autoPlay) ? end : 0);
+  const [inspect, setInspect] = useState(() => params ? readMove(params, total) : null);
+  const [frame, setFrame] = useState(still || inspect !== null || (hunt && !autoPlay) ? end : 0);
   const [staged, setStaged] = useState(false);
   const [playing, setPlaying] = useState(Boolean(autoPlay && !still));
   const [speed, setSpeed] = useState(1);
   // Inspect finished fights independently of playback, rewards and the public replay log.
-  const [inspect, setInspect] = useState<number | null>(null);
   const review = useMemo(() => frame === end ? fightReview(r) : null, [frame, end, r]);
   const moment = inspect !== null ? review?.moves[inspect] : undefined;
   const before = inspect ? review?.moves[inspect - 1]?.hp : undefined;
+  const alreadyDown = before?.includes(0);
+  const clip = useMomentPlayback(moment, !alreadyDown && !!moment?.hp.includes(0));
+  const href = inspect && moment && "seed" in link && hunt !== "pending" ? momentHref(link, inspect) : undefined;
   const reported = useRef(false);
 
   useEffect(() => {
@@ -153,20 +158,25 @@ function Player({ link, replayPage, autoPlay, onFinish, resultPanel, hunt, spect
     <>
       {replayPage && <header className="page-head fight-heading">
         <div><h1>Fight replay</h1><p className="muted">{r.corners[1].wild ? "Wilds" : "Arena"} · up to {replayPage.rounds} rounds</p></div>
-        <ShareButton href={`#${fightPath(replayPage)}`} title="Arkade Heroes · Fight replay" copyOnly />
+        <ShareButton href={href ?? `#${fightPath(replayPage)}`} title="Arkade Heroes · Fight replay" copyOnly
+          copied={href ? "Moment copied." : "Link copied."} />
       </header>}
       <section className="replay-shell" aria-label="The fight" data-paused={frame < end && staged && !playing}
-        style={{ "--fight-pace": SPEEDS[speed]![1] } as CSSProperties}>
+        data-moment={clip.phase} data-after-ko={alreadyDown}
+        style={{ "--fight-pace": clip.phase ? clip.pace : SPEEDS[speed]![1] } as CSSProperties}>
         <FightStage r={r} frame={inspect ?? frame}
           round={moment ? (moment.round ? `Round ${moment.round} of ${r.rounds.length}` : "Before round 1") : round}
-          hp={moment?.hp ?? latest?.hp} state={moment ? null : now} beat={moment ? moment.line : beat}
-          owners={[ownerA, ownerB]} before={before} inspecting={!!moment}
-          closing={moment ? moment.hp.includes(0) : frame >= closing} decision={staged && !still && frame === closing && !r.over}
+          hp={clip.phase === "ready" ? before : moment?.hp ?? latest?.hp} state={moment ? null : now}
+          beat={clip.phase === "ready" ? undefined : moment ? moment.line : beat}
+          owners={[ownerA, ownerB]} before={clip.phase ? undefined : before} inspecting={!!moment && !clip.phase}
+          closing={moment ? alreadyDown || ((!clip.phase || clip.phase === "fall") && moment.hp.includes(0)) : frame >= closing}
+          decision={staged && !still && frame === closing && !r.over}
           outcome={frame === end && !moment ? (hunt ? { ...out, headline: `Hunt ${out.you}` } : out) : undefined} />
         <div className="fight-timeline" aria-hidden="true">
           {ends.map((last, i) => <i key={i} data-round={last <= (inspect ?? shown) ? "done" : i < (moment?.round ?? touched) ? "current" : "ahead"} />)}
         </div>
-        {review && <MoveReview review={review} at={inspect} select={setInspect} />}
+        {review && <MoveReview review={review} at={inspect} href={href} clip={clip}
+          select={at => { clip.stop(); setInspect(at); }} />}
         <div hidden={!!moment}>
           {frame === end && resultPanel}
           <div className="fight-transport">

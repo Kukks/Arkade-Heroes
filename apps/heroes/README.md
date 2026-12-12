@@ -231,6 +231,10 @@ Before a rematch or a Sky Trials fight, **Scout** compares move order, damage, c
 
 After any fight, **Review moves** opens at the knockout or the last change of lead when there was one. Tap or drag the HP chart, use the arrows or press Home and End to inspect individual moves. The chart compares remaining HP as a percentage of each fighter’s starting health. The badge shows HP actually lost, so a finishing blow can deal more damage than the badge shows.
 
+**Play moment** winds the health bars back and shows just that move in slow motion. Stop it, scrub to another move or press Escape to return to the result. With reduced motion enabled, the stage switches between the before and after states without the animated effects.
+
+Use **Share moment** in a public replay, practice fight, spar or settled hunt. The link opens paused at the selected move. It contains the usual replay data plus a move number. The recipient can watch the whole fight without a wallet. **Copy link** in the replay header follows the selection. Go **Back to result** to copy the whole fight. Sky Trials and Arena Remix use their own battle rules, so their moves play locally and their challenge links stay separate.
+
 ### Hunt planning
 
 Follow a hero’s mastery goal to open the corresponding element and depth. The path shows earned marks with stars. Gold diamonds show the marks a win would add at the chosen depth. Select a diamond, use the range control for any depth, or switch to **Presets**. The forecast separates training points on entry from the extra points for winning. If older fights are missing, **Check older fights** before relying on the score.
@@ -309,6 +313,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
 | `test:web:forge-goal` | Recipe tracking, trophy projections, depth changes and switching heroes on the local fixture. | Google Chrome |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |
+| `test:web:moment` | Move sharing, slow motion, stops, knockouts and malformed links in guest replays. | Google Chrome |
 | `test:web:act` | Runs the named acts in `test/web/acts` or all acts with no names. | as `test:web`, `HEROES_E2E_LN_STACK` for `ln` and `wallet`, `HEROES_E2E_EXECUTOR` for `renewal` and `keep`, and `HEROES_E2E_EXECUTOR_ADMIN` to register the keep template |
 
 The root `package.json` runs the workspace: `pnpm typecheck`, `pnpm test` and `pnpm build` cover every package; `pnpm test:vm` runs `go vet ./...` and `go test ./... -count=1` over every Go package in the repository; `pnpm gate` runs typecheck, test, build, `artifacts:check`, `fixture:check` and `test:vm` in that order, and is what CI runs.

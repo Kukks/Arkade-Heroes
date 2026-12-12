@@ -87,6 +87,13 @@ try {
     assert.ok("a" in link && "genome" in link.b);
     assert.deepEqual([link.a.level, link.b.level, link.a.item, link.b.item, link.rounds], [10, 10, 1, 4, PRACTICE_ROUNDS]);
     assert.deepEqual(await page.locator(".corner-item").allInnerTexts(), ["Blade", "Charm"]);
+    await press("Review moves");
+    const move = await page.getByRole("slider", { name: "Fight move" }).inputValue();
+    await press("Share moment");
+    await page.getByText("Moment copied.").waitFor();
+    const moment = new URL(await page.evaluate(() => navigator.clipboard.readText())).hash;
+    assert.equal(moment, shared + "&move=" + move);
+    await press("Back to result");
     await press("Back to stats");
     await pick(7, /No gear/);
     await pick(12, /No gear/);
@@ -95,7 +102,8 @@ try {
     await page.goto(fixture + even + "&gear=15");
     await page.reload();
     await check(113, 41, 71);
-    await page.goto(base + shared);
+    await page.goto(base + moment);
+    assert.equal(await page.getByRole("slider", { name: "Fight move" }).inputValue(), move);
     await page.locator(".corner-item").first().waitFor();
     assert.deepEqual(await page.locator(".corner-item").allInnerTexts(), ["Blade", "Charm"]);
     await fits();

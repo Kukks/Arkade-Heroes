@@ -49,6 +49,28 @@
   cursor: ew-resize; opacity: 0; touch-action: pan-y;
 }
 .move-story { margin: 0; text-align: center; font: 500 .94rem/1.5 var(--font-body); }
+.moment-actions {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: .6rem; margin-top: .8rem; text-align: center;
+}
+.moment-actions .btn.sm { display: inline-flex; gap: .5em; align-items: center; justify-content: center; min-height: 44px; }
+.moment-actions .primary span {
+  width: .9em; height: .9em; background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.moment-actions [data-playing=true] span { clip-path: none; }
+.moment-actions .share-copied { flex: 0 0 100%; }
+.moment-actions .share-manual { text-align: left; }
+.moment-actions .share-manual input { min-width: 0; width: 100%; }
+@container player (max-width: 380px) {
+  .moment-actions { gap: .45rem; }
+  .moment-actions .btn.sm { padding-inline: .35rem; font-size: .82rem; flex: 1 1 44%; max-width: 12rem; }
+  .moment-actions .btn.primary.sm { font-size: 1.18rem; gap: .35em; }
+}
+@container player (max-width: 310px) {
+  .moment-actions .btn.primary.sm { font-size: 1.1rem; }
+  .moment-actions .share-trigger.sm { font-size: .78rem; }
+}
 @container player (max-width: 460px) {
   .move-toggle { padding-inline: .65rem; font-size: .84rem; gap: .5rem; }
   .move-inspector { padding-inline: .6rem; }
@@ -62,4 +84,21 @@
 }
 @media (forced-colors: active) {
   .move-scrub input { opacity: 1; }
+}
+@media (max-height: 640px) {
+  .replay-shell:has(.move-inspector) { display: flex; flex-wrap: wrap; align-items: center; }
+  .replay-shell:has(.move-inspector) :is(.fight-stage, .move-review) { flex: 1 1 16rem; min-width: 0; }
+  .replay-shell:has(.move-inspector) .fight-timeline { flex: 0 0 100%; order: 1; }
+  .replay-shell:has(.move-inspector) .move-review { container: player / inline-size; }
+  .replay-shell:has(.move-inspector) .ring { min-height: 8.5rem; padding: 0 2% 2rem; }
+  .replay-shell:has(.move-inspector) .corners { gap: .55rem; }
+  .replay-shell:has(.move-inspector) .corner-tags { min-height: 1.15rem; }
+  .replay-shell:has(.move-inspector) .move-badges { inset: .2rem 1% auto; }
+  .replay-shell:has(.move-inspector) .move-badges span { font-size: 1rem; }
+  .move-inspector { padding: .3rem .6rem .5rem; }
+  .move-scrub { margin-block: .35rem; }
+  .move-scrub .health-trace { height: 2rem; }
+  .move-story { font-size: .79rem; }
+  .moment-actions { margin-top: .5rem; }
+  .moment-actions .btn.primary.sm span, .moment-actions .share-trigger.sm svg { display: none; }
 }

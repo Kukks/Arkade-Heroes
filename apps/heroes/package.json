@@ -27,6 +27,7 @@
     "test:web:guide": "tsx test/web/guide.ts",
     "test:web:scenes": "tsx test/web/scenes.ts",
     "test:web:replay": "tsx test/web/replay.ts",
+    "test:web:moment": "tsx test/web/moment.ts",
     "test:web:act": "tsx test/web/acts/run.ts",
     "genesis": "tsx tools/genesis.ts",
     "list-module": "tsx tools/list-module.ts",

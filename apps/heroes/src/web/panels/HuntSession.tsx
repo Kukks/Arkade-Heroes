@@ -101,7 +101,7 @@ function HuntCard({ hunt, onNext, goal }: HuntActions & { hunt: Hunt }) {
           {" "}You earned {HUNT_XP.toString()} XP on entry and returned without loot.
         </p>
       ) : link ? (
-        <BattlePlayer link={link} autoPlay={play} hunt>
+        <BattlePlayer link={link} autoPlay={play} hunt={hunt.kind === "settled" ? "settled" : "pending"}>
           {hunt.kind === "settled"
             ? <Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} goal={goal} />
             : reading || <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
