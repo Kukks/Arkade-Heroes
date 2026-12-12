@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { K } from "../engine/fight.ts";
 import { ELEMENTS } from "../engine/genome.ts";
 import type { Outing } from "../world/graves.ts";
-import { extendHistory, masteryHunt, masteryOf, rivalFloor } from "./mastery.ts";
+import { extendHistory, huntProgress, masteryHunt, masteryOf, rivalFloor } from "./mastery.ts";
 
 const fighter = { genome: new Uint8Array(32).fill(28), level: 20 };
 const fight = { seed: new Uint8Array(32), a: fighter, rounds: 20 };
@@ -42,6 +42,48 @@ test("only each element's deepest win earns its milestones", () => {
   assert.equal(result.wilds, 7);
   assert.equal(result.zones[0]?.next, 32);
   assert.equal(result.zones[1]?.next, undefined);
+});
+
+test("hunt entry earns training independently of a win, which can cross a rank threshold", () => {
+  const m = score(hunt(0, 32), hunt(1, 32), hunt(2, 8));
+  assert.deepEqual(huntProgress(m, 2, 18, 2), {
+    zoneGain: 1, trainingGain: 1, scoreOnEntry: 11, scoreOnWin: 12,
+    rankOnWin: "Scout", nextRank: { name: "Ranger", at: 30 },
+  });
+  assert.deepEqual(huntProgress(m, 2, 8, 2), {
+    zoneGain: 0, trainingGain: 1, scoreOnEntry: 11, scoreOnWin: 11,
+    rankOnWin: "Rookie", nextRank: { name: "Scout", at: 12 },
+  });
+});
+
+test("every depth preview matches the recorded result, including legacy milestones and partial histories", () => {
+  const outings = [hunt(0, 1), hunt(1, 8), hunt(1, 32, false)];
+  for (const gear of [true, false]) {
+    const m = masteryOf(27_225n, { outings, older: true }, gear);
+    for (const element of [0, 1, 2]) {
+      for (let depth = 0; depth <= 32; depth++) {
+        const win = masteryOf(27_325n, { outings: [...outings, hunt(element, depth)], older: true }, gear);
+        assert.deepEqual(huntProgress(m, element, depth, win.level), {
+          trainingGain: 0, zoneGain: win.wilds - m.wilds, scoreOnEntry: m.score,
+          scoreOnWin: win.score, rankOnWin: win.rank, nextRank: win.next,
+        });
+      }
+    }
+  }
+});
+
+test("the last zone completes Mythic and repeated hunts cannot exceed the cap", () => {
+  const outings = [...ELEMENTS.slice(1).map((_, i) => hunt(i + 1, 32)), ...[1, 2, 3, 4].map(i => duel(i, i))];
+  for (const gear of [true, false]) {
+    const m = masteryOf(max, { outings, older: false }, gear);
+    const finish = huntProgress(m, 0, 32, K.LEVEL_CAP);
+    assert.deepEqual(finish, {
+      trainingGain: 0, zoneGain: gear ? 4 : 5, scoreOnEntry: m.score,
+      scoreOnWin: 100, rankOnWin: "Mythic", nextRank: undefined,
+    });
+    const complete = masteryOf(max, { outings: [...outings, hunt(0, 32)], older: false }, gear);
+    assert.deepEqual(huntProgress(complete, 0, 32, K.LEVEL_CAP), { ...finish, zoneGain: 0, scoreOnEntry: 100 });
+  }
 });
 
 test("the next hunt targets an unearned milestone near the hero's level, preferring its elemental edge", () => {

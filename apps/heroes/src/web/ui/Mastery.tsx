@@ -91,7 +91,7 @@ export function MasteryView({ read, world, serial, hero, owned = false, compact 
   const hunt = (element: number, depth: number) => `#/hunt?hero=${serial}&element=${element}&depth=${depth}`;
   const arena = `#/arena?hero=${serial}`;
   const goal = target
-    ? <a href={hunt(target.element, target.depth)}><Rune element={target.element} /> Hunt {ELEMENTS[target.element]} at depth {target.depth} · +{target.gain} on win →</a>
+    ? <a href={hunt(target.element, target.depth)}><Rune element={target.element} /> Hunt {ELEMENTS[target.element]} at depth {target.depth} · {m.older && "up to "}+{target.gain} on win →</a>
     : m.rivals < 4 ? <a href={arena}>Beat a new rival →</a>
     : gear && m.equipment < 20 ? <a href={`#/hero/${serial}?panel=kit`}>Choose another item →</a>
     : m.nextLevel ? <a href={`#/hunt?hero=${serial}`}>Reach level {m.nextLevel} →</a> : null;

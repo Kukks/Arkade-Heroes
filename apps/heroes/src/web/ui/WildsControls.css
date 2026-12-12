@@ -54,7 +54,7 @@
 .wilds-matchup[data-edge="creature"] .wilds-matchup-creature dd { color: var(--ok); }
 .wilds-matchup[data-edge="creature"] .wilds-matchup-hero dd,
 .wilds-matchup[data-edge="hero"] .wilds-matchup-creature dd { color: var(--danger); }
-.wilds-depth legend { width: 100%; }
+.wilds-depth legend.hud { width: 100%; }
 .wilds-depth legend b { float: right; color: var(--wild-zone); font-size: .85rem; letter-spacing: 0; }
 .wilds-stops { display: flex; gap: .25rem; }
 .wilds-stops button {

@@ -22,6 +22,7 @@ import { SignSheet } from "../ui/SignSheet.tsx";
 import { WildsControls, WildsSite, ZONE_LIGHT } from "../ui/WildsControls.tsx";
 import { useWorldContent } from "../world-content.ts";
 import { genomeOf } from "./Summon.tsx";
+import { HuntTrail, HuntXp } from "./HuntTrail.tsx";
 import "./Hunt.css";
 
 const selection = (value: string | null, max: number) =>
@@ -34,7 +35,7 @@ export function Hunt({ route }: { route: string }) {
   const serial = query.get("hero");
   return (
     <>
-      <header className="page-head">
+      <header className="page-head hunt-heading">
         <h1>Hunt</h1>
         {serial && <a className="hunt-change" href="#/hunt">Change hero</a>}
       </header>
@@ -185,6 +186,7 @@ function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams })
   const canPlan = hero.state.mode === Mode.IDLE && !sent;
   const planning = canPlan && planAfter === nonceOf(hero);
   const watching = follow(game.world, followed.get(serial), hero);
+  const chooseDepth = (value: number) => { setDepth(value); setDungeon(""); setRefused(null); };
   return (
     <>
       <div className="hunt-camp">
@@ -209,7 +211,7 @@ function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams })
                     </div>
                     <div><span>Victory loot</span><b key={depth} data-testid="loot">{sats(CARRIER)} and {lootOf(depth).toString()} TROPHY</b></div>
                     <div><span>Entry</span><b>{HUNT_ENERGY.toString()} energy for +{HUNT_XP.toString()} XP</b></div>
-                    {level < huntLevel && <strong>Level up on entry · {level} → {huntLevel}</strong>}
+                    <HuntXp genome={genome} xp={hero.state.xp as bigint} gain={HUNT_XP} />
                   </div>
                 </div>
                 <form onSubmit={(e) => void check(e)}>
@@ -223,7 +225,10 @@ function HuntWith({ serial, query }: { serial: bigint; query: URLSearchParams })
                   </div>}
                   <WildsControls genome={genome} element={element} depth={depth} level={huntLevel} maxDepth={MAX_DEPTH} disabled={checking}
                     onElement={(value) => { setElement(value); setDungeon(""); setRefused(null); }}
-                    onDepth={(value) => { setDepth(value); setDungeon(""); setRefused(null); }} />
+                    onDepth={chooseDepth} renderStops={presets =>
+                      <HuntTrail hero={hero} element={element} depth={depth} level={huntLevel} choose={chooseDepth}>
+                        {presets}
+                      </HuntTrail>} />
                   {refused && <p className="status-line" role="alert"><span className="dot bad" />{refused}</p>}
                   {waiting && <p className="status-line" role="status">Resting until {clock(readyAt)}. Scout for free while you wait.</p>}
                   <div className="btn-row">

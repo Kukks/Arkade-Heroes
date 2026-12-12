@@ -209,6 +209,14 @@ Before a rematch or a Sky Trials fight, **Scout** compares move order, damage, c
 
 After any fight, **Review moves** opens at the knockout or the last change of lead when there was one. Tap or drag the HP chart, use the arrows or press Home and End to inspect individual moves. The chart compares remaining HP as a percentage of each fighter’s starting health. The badge shows HP actually lost, so a finishing blow can deal more damage than the badge shows.
 
+### Hunt planning
+
+Follow a hero’s mastery goal to open the corresponding element and depth. The path shows earned marks with stars. Gold diamonds show the marks a win would add at the chosen depth. Select a diamond, use the range control for any depth, or switch to **Presets**. The forecast separates training points on entry from the extra points for winning. If older fights are missing, **Check older fights** before relying on the score.
+
+Expand the XP bar to compare the hero’s current base stats with the next level that changes them. **Scout for free** uses the projected entry level without spending energy or granting rewards. Choosing a mark only updates the plan. Starting a hunt still requires approval.
+
+Run `pnpm --filter @heroes/app test:web:hunt-trail` with Chrome installed to check this journey on the local game fixture.
+
 ### Mastery
 
 The hero record and comparison view calculate [Mastery](src/web/mastery.ts) from XP and the hero's past outings in this world. A title follows the hero when it changes hands. Titles leave combat stats, Forge prices, signed orders and the XP awarded on entry unchanged.

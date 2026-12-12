@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { K, ringPct } from "../../engine/fight.ts";
 import { ELEMENTS, Locus, elementOf, expressed, tierOf } from "../../engine/genome.ts";
 import { Creature } from "../render/Creature.tsx";
@@ -49,11 +49,12 @@ type Props = {
   disabled?: boolean;
   onElement: (value: number) => void;
   onDepth: (value: number) => void;
+  renderStops?: (presets: ReactNode) => ReactNode;
 };
 
 const modifier = new Intl.NumberFormat("en", { style: "percent", signDisplay: "exceptZero" });
 
-export function WildsControls({ genome, element, depth, maxDepth, level, disabled, onElement, onDepth }: Props) {
+export function WildsControls({ genome, element, depth, maxDepth, level, disabled, onElement, onDepth, renderStops }: Props) {
   const group = useId();
   const hero = { elem: elementOf(genome), elemTier: tierOf(expressed(genome, Locus.ELEMENT)) };
   const creature = { elem: element, elemTier: 0 };
@@ -67,6 +68,9 @@ export function WildsControls({ genome, element, depth, maxDepth, level, disable
     ...(near + 5 < maxDepth ? [{ name: "Beyond", at: near + 5 }] : []),
     { name: "Abyss", at: maxDepth },
   ];
+  const stops = <div className="wilds-stops">
+    {steps.map(({ name, at }) => <button key={at} type="button" aria-pressed={depth === at} onClick={() => onDepth(at)}>{name}<b>{at}</b></button>)}
+  </div>;
 
   return (
     <div className="wilds-controls" style={{ "--wild-zone": ZONE_LIGHT[element] } as CSSProperties}>
@@ -92,13 +96,11 @@ export function WildsControls({ genome, element, depth, maxDepth, level, disable
         )}
       </div>
       <fieldset className="wilds-depth" disabled={disabled}>
-        <legend className="hud">Depth <b aria-hidden="true">{depth} / {maxDepth}</b></legend>
-        <div className="wilds-stops">
-          {steps.map(({ name, at }) => <button key={at} type="button" aria-pressed={depth === at} onClick={() => onDepth(at)}>{name}<b>{at}</b></button>)}
-        </div>
+        <legend className={renderStops ? "sr-only" : "hud"}>Depth {!renderStops && <b aria-hidden="true">{depth} / {maxDepth}</b>}</legend>
+        {renderStops ? renderStops(stops) : stops}
         <input type="range" min={0} max={maxDepth} value={depth} aria-label="Depth" aria-valuetext={`${depth} of ${maxDepth}`}
           aria-describedby={`${group}-depth`} onChange={(e) => onDepth(e.currentTarget.valueAsNumber)} />
-        <p className="wilds-depth-note muted" id={`${group}-depth`}>Go deeper to face stronger creatures.</p>
+        <p className={renderStops ? "sr-only" : "wilds-depth-note muted"} id={`${group}-depth`}>Go deeper to face stronger creatures.</p>
       </fieldset>
     </div>
   );

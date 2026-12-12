@@ -10,6 +10,13 @@ const RANKS = [
 ] as const;
 const power = (f: Fighter) => rating(equip(block(f.genome, f.level), f.item ?? 0));
 export const rivalFloor = (rating: number) => Math.ceil(rating * 9 / 10);
+const trainingFor = (level: number) => level ? 1 + Math.floor(19 * (level - 1) / (K.LEVEL_CAP - 1)) : 0;
+const zonePoints = (depths: number[], depth: number) => depths.filter(d => d <= depth).length;
+
+function rankFor(score: number) {
+  const tier = RANKS.findLastIndex(r => score >= r.at);
+  return { rank: RANKS[tier]!.name, tier, next: RANKS[tier + 1] };
+}
 
 // A trade can put one hero under several keys. Match one defeated hero to each distinct wallet.
 function rivalCount(wins: Map<string, Set<bigint>>) {
@@ -33,11 +40,13 @@ function rivalCount(wins: Map<string, Set<bigint>>) {
   return assigned.size;
 }
 
+export const huntDepths = (gear: boolean) => gear ? [1, 8, 18, MAX_DEPTH] : [1, 4, 8, 18, MAX_DEPTH];
+
 export function masteryOf(xp: bigint, history: History, gear: boolean) {
   const level = levelOf(xp);
-  const training = level ? 1 + Math.floor(19 * (level - 1) / (K.LEVEL_CAP - 1)) : 0;
+  const training = trainingFor(level);
   const nextLevel = 1 + Math.ceil(training * (K.LEVEL_CAP - 1) / 19);
-  const depths = gear ? [1, 8, 18, MAX_DEPTH] : [1, 4, 8, 18, MAX_DEPTH];
+  const depths = huntDepths(gear);
   const best = ELEMENTS.map(() => 0);
   const opponents = new Map<string, Set<bigint>>(), items = new Set<number>();
   for (const o of history.outings) {
@@ -57,16 +66,15 @@ export function masteryOf(xp: bigint, history: History, gear: boolean) {
   }
 
   const zones = best.map((depth, element) => ({
-    element, depth, points: depths.filter((d) => d <= depth).length, next: depths.find((d) => depth < d),
+    element, depth, points: zonePoints(depths, depth), next: depths.find((d) => depth < d),
   }));
   const wilds = zones.reduce((sum, zone) => sum + zone.points, 0);
   const rivals = rivalCount(opponents);
   const arena = rivals * (gear ? 7 : 10);
   const equipment = Math.min(items.size, rivals) * 5;
   const score = training + wilds + arena + equipment;
-  const rank = RANKS.findLast((r) => score >= r.at)!;
   return {
-    score, rank: rank.name, tier: RANKS.indexOf(rank), next: RANKS.find((r) => score < r.at),
+    score, ...rankFor(score),
     level, training, nextLevel: nextLevel <= K.LEVEL_CAP ? nextLevel : undefined, depths, zones, wilds, rivals, arena, equipment, items,
     outings: history.outings.length, older: history.older,
   };
@@ -74,11 +82,21 @@ export function masteryOf(xp: bigint, history: History, gear: boolean) {
 
 export type MasteryScore = ReturnType<typeof masteryOf>;
 
+export function huntProgress(m: MasteryScore, element: number, depth: number, levelAfterEntry: number) {
+  const zone = m.zones[element];
+  const zoneGain = zone && depth <= MAX_DEPTH ? Math.max(0, zonePoints(m.depths, depth) - zone.points) : 0;
+  const trainingGain = Math.max(0, trainingFor(Math.min(levelAfterEntry, K.LEVEL_CAP)) - m.training);
+  const scoreOnEntry = m.score + trainingGain;
+  const scoreOnWin = scoreOnEntry + zoneGain;
+  const { rank: rankOnWin, next: nextRank } = rankFor(scoreOnWin);
+  return { zoneGain, trainingGain, scoreOnEntry, scoreOnWin, rankOnWin, nextRank };
+}
+
 export function masteryHunt(m: MasteryScore, element: number) {
   const depth = m.depths.findLast((d) => d <= Math.max(1, Math.ceil(m.level / K.DEPTH_LEVELS)))!;
   const order = Array.from({ length: ELEMENTS.length }, (_, i) => m.zones[(element + 1 + i) % ELEMENTS.length]!);
   const target = order.filter((z) => z.depth < depth).sort((a, b) => a.points - b.points)[0];
-  if (target) return { element: target.element, depth, gain: m.depths.indexOf(depth) + 1 - target.points };
+  if (target) return { element: target.element, depth, gain: zonePoints(m.depths, depth) - target.points };
 }
 
 export function extendHistory(latest: History, earlier: History): History {
