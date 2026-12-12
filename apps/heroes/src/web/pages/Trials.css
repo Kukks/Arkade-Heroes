@@ -35,8 +35,9 @@
 .trial-corner small { color:#e4e6ff; }
 .trial-draft { display:grid; grid-template-columns: 2fr 3fr; gap: 1.45rem; background: #131f38; padding: 1rem 1.15rem; border-inline: 2px solid #506188; }
 .trial-draft h3 { margin: 0 0 .55rem; font: 1.62rem/1 var(--font-display); }
-.trial-champs, .trial-items { display: grid; grid-template-columns: repeat(3, 1fr); gap:.5rem; }
-.trial-items { grid-template-columns: 1fr 1fr; }
+.trial-champs, .trial-items { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:.5rem; }
+.trial-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.trial-draft section, .trial-draft button { min-width: 0; overflow-wrap: anywhere; }
 .trial-draft button { cursor:pointer; padding: .35rem; background: #0c162e; border: 1px solid #354969; border-radius: 4px; color: var(--text); font: inherit; }
 .trial-draft button:hover { border-color: var(--text); }
 .trial-draft button[aria-pressed=true] { background: linear-gradient(#403344,#342837); border-color:var(--gold); box-shadow:inset 0 0 0 1px var(--gold); }
@@ -157,3 +158,63 @@
 .rival-goal strong[data-behind=true], .trial-advice { color: #ffac98; }
 .trial-stats { flex-wrap: wrap; justify-content: center; row-gap: .15rem; max-width: 18rem; }
 .trial-advice { text-align: center; flex-basis: 100%; font: .79rem/1.25 var(--font-body); }
+
+.trial-style {
+  display: flex; align-items: center; justify-content: space-between; gap: .3rem;
+  margin: -.38rem 0 .23rem; flex-wrap: wrap;
+}
+.trial-style h3 { margin: 0; }
+.trial-style a {
+  display: inline-flex; gap: .28rem; align-items: center; min-height: 2.4rem;
+  color: var(--accent); font: 1.4rem/1 var(--font-display);
+}
+.trial-style .hud-icon { width: .75em; }
+.trial-costume {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  padding: .24rem .4rem .24rem 0; margin-top: .55rem; gap: .36rem;
+  background: linear-gradient(110deg, #363451, #111b32); border-left: 2px solid #8090b3;
+  text-align: left; font-size: .9rem; line-height: 1.2; overflow-wrap: anywhere;
+}
+.trial-costume[data-worn=true] {
+  background: linear-gradient(110deg, #453557, #1d2341); border-color: var(--gold);
+}
+.trial-complete .trial-costume { width: min(100%, 24rem); }
+.trial-costume b { color: var(--gold); }
+.trial-costume small { display: block; color: #d7dff5; font-size: .76rem; margin-top: .13rem; }
+.trial-costume .creature { width: 3.25rem; filter: drop-shadow(0 2px 3px #010811); }
+.trial-costume .btn.sm { min-height: 44px; margin: 0; font: 700 .8rem/1.1 var(--font-body); padding: .4rem .5rem; }
+.trial-corner[data-costume] { position: relative; }
+.trial-corner[data-costume] .creature { filter: drop-shadow(0 1px 1px #fff3ae) drop-shadow(0 6px 6px #663426); }
+@media (max-width: 740px) {
+  .sky-trials .trial-head { margin: -.55rem 0 .58rem; gap: .52rem; }
+  .trial-head h1 { font-size: 2.4rem; }
+  .trial-versus { padding-bottom: .48rem; }
+  .trial-draft { gap: .52rem; padding-block: .52rem; }
+  .trial-launch .trial-stats { width: 100%; max-width: none; }
+  .trial-launch .scout-trigger { flex: 1 1 42%; display: grid; justify-items: center; justify-content: center; gap: .14rem; font-size: .75rem; min-height: 46px; }
+  .trial-launch .scout-trigger strong { grid-row: 1; }
+  .trial-launch .scout-trigger .hud-icon { height: 1em; }
+  .trial-launch .btn { flex: 1 1 40%; padding-inline: .4rem; min-width: 0; min-height: 46px; }
+  .trial-launch .btn.primary { padding-inline: .4rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trial-corner[data-costume]::before {
+    content: ""; position: absolute; inset: -5% 0 15%; pointer-events: none;
+    background: repeating-conic-gradient(#ffe286c9 0deg 6deg, transparent 7deg 20deg);
+    mask-image: radial-gradient(closest-side, #000 20%, transparent 98%);
+    animation: costume-burst .7s ease-out both;
+  }
+  .trial-corner[data-costume] .creature {
+    animation: costume-change .42s cubic-bezier(.15,.83,.5,1.3), champion-float 2.4s .42s ease-in-out infinite;
+  }
+}
+@keyframes costume-burst { from { transform: scale(.2) rotate(-30deg); } to { transform: scale(1.45) rotate(22deg); opacity: 0; } }
+@keyframes costume-change { from { transform: scale(.6) translateY(-14%); opacity: .6; } }
+@media (max-width: 395px) {
+  .trial-costume .creature { width: 2.75rem; }
+  .trial-costume { gap: .22rem; margin-top: .35rem; }
+  .trial-draft .trial-champs .creature { width: 2.6rem; }
+  .trial-costume small { font-size: .72rem; }
+  .trial-launch .btn.primary { font-size: 1.32rem; gap: .25rem; }
+  .trial-launch .btn.primary .hud-icon { width: .82em; }
+}

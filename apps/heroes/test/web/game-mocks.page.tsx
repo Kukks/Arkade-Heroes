@@ -243,7 +243,7 @@ function MockCanvas() {
   const welcome = path === "/welcome";
   const page = path === "/play" ? <Play />
     : path === "/trials" ? <Trials query={params} key={route} />
-    : path === "/gallery" ? <Gallery lookCode={params.get("look")} key={route} />
+    : path === "/gallery" ? <Gallery query={params} key={route} />
     : welcome ? <Welcome onEnter={() => { location.hash = "/play"; }} />
     : path === "/" ? <Roster showMoves={false} />
     : path === "/collection" ? <FormBook key={route} heroId={params.get("hero")} />

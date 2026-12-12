@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { block, ringPct } from "../../engine/fight.ts";
 import { ELEMENTS } from "../../engine/genome.ts";
+import { costumeSkin, lookCode, trialLook, wearHref } from "../costume.ts";
+import { FRAMES, lookForGenome } from "../render/foundry/appearance.ts";
 import { bestRun, MARKS, mergeTrialMarks, trialSave } from "../trial-save.ts";
 import { CHAMPIONS, GATES, RELICS, choice, encodeRun, gateFor, heroOf, itemOf, marksFor, points, readLosses, readRun, retryAdvice, today, trialBattle, trialDay, trialSkin, trialUrl, winMark } from "../trials.ts";
 import { Creature } from "../render/Creature.tsx";
@@ -14,20 +16,20 @@ import "./Trials.css";
 
 const fresh = { picks: [] as number[], score: 0, splits: [] as number[] };
 
-function playGate(gate: ReturnType<typeof gateFor>, pick: number, marks: string): ReturnType<typeof trialBattle> {
+function playGate(gate: ReturnType<typeof gateFor>, pick: number, skins: Uint8Array[]): ReturnType<typeof trialBattle> {
   const result = trialBattle(gate, pick);
-  return { ...result, corners: [{ ...result.corners[0], genome: trialSkin(marks, heroOf(pick)) }, result.corners[1]] };
+  return { ...result, corners: [{ ...result.corners[0], genome: skins[heroOf(pick)]! }, result.corners[1]] };
 }
 
-function VictoryParty({ day, run, marks, target }: {
-  day: string; run: typeof fresh; marks: string; target: typeof fresh | null;
+function VictoryParty({ day, run, skins, target }: {
+  day: string; run: typeof fresh; skins: Uint8Array[]; target: typeof fresh | null;
 }) {
   const replay = useRef<HTMLDialogElement>(null);
   const [watch, setWatch] = useState<{ index: number; battle: ReturnType<typeof trialBattle> }>();
   const scoreAt = (record: typeof fresh, index: number) => record.splits[index]! - (record.splits[index - 1] ?? 0);
   function show(index: number) {
     const pick = run.picks[index]!;
-    setWatch({ index, battle: playGate(gateFor(day, index), pick, marks) });
+    setWatch({ index, battle: playGate(gateFor(day, index), pick, skins) });
     replay.current?.showModal();
   }
   return <>
@@ -38,7 +40,7 @@ function VictoryParty({ day, run, marks, target }: {
         const hero = heroOf(pick), item = itemOf(pick);
         return <button type="button" key={i} onClick={() => show(i)}>
           <span className="sr-only">Replay {GATES[i]} · {CHAMPIONS[hero]!.name} · {RELICS[item]!.name} · </span>
-          <Creature genome={trialSkin(marks, hero)} transparent />
+          <Creature genome={skins[hero]!} transparent />
           <span className="victory-points"><GearGlyph kind={item + 1} />{score}</span>
           {delta !== undefined && <small data-behind={delta < 0}>{delta > 0 ? "+" : ""}{delta || "Tie"}</small>}
         </button>;
@@ -94,7 +96,17 @@ export function Trials({ query }: { query: URLSearchParams }) {
     (saved.cleared < GATES.length || saved.current?.score !== saved.best.score) ? saved.best : null);
   const [saveError, setSaveError] = useState(false);
   const [hero, setHero] = useState(() => /^[012]$/.test(query.get("hero") ?? "") ? Number(query.get("hero")) : saved.hero);
-  const [item, setItem] = useState(saved.item);
+  const [item, setItem] = useState(() => {
+    const relic = query.get("relic");
+    const resting = itemOf(saved.current?.picks.at(-1) ?? -1);
+    return relic && /^[0-3]$/.test(relic) && Number(relic) !== resting ? Number(relic) : saved.item;
+  });
+  const [look] = useState(() => trialLook(query));
+  const [wearer, setWearer] = useState<number | null>(look ? hero : null);
+  const skins = useMemo(() => CHAMPIONS.map((_, i) => {
+    const base = trialSkin(earned, i);
+    return look && wearer === i ? costumeSkin(base, look) : base;
+  }), [look, wearer, earned]);
   const [stage, setStage] = useState<"ready" | "battle" | "result">("ready");
   useEffect(() => {
     if (stage !== "ready") return;
@@ -121,7 +133,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
   function start() {
     if (!gate) return;
     chime("fight");
-    setBout(playGate(gate, pick, earned));
+    setBout(playGate(gate, pick, skins));
     setStage("battle");
     window.scrollTo(0, 0);
   }
@@ -190,9 +202,22 @@ export function Trials({ query }: { query: URLSearchParams }) {
     draft.current?.querySelectorAll<HTMLButtonElement>(".trial-items button")[i]?.focus({ preventScroll: true });
     draft.current?.scrollIntoView({ block: "center" });
   }
-  const invite = <ShareButton href={trialUrl(day, summary?.picks)} className="btn"
+  const challenge = trialUrl(day, summary?.picks);
+  const invite = <ShareButton href={look && wearer !== null ? wearHref(challenge, look, wearer) : challenge} className="btn"
     title="Sky Trials · Arkade Heroes" label={summary ? "Challenge a friend" : "Invite a friend"}
     text={summary ? `I cleared ${summary.picks.length}/5 gates for ${summary.score} points. Can you beat me?` : "Play the same five gates as me."} />;
+  const design = look ?? lookForGenome(skins[hero]!);
+  const edit = `#/gallery?look=${lookCode(design)}&hero=${hero}&relic=${item}&day=${day}${rival ? "&rival=" + encodeRun(rival.picks) : ""}`;
+  const costume = look && <div className="trial-costume" data-worn={wearer === hero}>
+    <Creature genome={CHAMPIONS[hero]!.genome} look={look} transparent />
+    <div aria-live="polite">
+      <b>{FRAMES[look.frame]!.name}</b>
+      <small>{wearer === null ? "Look off" : `On ${CHAMPIONS[wearer]!.name}`} · Visual only</small>
+    </div>
+    <button type="button" className="btn sm" onClick={() => { chime("pick"); setWearer(wearer === hero ? null : hero); }}>
+      {wearer === hero ? "Use original" : "Wear look"}
+    </button>
+  </div>;
   return <section className="sky-trials">
     <header className="trial-head">
       <div><h1>Sky Trials</h1><span>{day === today() ? "Daily challenge" : "Past challenge"} · {day} UTC</span></div>
@@ -206,7 +231,8 @@ export function Trials({ query }: { query: URLSearchParams }) {
     {complete ? <div className="trial-complete">
       <Sparks /><GearGlyph kind={0} /><h2>Sky champion</h2>
       <p>Five gates cleared · {current.score} points</p>
-      <VictoryParty day={day} run={current} marks={earned} target={rival || pace} />
+      <VictoryParty day={day} run={current} skins={skins} target={rival || pace} />
+      {costume}
       <div className="btn-row">{invite}<button className="btn primary" onClick={restart}>Beat your best</button></div>
       <a href="#/">Return home</a>
     </div> : gate && stats && (bout ? <div className="trial-battle" data-zone={index}>
@@ -229,8 +255,9 @@ export function Trials({ query }: { query: URLSearchParams }) {
         <Sparks />
         <h2>{GATES[index]}</h2>
         <div className="trial-versus">
-          {[gate.builds[pick]!, gate.opponent].map((fighter, i) => <div className="trial-corner" key={fighter.name}>
-            <Creature genome={i ? fighter.genome : trialSkin(earned, hero)} transparent />
+          {[gate.builds[pick]!, gate.opponent].map((fighter, i) => <div className="trial-corner" key={fighter.name}
+            data-costume={i === 0 && wearer === hero || undefined}>
+            <Creature genome={i ? fighter.genome : skins[hero]!} transparent />
             <strong>{fighter.name}</strong>
             <span>{ELEMENTS[fighter.block.elem]} · Lv {fighter.level} · {fighter.block.hp} HP</span>
             <small>{fighter.block.arts.slice(1).map(a => a.name).join(" / ")}</small>
@@ -239,10 +266,14 @@ export function Trials({ query }: { query: URLSearchParams }) {
       </div>
       <div className="trial-draft" ref={draft}>
         <section>
-          <h3>Choose your hero</h3>
+          <div className="trial-style">
+            <h3>Choose your hero</h3>
+            <a href={edit}><Icon name="star" />{look ? "Edit look" : "Style hero"} ›</a>
+          </div>
           <div className="trial-champs">{CHAMPIONS.map((c, i) => <button key={c.name} aria-pressed={i === hero} onClick={() => {setHero(i);chime("pick");}}>
-            <Creature genome={trialSkin(earned, i)} transparent /><span>{c.name}</span>
+            <Creature genome={skins[i]!} transparent /><span>{c.name}</span>
           </button>)}</div>
+          {costume}
         </section>
         <section>
           <div className="mantle-heading">
@@ -268,7 +299,7 @@ export function Trials({ query }: { query: URLSearchParams }) {
             {elementBonus > 0 ? "+" : ""}{elementBonus}% elemental damage
           </small>}
         </div>
-        <Scout you={{ ...gate.builds[pick]!, genome: trialSkin(earned, hero) }} rival={gate.opponent}
+        <Scout you={{ ...gate.builds[pick]!, genome: skins[hero]! }} rival={gate.opponent}
           bare={block(CHAMPIONS[hero]!.genome, gate.builds[pick]!.level)} side={0}
           items={RELICS.map(r => r.name)} selected={item} cooling={cooling} choose={setItem} tried={tried} />
         <button className={tried ? "btn" : "btn primary"} onClick={start}>

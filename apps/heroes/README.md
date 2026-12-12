@@ -201,6 +201,14 @@ Select **Mantle** beside the relics to compare your champion’s base and gilded
 
 Run `pnpm --filter @heroes/app test:web:mantle` with Chrome installed to exercise the collection, unlock, replay and reload on phone and desktop layouts.
 
+### Gallery costumes
+
+Follow **Remix look** from the Form book, or open `#/gallery` as a guest. Pick the body, mantle, crest and finishes, then choose **Play trials in this look**. In Sky Trials, **Style hero** opens the gallery for your selected champion. Returning keeps the course, rival and selected relic if it is available.
+
+**Use original** restores the champion’s usual portrait, including any unlocked gilded mantle. Select another champion and choose **Wear look** to move the costume. Scouting, battles and gate replays show the current outfit. Stats, marks, cooldowns and scores still come from the original champion and relic.
+
+**Share look** sends only the six design choices. **Challenge a friend** includes the active costume and champion with the daily challenge. The browser checks the rival’s score from the gate choices. No roster serial, genome or wallet is needed. Run `pnpm --filter @heroes/app test:web:costume` to test both phone and desktop in Chrome.
+
 ### Practice and fight review
 
 In **Compare heroes**, pick a rival, then try **Both at level 10** to see how the two builds match up at equal levels. Choose **Try gear** beneath either fighter to borrow an item for practice. Each option shows the stat gain and the change in wins compared with leaving that slot empty. All five options use the same 256 fights and keep the rival’s gear fixed.
@@ -284,6 +292,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web` | The two-player browser walkthrough. | a regtest operator, `docker`, Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE` |
 | `test:web:spend` | One summon and one hatch submitted from a Chrome page through the world layer. | as `test:web` |
 | `test:web:trials` | Daily challenge, defeat, replay, cooldown, collection, saved run and sharing between browsers. | Google Chrome |
+| `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:spar` | Fixture matchups, level and gear previews, shared sparring links and guest replays at phone and desktop sizes. | Google Chrome |
 | `test:web:forge-goal` | Recipe tracking, trophy projections, depth changes and switching heroes on the local fixture. | Google Chrome |
 | `test:web:replay` | The fight replay page, checked against the engine. | Google Chrome, `HEROES_E2E_STACK`, `HEROES_E2E_EVIDENCE`; no operator |

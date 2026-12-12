@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { GENOME_BYTES } from "../../engine/genome.ts";
+import { lookCode, trialLook, wearHref } from "../costume.ts";
+import { CHAMPIONS, readRun, trialDay, trialUrl } from "../trials.ts";
 import { Creature } from "../render/Creature.tsx";
 import { ShareButton } from "../ui/ShareButton.tsx";
-import { Sparks, chime } from "../ui/GameHud.tsx";
+import { Icon, Sparks, chime } from "../ui/GameHud.tsx";
 import { TIERS } from "../ui/HeroCard.tsx";
 import {
   BODY_PAINTS, CRESTS, CREST_FINISHES, FRAMES, MANTLE_PAINTS, MANTLES, PORTRAIT_COMBINATIONS,
@@ -35,28 +37,24 @@ function pieceStyle(layer: typeof LAYERS[number], index: number): CSSProperties 
 }
 
 export function lookHref(look: HeroLook) {
-  return "#/gallery?look=" + LAYERS.flatMap(l => [look[l.part], look[l.paint]]).join("-");
+  return "#/gallery?look=" + lookCode(look);
 }
 
 export function frameStyle(index: number) {
   return pieceStyle(LAYERS[0], index);
 }
 
-function sharedLook(code: string | null): HeroLook | undefined {
-  if (!code || !/^\d{1,2}(?:-\d{1,2}){5}$/.test(code)) return;
-  const ids = code.split("-").map(Number);
-  const look = { ...STARTERS[0]! };
-  for (const [i, layer] of LAYERS.entries()) {
-    const part = ids[2 * i]!, paint = ids[2 * i + 1]!;
-    if (part >= layer.parts.length || paint >= layer.finishes.length) return;
-    look[layer.part] = part;
-    look[layer.paint] = paint;
-  }
-  return look;
-}
-
-export function Gallery({ lookCode = null }: { lookCode?: string | null }) {
-  const [look, setLook] = useState<HeroLook>(() => sharedLook(lookCode) ?? STARTERS[0]!);
+export function Gallery({ query }: { query: URLSearchParams }) {
+  const [original] = useState(() => trialLook(query));
+  const [look, setLook] = useState<HeroLook>(original ?? STARTERS[0]!);
+  const [course] = useState(() => {
+    const day = query.get("day");
+    if (!day || day !== trialDay(day)) return "#/trials";
+    return trialUrl(day, readRun(day, query.get("rival") ?? "")?.picks);
+  });
+  const hero = /^[012]$/.test(query.get("hero") ?? "") ? Number(query.get("hero")) : 1;
+  const relic = query.get("relic");
+  const play = wearHref(course, look, hero) + (relic && /^[0-3]$/.test(relic) ? `&relic=${relic}` : "");
   const [active, setActive] = useState<number>(0);
   const [tier, setTier] = useState(() => Math.max(...LAYERS.map(l => pieceTier(look[l.part]))));
   const preview = useRef<HTMLElement>(null);
@@ -123,10 +121,11 @@ export function Gallery({ lookCode = null }: { lookCode?: string | null }) {
             <span className="gallery-art-tier" data-piece-tier={TIERS[pieceTier(look.frame)]?.toLowerCase()}>{TIERS[pieceTier(look.frame)]} body</span>
           </figcaption>
           <div className="btn-row gallery-share">
+            <a className="btn primary" href={play} onClick={() => chime("fight")}><Icon name="play" /> Play trials in this look</a>
             <ShareButton href={lookHref(look)} title={`My ${appearance.name} design · Arkade Heroes`} label="Share look" className="btn" />
-            <a className="btn ghost" href="#/trials">Play trials</a>
           </div>
-          {lookCode && !sharedLook(lookCode) && <p role="status">That look is unavailable. Showing the starter design.</p>}
+          <p className="gallery-wear">Dress {CHAMPIONS[hero]!.name} for free. Stats stay the same.</p>
+          {query.has("look") && !original && <p role="status">That look is unavailable. Showing the starter design.</p>}
         </figure>
 
         <div className="gallery-controls">

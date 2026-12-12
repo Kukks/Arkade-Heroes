@@ -180,7 +180,7 @@ export function App() {
   else if (guest) page = opened ? <Welcome onEnter={enter} invite={path === "/arena/accept"} />
     : <Welcome offline={failed ? <details className="page-disclosure" open={Boolean(import.meta.env.VITE_WORLD) || (boot_.phase === "failed" && boot_.what === "The operator does not run this world.")}><summary>Online world unavailable</summary>{failed}</details>
       : <p className="status-line"><span className="dot wait" />Opening the world…</p>} />;
-  else if (path === "/gallery") page = <Gallery key={route} lookCode={query.get("look")} />;
+  else if (path === "/gallery") page = <Gallery key={route} query={query} />;
   else if (/^\/fight(\?|$)/.test(route)) page = <Fight key={route} route={route} />;
   else if (boot_.phase === "loading") page = <p className="status-line"><span className="dot wait" />Opening the world…</p>;
   else if (boot_.phase === "failed") page = failed;

@@ -11,6 +11,7 @@
 }
 .gallery-preview { margin: 0; min-width: 0; }
 .gallery-stage {
+    width: 100%;
     min-height: 320px;
     aspect-ratio: 1.12;
     display: grid;
@@ -155,5 +156,13 @@
     background: linear-gradient(transparent 65%, #0c19344d), url("../art/realm.webp") center / cover;
 }
 .gallery-stage .creature { filter: drop-shadow(0 10px 6px #0e143099); animation: champion-float 2.8s ease-in-out infinite; }
-.gallery-share { margin: 0 0 .65rem; }
+.gallery-preview .gallery-share { margin: 0; gap: .5rem; }
+.gallery-share .btn.primary { flex: 1 1 11rem; min-height: 44px; gap: .4rem; font-size: clamp(1.3rem, 3vw, 1.65rem); padding-inline: .48rem; }
+.gallery-share .primary .hud-icon { width: .9em; }
+.gallery-share .share-trigger { min-height: 44px; padding-inline: .65rem; }
+.gallery-wear { margin: .55rem 0 .7rem; color: var(--muted); font-size: .84rem; text-align: center; }
+@media (max-width: 375px), (min-width: 681px) and (max-width: 800px) {
+  .gallery-share .primary .hud-icon { display: none; }
+  .gallery-share .btn.share-trigger { padding-inline: .42rem; font-size: .82rem; }
+}
 .gallery-caption strong { font: 2rem/1 var(--font-display); letter-spacing: 0; }
