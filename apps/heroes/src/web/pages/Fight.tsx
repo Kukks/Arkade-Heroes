@@ -83,7 +83,9 @@ export function BattlePlayer(props: PlayerProps) {
 
 function Player({ link, params, autoPlay, onFinish, resultPanel, hunt, spectator, playerSide = 0, children }: PlayerProps & { params?: URLSearchParams }) {
   const replayPage = params && "seed" in link ? link : undefined;
-  const r = useMemo(() => "seed" in link ? replay(link) : link, [link]);
+  // Seeded players are keyed by fight path. Hunt clock ticks rebuild the link but must never restart the move timer or its sound.
+  const [initialReplay] = useState(() => "seed" in link ? replay(link) : link);
+  const r = "seed" in link ? initialReplay : link;
   const heroes = useHeroes();
   const ownerA = useMemo(() => replayPage && ownerOf(heroes, replayPage.a), [heroes, replayPage]);
   const ownerB = useMemo(() => replayPage && ownerOf(heroes, replayPage.b), [heroes, replayPage]);
@@ -196,7 +198,10 @@ function Player({ link, params, autoPlay, onFinish, resultPanel, hunt, spectator
               <Control off={frame === 0} onClick={() => to(stops.findLast((f) => f < frame) ?? 0)} glyph="‹">Step back</Control>
               <button type="button" className={frame === end && resultPanel ? "btn fight-play" : "btn primary fight-play"} onClick={play}>{playing ? "Pause" : frame === end ? "Replay" : "Play"}</button>
               <Control off={frame === end} onClick={() => to(stops.find((f) => f > frame) ?? end)} glyph="›">Step forward</Control>
-              <Control off={frame === end} onClick={() => to(end)} glyph="»">Jump to the end</Control>
+              {hunt === "settled"
+                ? <button type="button" className="btn fight-result" aria-label="Show result" aria-disabled={frame === end}
+                    onClick={frame === end ? undefined : () => to(end)}>Result <span aria-hidden="true">»</span></button>
+                : <Control off={frame === end} onClick={() => to(end)} glyph="»">Jump to the end</Control>}
             </div>
             <div className="fight-speeds" role="group" aria-label="Playback speed">
               {SPEEDS.map(([name], i) => (

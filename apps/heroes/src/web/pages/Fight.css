@@ -229,6 +229,7 @@
 .fight-controls, .fight-speeds { display: flex; gap: .35rem; align-items: stretch; }
 .fight-controls .btn { min-height: 2.85rem; min-width: 2.85rem; padding: 0 .45rem; }
 .fight-controls .fight-play { min-width: 6rem; }
+.fight-controls .fight-result { color: var(--accent); font-size: .9rem; gap: .25rem; }
 .fight-control::before { content: attr(data-glyph); font: 700 1.45rem/1 var(--font-body); }
 .replay-shell[data-paused="true"] .fight-stage *, .replay-shell[data-paused="true"] .fight-stage *::before { animation-play-state: paused; }
 .fight-transport .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; box-shadow: none; }
@@ -263,6 +264,9 @@
     .corner h2 { display: grid; align-items: end; }
     .callouts { bottom: .4rem; }
     .fight-scene::before { background: linear-gradient(#050b1bfc, #070f23ce 8rem, #0409151a 56%, #060a19aa); }
+}
+@container player (max-width: 315px) {
+    .fight-controls .fight-result span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     .replay-shell *, .replay-shell *::before { animation: none !important; transition: none !important; }

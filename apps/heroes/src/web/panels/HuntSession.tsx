@@ -103,11 +103,11 @@ function HuntCard({ hunt, onNext, goal }: HuntActions & { hunt: Hunt }) {
       ) : link ? (
         <BattlePlayer link={link} autoPlay={play} hunt={hunt.kind === "settled" ? "settled" : "pending"}>
           {hunt.kind === "settled"
-            ? <Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} goal={goal} />
+            ? <><Settled t={t} outcome={hunt.outcome} sig={beacon?.sig} link={link} goal={goal} />{next}</>
             : reading || <p className="status-line" role="status"><span className="dot wait" />Settling. The result needs no signature; this page sends it to the ledger.</p>}
         </BattlePlayer>
       ) : reading || <Waiting t={t} now={now} error={beacon?.error} />}
-      {hunt.kind !== "running" && next}
+      {hunt.kind !== "running" && hunt.kind !== "settled" && next}
       <small className="hunt-version">{t.version}</small>
     </section>
   );

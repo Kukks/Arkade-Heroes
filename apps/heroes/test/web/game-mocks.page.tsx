@@ -19,6 +19,7 @@ import { BREEDS, CARRIER, eggSheet, eggState, serialOf } from "../../src/world/k
 import type { Coin, Hero } from "../../src/world/ledger.ts";
 import type { Manifest } from "../../src/world/manifest.ts";
 import { kindId } from "../../src/world/forge.ts";
+import { huntTerms, resolveHunt } from "../../src/world/wilds.ts";
 import { assetIds } from "../../src/world/world.ts";
 import { listing } from "../listing.ts";
 import { fightPath } from "../../src/web/fight-link.ts";
@@ -35,6 +36,7 @@ import { Forge } from "../../src/web/pages/Forge.tsx";
 import { FormBook } from "../../src/web/pages/FormBook.tsx";
 import { HeroPage } from "../../src/web/pages/HeroPage.tsx";
 import { Hunt } from "../../src/web/pages/Hunt.tsx";
+import { followed, outcomeOf } from "../../src/web/panels/hunt.ts";
 import { Play } from "../../src/web/pages/Play.tsx";
 import { Roster } from "../../src/web/pages/Roster.tsx";
 import { Summon } from "../../src/web/pages/Summon.tsx";
@@ -127,7 +129,15 @@ const makeHero = (number: bigint, genome?: Uint8Array, generation = 0, level = 0
   };
 };
 const params = new URLSearchParams(location.search);
-const first = params.has("rookie") ? makeHero(7n, new Uint8Array(32)) : makeHero(7n, genomeA, 4, vector.a.level);
+const first = params.has("huntReplay")
+  ? makeHero(7n, hex.decode("0000000000000000000000002000000030001800000000000000020008000000"), 0, 3)
+  : params.has("rookie") ? makeHero(7n, new Uint8Array(32)) : makeHero(7n, genomeA, 4, vector.a.level);
+if (params.has("huntReplay")) {
+  const element = 1, depth = 3;
+  const hunter = { ...first, terms: huntTerms(element, depth), state: { ...first.state, sessionStart: BigInt(nowSeconds()) } };
+  const { round, outcome } = resolveHunt(hunter, Uint8Array.of(184, 2, ...new Uint8Array(46)));
+  followed.set(first.serial, { kind: "settled", hunt: { hunter, version: "wilds.1", round, element, depth }, outcome: outcomeOf(outcome)! });
+}
 const second = makeHero(12n, genomeB, 5, vector.b.level);
 function nursery() {
   const sire = makeHero(6n, gen0Genome(hex.decode(vectors[4]!.seed)));

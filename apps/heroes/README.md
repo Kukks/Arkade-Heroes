@@ -285,7 +285,9 @@ Follow a hero’s mastery goal to open the corresponding element and depth. The 
 
 Expand the XP bar to compare the hero’s current base stats with the next level that changes them. **Scout for free** uses the projected entry level without spending energy or granting rewards. Choosing a mark only updates the plan. Starting a hunt still requires approval.
 
-Run `pnpm --filter @heroes/app test:web:hunt-trail` with Chrome installed to check this journey on the local game fixture.
+Once the hunt settles, let the replay finish or press **Result »** to see the outcome immediately. **Plan another hunt** appears alongside the result. Replaying and skipping leave your rewards and energy unchanged.
+
+Run `pnpm --filter @heroes/app test:web:hunt-trail` with Chrome installed to check this journey and a full three-round replay with the Hunt clocks running on the local game fixture.
 
 Select **Hunt trophies** on a Forge recipe or **Choose gear goal** in a hunt. The gold bar shows TROPHY in the wallet and the striped extension previews one win. Compare how many wins each recipe would take at this depth. When a deeper hunt could cover the shortfall in one win, try that depth to check the odds before deciding. Gear has no effect on a hunt.
 

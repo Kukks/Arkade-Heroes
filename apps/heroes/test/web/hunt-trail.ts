@@ -129,10 +129,30 @@ try {
 
     await page.goto(fixture + "&duelGear" + hero + "?panel=record");
     await checkDuel(1, 12);
+
+    await page.goto(fixture + "&huntReplay#/hunt?hero=4294967303");
+    const result = page.getByTestId("hunt-result");
+    const settled = await result.innerText();
+    assert.match(settled, /Won.*6 TROPHY/);
+    const replay = page.getByRole("button", { name: "Replay", exact: true });
+    const another = page.getByRole("button", { name: "Plan another hunt" });
+    await replay.click();
+    await result.waitFor({ state: "hidden" });
+    assert.equal(await another.count(), 0);
+    await page.getByRole("log", { name: "The fight" }).filter({ hasText: "Hero A uses Bolt: 15 damage" }).waitFor();
+    await page.getByText("Round 3 of 3", { exact: true }).waitFor();
+    assert.equal(await result.innerText(), settled, "Normal playback must finish while both Hunt clocks tick");
+    assert.match(await page.getByTestId("fight-verdict").innerText(), /after 3 rounds/);
+    await another.waitFor();
+    await replay.click();
+    await page.getByRole("button", { name: "Show result" }).click();
+    assert.equal(await result.innerText(), settled);
+    await another.click();
+    await forecast.waitFor();
     assert.deepEqual(errors, []);
     await page.close();
   }
-  console.log("Mastery paths, duel gear, hunt marks, XP preview, depth presets and free scouting passed at 390 and 1280px");
+  console.log("Mastery paths, duel gear, hunt marks, XP preview, depth presets, scouting and timed Hunt playback passed at 390 and 1280px");
 } finally {
   await browser.close();
   await server.close();
