@@ -78,7 +78,9 @@ function Reader({ script, name, navigate }: { script: Script; name: string; navi
     <div className="script-tools">
       <button type="button" aria-label="Previous function" disabled={index < 0}
         onClick={() => go(entries[index - 1]?.name)}>‹</button>
-      <details ref={jump} onKeyDown={e => { if (e.key === "Escape") closeIndex(); }}
+      <details ref={jump} onKeyDown={e => {
+        if (e.key === "Escape" && e.currentTarget.open) { e.preventDefault(); closeIndex(); }
+      }}
         onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
         <summary aria-label="Jump to function" title="Jump to function">
           <span>{selected?.name ?? "Functions"}</span><b>▾</b>

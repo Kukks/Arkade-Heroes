@@ -30,12 +30,15 @@ function Key({ id }: { id: string }) {
   </details>;
 }
 
-export default function Guide({ query }: { query: URLSearchParams }) {
+interface Pocket { close(): void; navigate(href: string): void }
+
+export default function Guide({ query, pocket }: { query: URLSearchParams; pocket?: Pocket }) {
   const { index, chapter, at, technical, script } = guideRoute(query);
   const [hero, setHero] = useState(1);
   const [paused, setPaused] = useState(false);
   const nav = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
   const step = chapter.steps[at]!;
   const next = chapters[index + 1];
   const last = at === chapter.steps.length - 1;
@@ -47,11 +50,14 @@ export default function Guide({ query }: { query: URLSearchParams }) {
 
   useLayoutEffect(() => {
     nav.current?.close();
-    window.scrollTo(0, 0);
+    if (!pocket) window.scrollTo(0, 0);
   }, [index, book]);
   useLayoutEffect(() => {
-    if (stage.current && stage.current.getBoundingClientRect().top < 0) window.scrollTo(0, 0);
+    if (!pocket && stage.current && stage.current.getBoundingClientRect().top < 0) window.scrollTo(0, 0);
   }, [at, technical]);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) dismiss.current?.focus({ preventScroll: true });
+  }, [index, at, technical, script]);
 
   const contents = <nav aria-label="Guide chapters" className="guide-index">
     {chapters.map((c, i) => <a href={chapterHref(i)} key={c.id}
@@ -66,6 +72,9 @@ export default function Guide({ query }: { query: URLSearchParams }) {
   </div>;
   return <div className="field-guide" data-paused={paused}>
     <header className="guide-head">
+      {pocket && <button ref={dismiss} className="btn sm guide-dismiss" type="button" onClick={pocket.close} aria-label="Back to game">
+        <span aria-hidden="true">‹</span> Back to game
+      </button>}
       <h1>{book ? "Script library" : "Field guide"}</h1>
       <div>
         <ShareButton href={current} title="Arkade Heroes · Field guide" copyOnly />
@@ -76,7 +85,10 @@ export default function Guide({ query }: { query: URLSearchParams }) {
     </header>
     {book ? <>
       <p className="guide-sources">Arkade Script source from this game build. A live session may use an earlier module version.</p>
-      <ScriptBook target={script} navigate={target => { location.hash = source(target); }}
+      <ScriptBook target={script} navigate={target => {
+        if (pocket) pocket.navigate(source(target));
+        else location.hash = source(target);
+      }}
         context={{ chapterId: chapter.id, at, hero, paused, pause: () => setPaused(!paused) }} />
       <a className="guide-return" href={pageHref(at)}>‹ Back to {chapter.name} · {step.title}</a>
     </> : <>
@@ -121,10 +133,11 @@ export default function Guide({ query }: { query: URLSearchParams }) {
                 title={s.title} aria-label={`Step ${i + 1} · ${s.title}`} data-past={at > i} onClick={() => chime("pick")}>
                 <span>{i + 1}</span>
               </a>)}</div>
-              <a href={!last ? pageHref(at + 1) : next ? chapterHref(index + 1) : `#/trials?hero=${hero}`}
+              {pocket && last && !next ? <button className="btn primary" type="button" onClick={pocket.close}>Done</button>
+                : <a href={!last ? pageHref(at + 1) : next ? chapterHref(index + 1) : `#/trials?hero=${hero}`}
                 className="btn primary" onClick={() => chime(last ? "win" : "pick")}>
                 {!last ? "Next" : next ? next.name : "Play Trials"} <Icon name="arrow" />
-              </a>
+              </a>}
             </nav>
           </section>
           <p className="guide-note" data-risk={chapter.id === "death"}><Icon name="star" />{chapter.caution}</p>
@@ -133,7 +146,7 @@ export default function Guide({ query }: { query: URLSearchParams }) {
             <button type="button" aria-pressed={paused} className="guide-pause" onClick={() => setPaused(!paused)}>
               {paused ? "▶ Resume animation" : "Ⅱ Pause animation"}
             </button>
-            <a href={`#/trials?hero=${hero}`}>Play free trials ›</a>
+            {!pocket && <a href={`#/trials?hero=${hero}`}>Play free trials ›</a>}
           </div>
         </div>
       </div>

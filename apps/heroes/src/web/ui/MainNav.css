@@ -1,0 +1,51 @@
+.topbar .guide-trigger .guide-pip { width: 1.32em; flex: none; filter: drop-shadow(0 2px #05091a); animation: none; }
+.topbar > .guide-trigger {
+    display: inline-flex; gap: .28rem; align-items: center; min-height: 2.6rem;
+    color: var(--text); font: 1.4rem/1 var(--font-display);
+}
+.topbar .guide-trigger:hover { color: var(--gold); text-decoration: none; }
+@media (min-width: 891px) and (max-width: 1160px) {
+    .topbar:has(.nav .guide-trigger) { gap: .38rem; padding-inline: .62rem; }
+    .topbar .nav:has(.guide-trigger) { margin-left: 0; gap: 0; }
+    .topbar .nav:has(.guide-trigger) a { padding-inline: .44rem; font-size: 1.26rem; gap: .32rem; }
+}
+@media (max-width: 490px) {
+    .topbar .nav:has(.guide-trigger) { gap: .12rem; }
+    .topbar .nav:has(.guide-trigger) a { padding-inline: .1rem; gap: .16rem; min-height: 2.5rem; }
+    .topbar .guide-trigger .guide-pip { width: 1.16em; }
+    .topbar > .guide-trigger { font-size: 1.23rem; }
+}
+@media (max-width: 360px) {
+    .topbar .nav:has(.guide-trigger) a { font-size: 1.1rem; }
+    .topbar > .guide-trigger .guide-pip { display: none; }
+}
+body:has(.pocket-guide[open]) { overflow: hidden; }
+dialog.pocket-guide {
+    width: min(96vw, 72rem); max-width: 100%; max-height: 94dvh; overscroll-behavior: contain;
+    padding: 0 1.1rem .7rem; border: 2px solid #93734d; border-radius: .65rem;
+    box-shadow: 0 4px #573524, 0 0 0 5px #0e1324, 0 18px 62px #030816;
+    background: linear-gradient(150deg,#1d2b4a, #111b32 56%); color: var(--text); scroll-padding-top: 5rem;
+}
+.pocket-guide::backdrop { background: #02071adb; }
+.guide-unavailable { padding: 1rem; text-align: center; }
+.pocket-guide .guide-head {
+    position: sticky; top: 0; z-index: 8; padding: .6rem 0;
+    background: #172541; box-shadow: 0 1px #465675, 0 0 0 1.2rem #172541; isolation: isolate;
+}
+.pocket-guide .guide-head h1 { font-size: 2rem; }
+.pocket-guide .guide-dismiss { color: var(--gold); }
+.pocket-guide .guide-dismiss span { font: 1.7rem/.75 var(--font-display); }
+@media (max-width: 800px) {
+    dialog.pocket-guide { padding-inline: .62rem; max-height: 97dvh; width: 98vw; }
+    .pocket-guide .guide-head { margin-bottom: .95rem; gap: .32rem; }
+    .pocket-guide .guide-head h1 { display: none; }
+}
+@media (max-width: 360px) {
+    .pocket-guide .guide-head .btn:not(.share-trigger) { font-size: .77rem; padding-inline: .35rem; gap: .18rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .pocket-guide[open] { animation: pocket-open .26s cubic-bezier(.18,.88,.25,1.08); }
+    .topbar .guide-trigger:is(:hover, :focus-visible) .guide-pip { animation: pip-greet .44s ease-out; }
+    @keyframes pocket-open { from { opacity: 0; transform: translateY(1.3rem) scale(.96); } }
+    @keyframes pip-greet { 40% { transform: translateY(-18%) rotate(-12deg); } 78% { transform: rotate(7deg); } }
+}

@@ -183,6 +183,8 @@ The page lets a player declare an item, and predicts what the modules apply. The
 
 ### Field guide
 
+Open **Guide** beside Pip during play to read the chapter for your current activity. You can step through the story, inspect a transaction, browse script functions and jump to their scenes. **Back to game** closes the guide with your choices intact. The activity stays open underneath, so deadlines still run. Copying a guide link includes only the guide chapter, step, view and script selection.
+
 Choose **How it works** on the title screen or open `#/guide`. Pick a champion and follow a chapter in **Story**, then switch to **Transactions** at the same step to see the approvals, inputs, outputs and script checks. The diagrams group related records and omit supporting inputs and outputs. The guide runs without a wallet, signing or a connection to a world.
 
 In **Transactions**, pick any box or underlined term to ask Pip about it. For example, open `#/guide?chapter=summon&step=2&view=tx` and choose **Egg · 330 sats**, then **Treasury fee** to see how the payment splits. Press Escape or close the explanation to return to the story. This also works inside script previews.
@@ -362,6 +364,7 @@ Run an app script from the root with `pnpm --filter @heroes/app <script>`, or wi
 | `test:web:duel-mastery` | Duel setup, matchup scouting, gear points, linked challenges and unsigned review with local fixtures. | Google Chrome |
 | `test:web:race` | Rematch targets, hidden builds, gate scores, both replays, current and best challenge links, partial runs and invalid links. | Google Chrome |
 | `test:web:scenes` | Script references, scene previews, transaction diagrams, chapter links and returning to the same line. | Google Chrome |
+| `test:web:pocket-guide` | In-game guide, chapter and script navigation, keyboard focus and keeping hunt and duel choices. | Google Chrome |
 | `test:web:costume` | Gallery designs through scouting, fighting, scoring and guest challenges. | Google Chrome |
 | `test:web:body-odds` | Form book goals, ranked pair previews, kinship, low purses, missing bodies and rare outcomes with fixture heroes. | Google Chrome |
 | `test:web:showcase` | Share a local snapshot, browse as a guest, try the cover costume and compare with another roster. | Google Chrome |

@@ -31,6 +31,7 @@
     "test:web:forge-goal": "tsx test/web/forge-goal.ts",
     "test:web:gear-trials": "tsx test/web/gear-trials.ts",
     "test:web:guide": "tsx test/web/guide.ts",
+    "test:web:pocket-guide": "tsx test/web/pocket-guide.ts",
     "test:web:scenes": "tsx test/web/scenes.ts",
     "test:web:replay": "tsx test/web/replay.ts",
     "test:web:moment": "tsx test/web/moment.ts",

@@ -160,7 +160,7 @@ h2 { font-size: 1.22rem; }
 .btn.sm { font-size: .83rem; min-height: 2.3rem; }
 .btn.primary { font: 1.55rem/.95 var(--font-display); padding: .7rem 1.35rem; letter-spacing: .015em; }
 .btn.primary.sm { font-size: 1.32rem; padding: .44rem .9rem; }
-.btn.primary:not(:disabled):hover { filter: brightness(1.1); transform: translateY(-2px); }
+.btn.primary:not(:disabled):hover { filter: brightness(1.1) drop-shadow(0 0 .4rem #ffba344d); }
 .btn:not(:disabled):active { transform: translateY(2px); box-shadow: none; }
 .btn.ghost { box-shadow: none; color: var(--text); }
 .btn.ghost:hover { background-color: #253456; }

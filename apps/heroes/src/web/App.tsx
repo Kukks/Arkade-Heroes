@@ -6,6 +6,7 @@ import type { Opened } from "./online.ts";
 import { Fight } from "./pages/Fight.tsx";
 import { Gallery } from "./pages/Gallery.tsx";
 import { Icon, SoundToggle } from "./ui/GameHud.tsx";
+import { GuideTrigger, MainNav } from "./ui/MainNav.tsx";
 import { Trials } from "./pages/Trials.tsx";
 import { Welcome } from "./pages/Welcome.tsx";
 import { startupReason } from "./plain.ts";
@@ -15,9 +16,6 @@ import "./app.css";
 
 const Guide = lazy(() => import("./guide/Guide.tsx"));
 const Showcase = lazy(() => import("./pages/Showcase.tsx"));
-
-const NAV = [["/", "Roster", "roster"], ["/play", "Play", "play"], ["/trials", "Trials", "trials"], ["/wallet", "Wallet", "wallet"]] as const;
-const PLAYING = /^\/(play|summon|hunt|arena|breed|compare|family|graveyard|grave|fight|forge|market)(\/|$)/;
 
 const MAINNET = "bitcoin";
 const explorer: string | undefined = import.meta.env.VITE_EXPLORER;
@@ -159,7 +157,6 @@ export function App() {
     if (path !== "/arena/accept") go("/");
   }, [path]);
 
-  const tab = path === "/trials" ? "/trials" : path === "/wallet" ? "/wallet" : PLAYING.test(path) ? "/play" : "/";
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [path]);
 
   const retry = () => {
@@ -224,17 +221,12 @@ export function App() {
     <>
       <header className={guest ? "topbar title-bar" : "topbar"}>
         {!guest && <a className="brand" href="#/"><Icon name="crown" />Arkade Heroes</a>}
-        {active && !unaudited && (
-          <nav className="nav" aria-label="Main">
-            {NAV.map(([to, label, icon]) => (
-              <a key={to} href={`#${to}`} className={tab === to ? "active" : undefined} aria-current={path === to ? "page" : undefined}><Icon name={icon} />{label}</a>
-            ))}
-          </nav>
-        )}
+        {active && !unaudited && <MainNav path={path} query={query} />}
         {!active && reading && (
           <nav className="nav" aria-label="Main"><a href="#/">Play</a></nav>
         )}
         <span className="spacer" />
+        {!active && standalone && path !== "/guide" && <GuideTrigger key={path} path={path} query={query} />}
         {world && world.manifest.network !== MAINNET && <span className="chip net">{world.manifest.network}</span>}
         {active && <WalletPill game={active} />}
         <SoundToggle />

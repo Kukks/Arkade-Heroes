@@ -41,6 +41,7 @@ import { Summon } from "../../src/web/pages/Summon.tsx";
 import { Trials } from "../../src/web/pages/Trials.tsx";
 import { Gallery } from "../../src/web/pages/Gallery.tsx";
 import { Icon, SoundToggle } from "../../src/web/ui/GameHud.tsx";
+import { MainNav } from "../../src/web/ui/MainNav.tsx";
 import { Welcome } from "../../src/web/pages/Welcome.tsx";
 import { GameContext, sats } from "../../src/web/state.ts";
 import { MockDuel } from "./mock-duel.tsx";
@@ -304,12 +305,7 @@ function MockCanvas() {
     <GameContext.Provider value={fixture as unknown as Game}>
       <header className={welcome ? "topbar title-bar" : "topbar mock-game-topbar"}>
         {!welcome && <a className="brand" href="#/"><Icon name="crown" />Arkade Heroes</a>}
-        {!welcome && <nav className="nav" aria-label="Game preview">
-          <a className={path === "/" ? "active" : undefined} href="#/"><Icon name="roster" />Roster</a>
-          <a className={path === "/play" ? "active" : undefined} href="#/play"><Icon name="play" />Play</a>
-          <a className={path === "/trials" ? "active" : undefined} href="#/trials"><Icon name="trials" />Trials</a>
-          <a className={path === "/wallet" ? "active" : undefined} href="#/wallet"><Icon name="wallet" />Wallet</a>
-        </nav>}
+        {!welcome && <MainNav path={path ?? "/"} query={params} />}
         <span className="spacer" />
         <span className="mock-indicator">Mock</span>{!welcome && <a className="pill" href="#/wallet">{snap.balance === null ? "…" : sats(snap.balance)}</a>}
         <SoundToggle />
