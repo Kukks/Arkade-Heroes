@@ -47,7 +47,7 @@ export const origins: Journey[] = [
       {
         title: "Pair two heroes",
         kind: "signature",
-        story: "Pick two rested heroes with breeding chances left. The first parent, the dam, pays from its purse and its owner gets the egg.",
+        story: "Pick two rested heroes with breeding chances left. Open Body odds to compare partners for a missing form before you pay. The first parent, the dam, pays from its purse and its owner gets the egg.",
         scene: "duo",
         inputs: ["Dam’s terms", "Sire’s offer if needed"],
         outputs: ["Signed breeding terms"],

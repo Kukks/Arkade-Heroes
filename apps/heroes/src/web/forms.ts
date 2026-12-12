@@ -1,7 +1,14 @@
 import { Locus, expressed, hidden } from "../engine/genome.ts";
 import type { Hero } from "../world/ledger.ts";
 import { isEgg } from "./game.ts";
-import { frameForAllele } from "./render/foundry/appearance.ts";
+import { FRAMES, frameForAllele } from "./render/foundry/appearance.ts";
+
+export function formIndex(query: URLSearchParams) {
+  const ids = query.getAll("form");
+  if (ids.length !== 1 || !/^[1-9]\d?$/.test(ids[0]!)) return;
+  const index = Number(ids[0]) - 1;
+  return index < FRAMES.length ? index : undefined;
+}
 
 // A page is filled while at least one hatched hero has this visible body.
 // Generation, paint and the overall rarity of the hero do not change its form.

@@ -43,12 +43,18 @@ export const hours = (seconds: number) => `${seconds / 3600} h`;
 export const restOf = (h: Hero) => cooldownOf(expressed(h.sheet.genome as Uint8Array, Locus.VITALITY), Number(h.sheet.generation));
 const pedigree = (h: Hero) => ({ serial: h.serial, sire: h.sheet.sire as bigint, dam: h.sheet.dam as bigint });
 
+export function lineageOf(dam: Hero, sire: Hero) {
+  return {
+    generation: childGeneration(Number(dam.sheet.generation), Number(sire.sheet.generation)),
+    kin: kinOf(pedigree(dam), pedigree(sire)) === 1,
+  };
+}
+
 export function previewOf(fee: bigint, p: Pair): Preview {
   const studFee = p.stud?.studFee ?? 0n;
   const purse = purseOf(p.dam);
   return {
-    generation: childGeneration(Number(p.dam.sheet.generation), Number(p.sire.sheet.generation)),
-    kin: kinOf(pedigree(p.dam), pedigree(p.sire)) === 1,
+    ...lineageOf(p.dam, p.sire),
     fee, studFee, purse, after: purse - fee - studFee - CARRIER,
     damRest: restOf(p.dam), sireRest: restOf(p.sire),
   };

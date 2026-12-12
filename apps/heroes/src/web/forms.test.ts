@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Mode } from "@arkade/packet-state";
 import { hero } from "../../test/board-items.ts";
 import { COMMON, GENOME_BYTES } from "../engine/genome.ts";
-import { hiddenParents, rosterForms } from "./forms.ts";
+import { formIndex, hiddenParents, rosterForms } from "./forms.ts";
 import { FRAMES, lookForGenome } from "./render/foundry/appearance.ts";
 
 function member(id: bigint, body: number, carried = 0, breedsLeft = 1n) {
@@ -12,6 +12,13 @@ function member(id: bigint, body: number, carried = 0, breedsLeft = 1n) {
   genome.set([body, carried]);
   return { ...h, sheet: { ...h.sheet, generation: id - 1n, genome } };
 }
+
+test("breeding and the form book share one-based folios and ignore invalid or ambiguous targets", () => {
+  for (const i of FRAMES.keys()) assert.equal(formIndex(new URLSearchParams(`form=${i + 1}`)), i);
+  for (const q of ["", "form=0", "form=01", "form=49", "form=-1", "form=2.3", "form=1&form=2", "form=1a"]) {
+    assert.equal(formIndex(new URLSearchParams(q)), undefined, q);
+  }
+});
 
 test("the book follows the rendered body for every allele, including variants that wrap to common", () => {
   const all = Array.from({ length: 256 }, (_, i) => member(BigInt(i + 1), i));

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ELEMENTS, GENOME_BYTES, elementOf } from "../../engine/genome.ts";
 import type { Hero } from "../../world/ledger.ts";
-import { hiddenParents, rosterForms } from "../forms.ts";
+import { formIndex, hiddenParents, rosterForms } from "../forms.ts";
 import { nextAction } from "../modules.ts";
 import { Creature } from "../render/Creature.tsx";
 import { FRAMES, availablePieceCount, lookForGenome, pieceTier } from "../render/foundry/appearance.ts";
@@ -19,20 +19,20 @@ const chapters = [
 ];
 const folio = (frame: number) => String(frame + 1).padStart(2, "0");
 
-export function FormBook({ heroId }: { heroId: string | null }) {
+export function FormBook({ query }: { query: URLSearchParams }) {
   const snap = useSnapshot(useGame());
   if (!snap.loaded) return <p role="status">Reading your roster…</p>;
-  return <Album heroes={snap.heroes} heroId={heroId} />;
+  return <Album heroes={snap.heroes} heroId={query.get("hero")} target={formIndex(query)} />;
 }
 
-function Album({ heroes, heroId }: { heroes: readonly Hero[]; heroId: string | null }) {
+function Album({ heroes, heroId, target }: { heroes: readonly Hero[]; heroId: string | null; target: number | undefined }) {
   const game = useGame();
   const now = useNow();
   const forms = useMemo(() => rosterForms(heroes), [heroes]);
   const parents = hiddenParents(heroes, h => nextAction(game.world, h, now).tone === "ok");
   const owned = Array.from(forms.keys()).sort((a, b) => a - b);
   const [frame, setFrame] = useState(() =>
-    owned.find(i => forms.get(i)!.some(h => String(h.serial) === heroId)) ?? forms.keys().next().value ?? 0);
+    owned.find(i => forms.get(i)!.some(h => String(h.serial) === heroId)) ?? target ?? forms.keys().next().value ?? 0);
   const [serial, setSerial] = useState(heroId);
   const chapter = chapters[frame < common ? 0 : 1]!;
   const matches = forms.get(frame) ?? [];
@@ -87,10 +87,11 @@ function Album({ heroes, heroId }: { heroes: readonly Hero[]; heroId: string | n
             <a className="btn primary" href={`#/hero/${hero.serial}`}>View {serialLabel(hero.serial)}</a>
             <a className="btn" href={`#/compare/${hero.serial}`}>Compare</a>
           </> : parent
-            ? <a className="btn primary" href={`#/breed?hero=${parent.serial}`}>Preview pair with {serialLabel(parent.serial)}</a>
+            ? <a className="btn primary" href={`#/breed?hero=${parent.serial}&form=${frame + 1}`}>Preview pair with {serialLabel(parent.serial)}</a>
             : frame < common
             ? <a className="btn primary" href="#/summon">Visit hatchery</a>
-            : <a className="btn primary" href="#/breed">Explore breeding</a>}
+            : <a className="btn primary" href={`#/breed?form=${frame + 1}`}>Explore breeding</a>}
+          {!hero && !parent && frame < common && <a className="btn" href={`#/breed?form=${frame + 1}`}>Explore breeding</a>}
           <a className="btn ghost" href={lookHref(look)}>Remix look</a>
         </div>
       </section>

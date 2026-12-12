@@ -246,7 +246,7 @@ function MockCanvas() {
     : path === "/gallery" ? <Gallery query={params} key={route} />
     : welcome ? <Welcome onEnter={() => { location.hash = "/play"; }} />
     : path === "/" ? <Roster showMoves={false} />
-    : path === "/collection" ? <FormBook key={route} heroId={params.get("hero")} />
+    : path === "/collection" ? <FormBook key={route} query={params} />
     : path === "/hunt" ? <Hunt route={route} />
     : path === "/arena" || path === "/arena/accept" ? (params.get("mode") === "death" ? <ArenaDeath route={route} /> : <Arena route={route} />)
     : path === "/summon" ? <Summon />

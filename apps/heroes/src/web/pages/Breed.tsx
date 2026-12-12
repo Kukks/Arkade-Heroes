@@ -12,6 +12,7 @@ import type { Lane } from "../../world/manifest.ts";
 import type { World } from "../../world/world.ts";
 import { listStuds, postStud } from "../boards.ts";
 import { worldServer } from "../coordination.ts";
+import { formIndex } from "../forms.ts";
 import { NO_BREED, isEgg, nowSeconds, type Snapshot } from "../game.ts";
 import { nextAction } from "../modules.ts";
 import { amountOf, anyClaimed, purseOf } from "../panels/purse.ts";
@@ -28,6 +29,7 @@ import {
 } from "./breed.ts";
 import { HatchResult, Incubating, genomeOf } from "./Summon.tsx";
 import { sampleOffspringLooks } from "./breedLooks.ts";
+import { BodyForecast, PartnerOdds } from "./BodyForecast.tsx";
 import "./Breed.css";
 
 interface Row { readonly stud: SignedStud; readonly sire: Hero | undefined; readonly unread?: string }
@@ -88,10 +90,13 @@ interface HeroChoice {
   readonly blocked?: boolean;
 }
 
-function HeroChoices({ choices, selected, onPick }: {
+function HeroChoices({ choices, selected, onPick, form, dam, sire }: {
   choices: readonly HeroChoice[];
   selected: string;
   onPick: (value: string) => void;
+  form?: number | undefined;
+  dam?: Hero | undefined;
+  sire?: Hero | undefined;
 }) {
   const group = useId();
   return (
@@ -111,6 +116,8 @@ function HeroChoices({ choices, selected, onPick }: {
                   <span>{genome ? `${ELEMENTS[elementOf(genome)]} · Gen ${hero.sheet.generation}` : "Hatching"}</span>
                   <span>{String(hero.state.breedsLeft)} left{cost && <> · {cost}</>}</span>
                   {note && <span className="breed-choice-note">{note}</span>}
+                  {!blocked && form !== undefined && (dam || sire) && hero.serial !== (dam ?? sire)?.serial &&
+                    <PartnerOdds form={form} dam={dam ?? hero} sire={sire ?? hero} />}
                 </span>
               </span>
             </button>
@@ -134,7 +141,7 @@ function OffspringLooks({ pair, generation, kin }: { pair: Pair; generation: num
     <section className="breed-looks" aria-labelledby="breed-looks-title">
       <div className="breed-looks-heading">
         <h2 id="breed-looks-title">Possible offspring</h2>
-        <p>Sample looks only. Your egg rolls its own traits.</p>
+        <p>Sample looks only. Repeated portraits don’t show the odds.</p>
       </div>
       <ul className="breed-looks-grid">
         {examples.map(({ genome, look }) => (
@@ -185,6 +192,8 @@ export function Breed({ route }: { route: string }) {
   const requested = query.get("hero") ?? "";
   const preset = /^[1-9]\d*$/.test(requested) ? requested : "";
   const studView = query.get("tab") === "stud";
+  const target = formIndex(query);
+  const plan = target === undefined ? "" : `&form=${target + 1}`;
   const [seen, setSeen] = useState<ReadonlySet<bigint>>(new Set());
   const lane = game.lane ?? game.busyLane;
   const eggs = snap.heroes.filter((h) => isEgg(h) && h.sheet.generation !== 0n);
@@ -199,24 +208,26 @@ export function Breed({ route }: { route: string }) {
       <header className="page-head breed-head">
         <h1>Breed</h1>
         <nav aria-label="Breeding">
-          <a href={preset ? `#/breed?hero=${preset}` : "#/breed"} aria-current={!studView ? "page" : undefined}>Pair heroes</a>
-          <a href={`#/breed?tab=stud${preset ? `&hero=${preset}` : ""}`} aria-current={studView ? "page" : undefined}>Offer a stud</a>
+          <a href={preset ? `#/breed?hero=${preset}${plan}` : target === undefined ? "#/breed" : `#/breed?form=${target + 1}`}
+            aria-current={!studView ? "page" : undefined}>Pair heroes</a>
+          <a href={`#/breed?tab=stud${preset ? `&hero=${preset}` : ""}${plan}`} aria-current={studView ? "page" : undefined}>Offer a stud</a>
         </nav>
       </header>
       {eggs.map((h) => <Incubating key={String(h.serial)} hero={h} parents />)}
       {hatched.map((h) => <HatchResult key={String(h.serial)} hero={h} bred />)}
-      {lane ? <Breeding key={`${preset}:${studView}`} lane={lane} laneBusy={!game.lane} snap={snap} preset={preset} studView={studView} />
+      {lane ? <Breeding key={`${preset}:${studView}:${target}`} lane={lane} laneBusy={!game.lane} snap={snap} preset={preset} studView={studView} target={target} />
         : <p className="muted">{snap.halted ?? game.noLane(NO_BREED)}</p>}
     </div>
   );
 }
 
-function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
+function Breeding({ lane: open, laneBusy, snap, preset, studView, target }: {
   lane: Lane;
   laneBusy: boolean;
   snap: Snapshot;
   preset: string;
   studView: boolean;
+  target: number | undefined;
 }) {
   const game = useGame();
   const { world, player } = game;
@@ -226,6 +237,7 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
   const [reads, setReads] = useState(0);
   const [damPick, setDam] = useState(studView ? "" : preset);
   const [sirePick, setSire] = useState("");
+  const [form, setForm] = useState(target);
   const [offerPick, setOfferPick] = useState(studView ? preset : "");
   const [picker, setPicker] = useState<"dam" | "sire" | null>(null);
   const [feeText, setFeeText] = useState(String(CARRIER));
@@ -465,18 +477,21 @@ function Breeding({ lane: open, laneBusy, snap, preset, studView }: {
               <span>{preview ? "Uses revealed at hatch" : `From ${sats(fee + CARRIER)}`}</span>
             </div>
           </div>
+          <BodyForecast key={pair && !choosing ? `${pair.dam.serial}:${pair.sire.serial}` : "choosing"}
+            pair={choosing ? undefined : pair} heroes={snap.heroes} form={form} select={setForm} />
           <div className="breed-picker" id="breed-parent-picker" role="group" hidden={!choosing} aria-label={activePicker === "dam" ? "Dam choices" : "Sire choices"}>
             {pair && <button className="btn ghost breed-back" type="button" onClick={reviewPair}>Keep this pair</button>}
             <h2 tabIndex={-1} ref={pickerTitle}>{activePicker === "dam" ? "Choose a dam" : "Choose a sire"}</h2>
             {activePicker === "sire" && <h3>Your heroes</h3>}
             {mine.length > 0
               ? <HeroChoices choices={mine.map((hero) => ownChoice(hero, activePicker))} selected={activePicker === "dam" ? damPick : sirePick}
+                form={choosing ? form : undefined} dam={activePicker === "sire" ? dam : undefined} sire={activePicker === "dam" ? sire : undefined}
                 onPick={activePicker === "dam" ? pickDam : selectSire} />
               : <p className="muted">{snap.loaded ? "You have no hatched heroes." : "Reading your heroes…"}</p>}
             {activePicker === "sire" && (
               <>
                 <h3>Offered studs</h3>
-                {studChoices.length ? <HeroChoices choices={studChoices} selected={sirePick} onPick={selectSire} />
+                {studChoices.length ? <HeroChoices choices={studChoices} selected={sirePick} onPick={selectSire} dam={dam} form={choosing ? form : undefined} />
                   : <p className="muted">{unread ?? "No studs offered right now."}</p>}
                 {mine.length === 1 && dam && <a className="btn ghost" href="#/summon">Summon a partner</a>}
               </>

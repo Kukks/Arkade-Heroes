@@ -19,6 +19,7 @@
     "test:web:trials": "tsx test/web/trials.ts",
     "test:web:race": "tsx test/web/race.ts",
     "test:web:costume": "tsx test/web/costume.ts",
+    "test:web:body-odds": "tsx test/web/body-odds.ts",
     "test:web:spar": "tsx test/web/spar.ts",
     "test:web:mantle": "tsx test/web/mantle.ts",
     "test:web:hunt-trail": "tsx test/web/hunt-trail.ts",

@@ -203,7 +203,7 @@ export function App() {
         : grave ? <Grave serial={BigInt(grave[1]!)} />
         : family ? <FamilyTree serial={familySerial} origin={origin} />
         : path === "/play" ? <Play />
-        : path === "/collection" ? <FormBook key={route} heroId={query.get("hero")} />
+        : path === "/collection" ? <FormBook key={route} query={query} />
         : path === "/summon" ? <Summon />
         : path === "/wallet" ? <WalletPage />
         : path === "/hunt" ? <Hunt route={route} />

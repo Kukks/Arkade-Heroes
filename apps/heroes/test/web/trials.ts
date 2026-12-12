@@ -234,7 +234,7 @@ try {
   await press("03 Moonblade, Common body, missing, hidden gene");
   await page.getByRole("link", { name: "Preview pair with #7" }).click();
   await page.getByRole("button", { name: "Choose dam" }).filter({ hasText: "Foundry Titan #7" }).waitFor();
-  assert.match(page.url(), /#\/breed\?hero=4294967303$/);
+  assert.match(page.url(), /#\/breed\?hero=4294967303&form=3$/);
   await page.goto(mocks + "/collection?hero=4294967303");
   await page.getByRole("heading", { name: "Foundry Titan" }).waitFor();
   await press("Next owned ›");
